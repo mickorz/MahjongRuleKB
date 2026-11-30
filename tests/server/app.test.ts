@@ -52,7 +52,10 @@ const doc = (variant: string) => ({
 
 describe("W3-1 路由解析（纯函数）", () => {
   it("已知路由", () => {
-    expect(resolveRoute("/")).toEqual({ kind: "index" });
+    // 首页 = 工作区页；文档工作台在 /workbench
+    expect(resolveRoute("/")).toEqual({ kind: "workspaces-page" });
+    expect(resolveRoute("/index.html")).toEqual({ kind: "workspaces-page" });
+    expect(resolveRoute("/workbench")).toEqual({ kind: "index" });
     expect(resolveRoute("/api/doc/xiaoshan")).toEqual({ kind: "document", variant: "xiaoshan" });
     expect(resolveRoute("/api/outline/xiaoshan")).toEqual({ kind: "outline", variant: "xiaoshan" });
     expect(resolveRoute("/api/checks/xiaoshan")).toEqual({ kind: "checks", variant: "xiaoshan" });
@@ -114,7 +117,7 @@ describe("W3-1 HTTP 行为", () => {
   });
 
   it("首页返回两栏 HTML", async () => {
-    const res = await fetch(`${base}/`);
+    const res = await fetch(`${base}/workbench`);
     expect(res.status).toBe(200);
     const html = await res.text();
     // S1：界面文案全中文，不出现拼音与 ruleset_id

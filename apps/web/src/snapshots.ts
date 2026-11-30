@@ -62,8 +62,8 @@ ${fontLink}
 </head>
 <body>
 <header class="sn-topbar">
-  <a href="/">← 返回工作台</a>
-  <a href="/workspaces">工作区</a>
+  <a href="/workbench">← 返回工作台</a>
+  <a href="/">工作区</a>
   <a href="/snapshots">版本快照</a>
 </header>
 <div class="sn-body">

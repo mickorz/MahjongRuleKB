@@ -96,7 +96,7 @@ ${fontLink}
 </head>
 <body>
 <header class="ws-topbar">
-  <a href="/">← 返回工作台</a>
+  <a href="/workbench">进入工作台 →</a>
   <span class="ws-brand">规则知识库</span>
   <span class="ws-brand-en">RULE STUDIO</span>
 </header>
@@ -237,7 +237,7 @@ ${fontLink}
           var dir = btn.getAttribute("data-dir");
           var actName = btn.getAttribute("data-act");
           if (actName === "switch") {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/"; }, 600); });
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
           } else if (actName === "delete") {
             confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据，且无法恢复。确定删除吗？").then(function (yes) {
               if (yes) act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
@@ -252,7 +252,7 @@ ${fontLink}
           var dir = card.getAttribute("data-dir");
           var w = list.filter(function (x) { return x.dir === dir; })[0];
           if (w && !w.current) {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/"; }, 600); });
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
           }
         });
       });
@@ -267,7 +267,7 @@ ${fontLink}
 
   document.getElementById("ws-new").addEventListener("click", function () {
     nameDialog("新建工作区", "例如：杭州-萧山麻将知识库").then(function (name) {
-      if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/"; }, 600); });
+      if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
     });
   });
 

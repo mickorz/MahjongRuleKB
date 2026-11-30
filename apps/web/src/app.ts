@@ -149,7 +149,9 @@ const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget
 const settingsWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "settings-widget");
 
 export function resolveRoute(pathname: string): ApiRoute {
-  if (pathname === "/" || pathname === "/index.html") return { kind: "index" };
+  // 首页 = 工作区（先选/看工作区，再进文档工作台）
+  if (pathname === "/" || pathname === "/index.html") return { kind: "workspaces-page" };
+  if (pathname === "/workbench" || pathname === "/workbench.html") return { kind: "index" };
   if (pathname === "/gallery" || pathname === "/gallery.html") return { kind: "gallery" };
   if (pathname === "/settings" || pathname === "/settings.html") return { kind: "settings" };
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
