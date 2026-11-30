@@ -1067,8 +1067,10 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
  * providers.json 还没配时，暴露兑底 provider（env / models.json）的单条列表；全无则给引导提示。
  */
 function assistantModels(res: ServerResponse, kbRoot: string): void {
-  const loaded = loadProvidersConfig(kbRoot);
-  if (!loaded.file) {
+  // 用 providers-store 的读取（用户级固定位置），不要用 studio-runtime 的 loadProvidersConfig
+  // ——后者只看 <kbRoot>/.rule-studio/providers.json，两条路径会分叉（配置在用户级时读不到）
+  const file = loadProvidersRaw(kbRoot);
+  if (!file) {
     const fb = fallbackProviderConfig();
     if (fb && fb.modelIds.length > 0) {
       const items = fb.modelIds.map((m) => ({ key: `${fb.provider}/${m}`, label: `${fb.provider} · ${m}`, available: true }));
@@ -1076,9 +1078,9 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     }
     return json(res, 200, { models: [], default: null, message: "尚未配置任何模型 provider，请到设置页配置" });
   }
-  const def = defaultModelKey(loaded.file);
+  const def = defaultModelKey(file);
   json(res, 200, {
-    models: listProviderModels(loaded.file),
+    models: listProviderModels(file),
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
