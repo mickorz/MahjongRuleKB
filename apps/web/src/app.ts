@@ -22,7 +22,7 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
-import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, exportWorkspace, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
@@ -83,6 +83,12 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
       if (!dir) return json(res, 400, { error: "bad_dir" });
       return json(res, 200, { ok: true, workspace: importWorkspace(env, dir) });
     }
+    if (pathname === "/api/workspaces/import-copy") {
+      // 文件夹导入：复制进库（自包含，别人发来的目录也能收）
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      const nameOverride = typeof body.name === "string" ? body.name : undefined;
+      return json(res, 200, { ok: true, workspace: importFolderToLibrary(env, dir, nameOverride) });
+    }
     if (pathname === "/api/workspaces/delete") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
       return json(res, 200, deleteWorkspace(env, dir));
@@ -138,6 +144,7 @@ export type ApiRoute =
   | { kind: "onboarding" }
   | { kind: "workspaces" }
   | { kind: "workspaces-page" }
+  | { kind: "workspaces-export" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
   | { kind: "not-found" };
@@ -158,6 +165,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/workspaces/export") return { kind: "workspaces-export" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
@@ -387,6 +395,24 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "workspaces") {
       return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
     }
+    if (route.kind === "workspaces-export") {
+      const dir = url.searchParams.get("dir") ?? kbRoot;
+      try {
+        const { zip, fileName, fileCount } = exportWorkspace(dir);
+        console.log(`[workspaces] 导出 ${dir} → ${fileName}（${fileCount} 文件，${(zip.length / 1024).toFixed(1)} KB）`);
+        res.writeHead(200, {
+          "content-type": "application/zip",
+          "content-length": zip.length,
+          // 中文文件名用 RFC 5987 编码，避免头部乱码
+          "content-disposition": `attachment; filename="workspace.zip"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+          "cache-control": "no-store",
+        });
+        res.end(zip);
+      } catch (e) {
+        json(res, 400, { error: "export_failed", message: (e as Error).message });
+      }
+      return;
+    }
     if (route.kind === "snapshots") {
       return json(res, 200, { scope: [...SNAPSHOT_SCOPE], snapshots: listSnapshots(kbRoot) });
     }
@@ -529,6 +555,22 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
     if (originHost.toLowerCase() !== (req.headers.host ?? "").toLowerCase()) {
       return json(res, 403, { error: "cross_origin_denied" });
+    }
+  }
+
+  // zip 上传是二进制体，不能按 JSON 解析
+  if (ctx.url.pathname === "/api/workspaces/import-zip") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const zipBuffer = Buffer.concat(chunks);
+    const rawName = String(req.headers["x-workspace-name"] ?? "");
+    const name = rawName ? decodeURIComponent(rawName) : undefined;
+    try {
+      const workspace = importZipToLibrary(workspacesEnv(ctx.kbRoot), zipBuffer, name);
+      console.log(`[workspaces] 导入压缩包 ${(zipBuffer.length / 1024).toFixed(1)} KB → ${workspace.dir}`);
+      return json(res, 200, { ok: true, workspace });
+    } catch (e) {
+      return json(res, 400, { error: "import_failed", message: (e as Error).message });
     }
   }
 

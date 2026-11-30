@@ -111,6 +111,7 @@ ${fontLink}
     <button class="ws-new" id="ws-new">＋ 新建工作区</button>
   </div>
   <div class="ws-grid" id="ws-grid"></div>
+  <input type="file" id="zip-picker" accept=".zip,application/zip" hidden />
   <p class="ws-empty" id="ws-empty" hidden>还没有工作区。点右上角「新建工作区」从内置模板开始，或选虚线卡「导入本地目录」。</p>
 </div>
 <dialog class="ws-dialog" id="ws-dialog">
@@ -204,6 +205,7 @@ ${fontLink}
     var coverName = w.name || w.dir;
     var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
+    var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
     var actions = w.managed
       ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
       : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
@@ -212,7 +214,7 @@ ${fontLink}
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
         '<span class="cover-name">' + coverName + "</span>" +
         '<div class="cover-actions">' +
-          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions +
+          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions + exportBtn +
         "</div>" +
       "</div>" +
       '<div class="ws-card-body">' +
@@ -223,12 +225,33 @@ ${fontLink}
   };
   var cardIndex = 0;
 
+  // 压缩包导入：选文件 → 原始字节 POST（服务端不走 JSON 解析）
+  var picker = document.getElementById("zip-picker");
+  picker.addEventListener("change", function () {
+    var file = picker.files && picker.files[0];
+    if (!file) return;
+    toast("正在导入 " + file.name + "（" + (file.size / 1024).toFixed(0) + " KB）…");
+    fetch("/api/workspaces/import-zip", {
+      method: "POST",
+      headers: { "x-rule-studio": "1", "content-type": "application/zip" },
+      body: file,
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) return toast("导入失败：" + (data.message || data.error));
+        toast("已导入「" + data.workspace.name + "」");
+        load();
+      })
+      .catch(function () { toast("导入失败（网络或包损坏）"); });
+  });
+
   var load = function () {
     fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
       var list = data.workspaces || [];
       cardIndex = 0;
       grid.innerHTML = list.map(cardHtml).join("") +
-        '<div class="ws-card-new" id="card-import"><div class="circle">＋</div><div class="t">导入本地目录</div><div class="d">登记一个已有工作区的路径</div></div>';
+        '<div class="ws-card-new" id="card-import-zip"><div class="circle">＋</div><div class="t">导入压缩包</div><div class="d">选一个工作区 .zip（别人导出的包）</div></div>' +
+        '<div class="ws-card-new" id="card-import-dir"><div class="circle">＋</div><div class="t">导入文件夹</div><div class="d">复制一个工作区目录进库</div></div>';
       empty.hidden = list.length > 0;
       var current = list.filter(function (w) { return w.current; })[0];
       sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
@@ -246,6 +269,10 @@ ${fontLink}
             });
           } else if (actName === "unregister") {
             act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
+          } else if (actName === "export") {
+            // 直接触发浏览器下载（服务端返回 attachment）
+            location.href = "/api/workspaces/export?dir=" + encodeURIComponent(dir);
+            toast("正在打包下载…");
           }
         });
       });
@@ -258,10 +285,17 @@ ${fontLink}
           }
         });
       });
-      var importCard = document.getElementById("card-import");
-      if (importCard) importCard.addEventListener("click", function () {
-        dirDialog("导入本地工作区").then(function (dir) {
-          if (dir) act("/api/workspaces/import", { dir: dir }, "已导入").then(load);
+      var zipCard = document.getElementById("card-import-zip");
+      if (zipCard) zipCard.addEventListener("click", function () {
+        var picker = document.getElementById("zip-picker");
+        picker.value = "";
+        picker.click();
+      });
+      var dirCard = document.getElementById("card-import-dir");
+      if (dirCard) dirCard.addEventListener("click", function () {
+        dirDialog("导入文件夹（复制进工作区库）").then(function (dir) {
+          if (!dir) return;
+          act("/api/workspaces/import-copy", { dir: dir }, "已导入文件夹").then(load);
         });
       });
     }).catch(function () { toast("加载工作区列表失败"); });
