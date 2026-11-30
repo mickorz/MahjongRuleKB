@@ -906,8 +906,8 @@ async function variantExtract(
     return json(res, 400, { error: "no_source", message: "变体 " + variant + " 下没有已登记的源文件，请先导入" });
   }
   const sourcePath = typeof body.source_path === "string" ? body.source_path : sources[0]!.path;
-  const changeId = typeof body.change_id === "string" && /^CHG-d{3}$/.test(body.change_id) ? body.change_id : "CHG-001";
-  const sourceRecordId = typeof body.source_record_id === "string" && /^SRC-d{6}$/.test(body.source_record_id)
+  const changeId = typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : "CHG-001";
+  const sourceRecordId = typeof body.source_record_id === "string" && /^SRC-\d{6}$/.test(body.source_record_id)
     ? body.source_record_id
     : "SRC-000001";
   const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
