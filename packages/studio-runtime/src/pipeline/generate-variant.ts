@@ -1,6 +1,7 @@
-// P1：萧山变体全文（共用章节模板 + 三维标记 + 待裁决）
-// 复用 compiler 的 compileVariant 得到有效规则集（86 条），不重写继承逻辑。
-import { loadRuleset } from "../../../../apps/cli/src/load-ruleset.ts";
+// P1：变体全文（共用章节模板 + 三维标记 + 待裁决）；通用入口支持任意变体
+// 复用 compiler 的 compileVariant 得到有效规则集，不重写继承逻辑。
+import { join } from "node:path";
+import { listVariantNames, loadRuleset, variantExists } from "../../../../apps/cli/src/load-ruleset.ts";
 import { compileVariant } from "../../../compiler/src/compile.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
 import {
@@ -204,12 +205,36 @@ export function generateVariantDocument(
   return { document, blockers, mapping: compiled.ruleAliases };
 }
 
-/** 读取并编译萧山变体（内部复用 compiler） */
+/**
+ * 读取并编译任意变体（通用入口）。
+ * M1：把原先写死 xiaoshan 的入口泛化，后续接入桐庐/淳安/绍兴不需要改本文件。
+ */
+export function compileVariantFromWorkspace(options: {
+  variant: string;
+  baseDir?: string;
+  variantsDir?: string;
+}) {
+  const variant = options.variant;
+  if (!variant) throw new Error("compileVariantFromWorkspace 需要 variant 名");
+  const baseDir = options.baseDir ?? PATHS.baseDir;
+  const variantsDir = options.variantsDir ?? PATHS.variantsDir;
+  const variantDir = `${variantsDir}/${variant}`;
+  if (!variantExists(variantDir)) {
+    const known = listVariantNames(variantsDir);
+    throw new Error(
+      `变体 ${variant} 不存在（未找到 ${variantDir}/manifest.yaml）。` +
+        (known.length > 0 ? `可用的变体：${known.join(", ")}` : `目录 ${variantsDir} 下没有任何变体`),
+    );
+  }
+  const base = loadRuleset(baseDir, "base");
+  const loaded = loadRuleset(variantDir, "variant");
+  const compiled = compileVariant(base, loaded);
+  return { base, variant: loaded, compiled };
+}
+
+/** 读取并编译萧山变体（兼容薄壳，内部调通用入口） */
 export function compileXiaoshan() {
-  const base = loadRuleset(PATHS.baseDir, "base");
-  const variant = loadRuleset(`${PATHS.variantsDir}/xiaoshan`, "variant");
-  const compiled = compileVariant(base, variant);
-  return { base, variant, compiled };
+  return compileVariantFromWorkspace({ variant: "xiaoshan" });
 }
 
 /** 变体全文使用的章节模板：与杭州共用（section_id 一致） */
