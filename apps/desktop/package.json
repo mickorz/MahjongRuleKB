@@ -1,0 +1,17 @@
+{
+  "name": "mahjong-rule-studio-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "规则知识库工作台桌面端（内嵌本地服务 + Electron 壳）",
+  "main": "main.mjs",
+  "scripts": {
+    "build": "node build-server.mjs",
+    "start": "node build-server.mjs && electron .",
+    "package:win": "node build-server.mjs && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "37.2.3",
+    "electron-builder": "26.0.12",
+    "esbuild": "0.25.5"
+  }
+}

@@ -31,3 +31,4 @@
 1. Submodule 只作为源码研究与方法论参考，不代表全部集成进最终产品；集成决策记录在 `dev-docs/research/`。
 2. 更新方式：本地目录用重新下载/克隆覆盖；Submodule 用 `git submodule update --remote <path>` 固定新 commit 并更新本表。
 3. 复用第三方代码前核对其 License 与版权声明；复用思想则把提炼后的内容写进本仓库自己的文档并标注来源。
+| REF-013 | PiBot（apps/desktop 桌面壳） | 本地目录 `E:\WorkProjects\pi-code-mode	hirdparties\PiBot`（junction 未建，不入库，见 .gitignore） | `E:\WorkProjects\pi-code-mode	hirdparties\PiBot` | 本地仓库 HEAD 随上游漂移，不锁 commit（2026-11-30 评估 desktop 桌面壳时记录） | Apache 2.0（NOTICE：不得使用 PiBot 名称/logo） | 只读参考，复用方法论时可复制（Apache 2.0 允许），须保留版权声明且不得用 PiBot 品牌名 | Electron 桌面端打包参考：窗口创建（dev loadURL / 打包 loadFile）、electron-builder.yml 的 NSIS 配置、ELECTRON_RUN_AS_NODE 跑内嵌服务、createRequire banner 兼容 CJS 依赖；Rule Studio 桌面端（apps/desktop）据此自写薄壳，未复制其代码 |
