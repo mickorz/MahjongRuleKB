@@ -15,6 +15,7 @@
 | REF-008 | markra | `https://github.com/markrahq/markra`（submodule 跟踪分支 `v2`） | `thirdparties/markra` | `50dbe6459c8ff194dc1ce4842f6396a7b66f2b9d`（2026-11-27 引入，与远端 `v2` 一致，tag v2.14.9） | AGPL-3.0 | 只读参考，**禁止复制任何代码**（AGPL 传染风险）；交互思路提炼后写入本项目自己的文档 | 所见即所得 Markdown 编辑器，原生集成 AI、数据本地化；供 Rule Studio Web 工作台的编辑器与 AI 辅助编辑交互参考 |
 | REF-009 | storyflow | `https://github.com/isoenthusiast/storyflow`（submodule 跟踪分支 `main`） | `thirdparties/storyflow` | `eb3ded9aab80e74ad9f2ac0165ee3c97be6ae632`（2026-11-28 引入，与远端 `main` 一致） | MIT（Copyright 2026 StoryFlow contributors） | 只读参考，复用方法论时可复制（MIT 允许），需保留版权声明 | 对话式编辑台：把想法变成故事，带可视化工作流与可选 agent 协助；供 Rule Studio 对话编辑意图路由与工作流编排参考 |
 | REF-010 | xc-ui-flow | 本地目录 `E:\WorkProjects\xc-ui-flow`（junction 链接至 `thirdparties/xc-ui-flow`，**不入库**，见 .gitignore） | `E:\WorkProjects\xc-ui-flow` | 本地仓库 HEAD `4bbd259d760ecc066091174ce2aa8f7b30056b31`（2026-11-28 引入时记录，本地目录会随开发漂移，不锁 commit） | Apache 2.0 | 只读参考，复用方法论时可复制（Apache 2.0 允许），需保留版权声明 | 本地开发的 UI 流程参考项目（Electron + Web）；供 Rule Studio 本地 Web 工作台的界面流程参考 |
+| REF-011 | skills（Matt Pocock） | `https://github.com/mattpocock/skills`（submodule 跟踪分支 `main`） | `thirdparties/skills` | `255351f0a1d3a3a1b6fcf87200c1110f5e8c5777`（2026-11-30 引入，与远端 `main` 一致，tag v1.3.2-20-g255351f） | MIT（Copyright 2026 Matt Pocock） | 只读参考，复用方法论时可复制（MIT 允许），需保留版权声明 | Matt Pocock 的日常工程 agent skills（小型、可组合、适配任意模型）；供 Rule Studio 的 SKILL.md 编写风格与 skill 工作流拆分方式参考 |
 
 ## Submodule 引入与登记流程
 

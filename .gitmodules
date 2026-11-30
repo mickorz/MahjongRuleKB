@@ -30,3 +30,7 @@
 	path = thirdparties/storyflow
 	url = https://github.com/isoenthusiast/storyflow.git
 	branch = main
+[submodule "thirdparties/skills"]
+	path = thirdparties/skills
+	url = https://github.com/mattpocock/skills.git
+	branch = main
