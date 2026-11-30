@@ -474,6 +474,16 @@ export function baseStyles(): string {
   .asst-question__discuss { margin-top: 6px; background: none; border: none; padding: 0; cursor: pointer;
     font: 11px/1.4 var(--sans); color: var(--ink-3); text-decoration: underline; }
   .asst-question__actions { display: flex; gap: 8px; margin-top: 4px; }
+  /* 提案审阅条 */
+  .asst-proposals { border-top: 1px solid var(--line); background: var(--surface-hover); padding: 8px 10px; font: 12px/1.5 var(--sans); }
+  .asst-proposals__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .asst-proposals__title { font-weight: 600; }
+  .asst-proposals__list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 240px; overflow: auto; }
+  .asst-proposals__item { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); padding: 7px 9px; }
+  .asst-proposals__path { font: 11px/1.4 var(--mono, monospace); color: var(--ink-3); word-break: break-all; }
+  .asst-proposals__meta { color: var(--ink-3); font-size: 11px; margin-top: 2px; }
+  .asst-proposals__actions { display: flex; gap: 6px; margin-top: 6px; }
+  .asst-proposals[hidden] { display: none; }
   .asst-ungrounded {
     margin-top: 4px; font: 11px/1.5 var(--sans); color: var(--terra);
     display: inline-flex; align-items: center; gap: 4px;
@@ -2857,6 +2867,82 @@ asstBindResize();
 el("asst-mode").onclick = (ev) => { ev.stopPropagation(); asstToggleMode(); };
 
 /** 导入变体资料：选 .md 文件 → POST /api/variant/<variant>/intake?filename=... */
+/** 提案审阅：列出 ready/approved 的提案，支持批准与应用 */
+async function loadProposals() {
+  const box = el("asst-proposals");
+  const list = el("asst-proposals-list");
+  try {
+    const res = await fetch("/api/proposals");
+    if (!res.ok) return;
+    const data = await res.json();
+    const items = (Array.isArray(data.proposals) ? data.proposals : []).filter((p) => p.status === "ready" || p.status === "approved");
+    if (items.length === 0) {
+      box.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+    box.hidden = false;
+    el("asst-proposals-title").textContent = "待审批提案 " + items.length;
+    list.innerHTML = "";
+    for (const p of items) {
+      const item = document.createElement("div");
+      item.className = "asst-proposals__item";
+      const path = document.createElement("div");
+      path.className = "asst-proposals__path";
+      path.textContent = p.id + " · " + p.target_path;
+      item.appendChild(path);
+      const meta = document.createElement("div");
+      meta.className = "asst-proposals__meta";
+      meta.textContent = p.proposal_type + " · " + p.status + (p.approved_by ? " · 批准人 " + p.approved_by : "");
+      item.appendChild(meta);
+      const actions = document.createElement("div");
+      actions.className = "asst-proposals__actions";
+      if (p.status === "ready") {
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.className = "c-btn sm";
+        approve.textContent = "批准";
+        approve.onclick = () => proposalAction(p.id, "approve", approve);
+        actions.appendChild(approve);
+      }
+      if (p.status === "approved") {
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.className = "c-btn sm gold";
+        apply.textContent = "应用";
+        apply.onclick = () => proposalAction(p.id, "apply", apply);
+        actions.appendChild(apply);
+      }
+      item.appendChild(actions);
+      list.appendChild(item);
+    }
+  } catch {}
+}
+
+async function proposalAction(id, action, button) {
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/proposals/" + id + "/" + action, {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+      body: JSON.stringify(action === "approve" ? { approved_by: "local-user" } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast((action === "approve" ? "批准失败：" : "应用失败：") + (data.message || data.error || res.status));
+      button.disabled = false;
+      return;
+    }
+    toast(action === "approve" ? "已批准 " + id : "已应用 " + id);
+    await loadProposals();
+    if (action === "apply") await loadDoc(currentVariant);
+  } catch (e) {
+    toast("操作失败：" + e.message);
+    button.disabled = false;
+  }
+}
+
+el("asst-proposals-refresh").onclick = (ev) => { ev.stopPropagation(); loadProposals(); };
 el("asst-intake").onclick = (ev) => {
   ev.stopPropagation();
   el("asst-intake-file").click();
