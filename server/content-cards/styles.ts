@@ -48,7 +48,12 @@ export const CARD_CSS = `
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   }
   @media (max-width: 900px) { .mg-config-grid { grid-template-columns: 1fr; } }
-  .mg-config-grid .mg-key { width: auto; min-width: 96px; }
+  /* 配置行改成两行式：第一行「键名 … 标注」，第二行「值」独占整行。
+     避免长说明被挤成竖条，也保证各行的值左边缘对齐。 */
+  .mg-config-grid .mg-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; }
+  .mg-config-grid .mg-key { width: auto; min-width: 0; }
+  .mg-config-grid .mg-val { grid-column: 1 / -1; }
+  .mg-config-grid .mg-row-note { grid-column: 2; grid-row: 1; justify-self: end; }
   .mg-row-note { flex: none; font: 11px/1.5 var(--sans); color: var(--ink-3); }
   .mg-row-note.warn { color: var(--gold-deep); }
   .mg-val[contenteditable]:hover { background: var(--gold-wash); border-radius: 4px; }

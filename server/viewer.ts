@@ -804,6 +804,10 @@ const nameOf = (rulesetId) => (VARIANTS.find((v) => v.rulesetId === rulesetId) |
 let currentVariant = "xiaoshan";
 let currentDoc = null;
 
+// 深链接（截图/分享用）：?variant=hangzhou&sec=gameplay —— 默认仍为萧山
+const deepLink = new URLSearchParams(location.search);
+if (VARIANTS.some((v) => v.key === deepLink.get("variant"))) currentVariant = deepLink.get("variant");
+
 /** 按 segment_id 在已加载文档里找片段（修订浮层「恢复此版本」用） */
 function currentSegById(segmentId) {
   if (!currentDoc) return null;
@@ -1938,12 +1942,24 @@ function updateStatus() {
 }
 
 /* ---------- 编辑草稿 ---------- */
-function markEdited(segmentId, text, before) {
-  draft.set(segmentId, { text, before });
-  el("foot-actions").hidden = false;
-  el("foot-count").textContent = draft.size + " 处改动";
+
+/** 操作栏与计数统一从这里刷新（不依赖调用方） */
+function refreshDraftUi() {
+  const n = draft.size;
+  el("foot-actions").hidden = n === 0;
+  el("foot-count").textContent = n + " 处改动";
   el("diff-preview").hidden = true;
   updateStatus();
+}
+
+/**
+ * 草稿同步：改回原文时必须从草稿里删掉，否则界面永远显示「1 处改动」。
+ * 配置值 / 规则槽位 / 兜底段统一走这里。
+ */
+function syncEdited(segmentId, next, before) {
+  if (next === before) draft.delete(segmentId);
+  else draft.set(segmentId, { text: next, before });
+  refreshDraftUi();
 }
 
 function clearDraft() {
@@ -2040,8 +2056,9 @@ function refSummary(seg) {
     ids.push(...disp.rules.map((r) => r.id));
   }
   if (disp.configs.length) {
+    // 措辞按 lineage 判定，不写死「萧山」——基座文档里同样会出现配置引用
     const fromBase = seg.lineage === "default_inherited" || seg.lineage === "explicit_inherited";
-    bits.push(fromBase ? "基类固定值，不可改" : "萧山改写值");
+    bits.push(fromBase ? "基类固定值，不可改" : seg.lineage === "base" ? "配置值，不可改" : "变体改写值");
     ids.push(...disp.configs.map((c) => c.id));
   }
   return { text: bits.join(" · ") || "无引用", ids, evidence: refs.source_evidence_refs || [] };
@@ -2096,21 +2113,25 @@ function renderConfigPanel(group) {
       val.spellcheck = false;
       val.dataset.segId = slot.segment_id;
       val.onblur = () => {
+        // 去掉 contentEditable 留下的行首空白/换行；正文本身不留行首空白
         const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
-        if (next !== slot.raw) markEdited(slot.segment_id, next, slot.raw);
+        syncEdited(slot.segment_id, next, slot.raw);
       };
     } else {
       renderRich(val, slot.text);
     }
     row.append(key, val);
 
+    // 基座文档整篇不可改，逐行重复「不可改」是噪声；只有变体自有配置才出标注
     const badges = segBadges(slot);
+    if (badges.length) {
+      const note = document.createElement("span");
+      note.className = "mg-row-note warn";
+      note.textContent = badges.map(badgeText).join(" · ");
+      row.appendChild(note);
+    }
     const refs = refSummary(slot);
-    const note = document.createElement("span");
-    note.className = "mg-row-note" + (badges.length ? " warn" : "");
-    note.textContent = badges.length ? badges.map(badgeText).join(" · ") : refs.text;
-    if (refs.ids.length) note.title = refs.ids.join("、");
-    row.appendChild(note);
+    if (refs.ids.length) row.title = refs.ids.join("、");
 
     grid.appendChild(row);
   }
@@ -2215,8 +2236,9 @@ function renderRuleCard(group) {
       val.spellcheck = false;
       val.dataset.segId = slot.segment_id;
       val.onblur = () => {
+        // 去掉 contentEditable 留下的行首空白/换行；正文本身不留行首空白
         const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
-        if (next !== slot.raw) markEdited(slot.segment_id, next, slot.raw);
+        syncEdited(slot.segment_id, next, slot.raw);
       };
     } else {
       renderRich(val, slot.text);
@@ -2359,7 +2381,7 @@ async function loadDoc(variant) {
         div.dataset.segId = seg.segment_id;
         p.onblur = () => {
           const next = p.textContent.replace(/^\s+/, "");
-          if (next !== seg.text) markEdited(seg.segment_id, next, seg.text);
+          syncEdited(seg.segment_id, next, seg.text);
         };
       }
       if (p) div.appendChild(p);
@@ -2514,7 +2536,10 @@ el("pane-main").addEventListener("scroll", markCurrentStep, { passive: true });
 window.addEventListener("resize", () => setPaneWidths(
   el("pane-nav").getBoundingClientRect().width,
 ));
-loadDoc(currentVariant);
+loadDoc(currentVariant).then(() => {
+  const sec = deepLink.get("sec");
+  if (sec) scrollToSection(sec);
+});
 </script>
 </body>
 </html>

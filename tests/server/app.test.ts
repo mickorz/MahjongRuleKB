@@ -311,6 +311,25 @@ describe("T6 兜底与状态栏回归", () => {
   });
 });
 
+describe("编辑草稿同步（改回原文必须清空）", () => {
+  const html = viewerHtml({});
+
+  it("三处失焦统一走 syncEdited，不再用 if (next !== ...) 跳过", () => {
+    expect(html).toContain("function syncEdited(segmentId, next, before)");
+    expect(html).toContain("if (next === before) draft.delete(segmentId);");
+    expect(html).not.toContain("if (next !== slot.raw)");
+    expect(html).not.toContain("if (next !== seg.text)");
+    // 1 处定义 + 3 处调用（配置值 / 规则槽位 / 兜底段）
+    expect((html.match(/syncEdited\(/g) || []).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("操作栏与计数由 refreshDraftUi 统一刷新（改回原文后操作栏隐藏）", () => {
+    expect(html).toContain("function refreshDraftUi()");
+    expect(html).toContain('el("foot-actions").hidden = n === 0;');
+    expect(html).toContain('el("foot-count").textContent = n + " 处改动";');
+  });
+});
+
 /** T3 夹具：1 段规则 + 1 段同规则槽位 + 1 段配置，覆盖归并与面板两条分支 */
 function writeFixture(): string {
   const kb = join(tmpdir(), `kb-proj3-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
