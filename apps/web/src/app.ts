@@ -74,6 +74,8 @@ import { workspacesHtml } from "./workspaces.ts";
 import { intakeHtml } from "./intake.ts";
 import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAnswer, writeProgressFile } from "./intake-progress.ts";
 import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
+import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
+import { syncCoverageFromAnswers } from "./intake-coverage.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
@@ -221,6 +223,7 @@ export type ApiRoute =
   | { kind: "intake-page"; step: string }
   | { kind: "variant-sources"; variant: string }
   | { kind: "intake-plan"; variant: string }
+  | { kind: "proposal-body"; id: string }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -249,6 +252,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (/^\/intake\/[a-z]+$/.test(pathname)) return { kind: "intake-page", step: pathname.split("/")[2]! };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/sources$/.test(pathname)) return { kind: "variant-sources", variant: pathname.split("/")[3]! };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/intake\/plan$/.test(pathname)) return { kind: "intake-plan", variant: pathname.split("/")[3]! };
+  if (/^\/api\/proposals\/[A-Z]{2}-\d{3}\/body$/.test(pathname)) return { kind: "proposal-body", id: pathname.split("/")[3]! };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
@@ -495,6 +499,10 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "intake-plan") {
       return json(res, 200, buildProposalPlan(kbRoot, route.variant));
     }
+    if (route.kind === "proposal-body") {
+      const body = readProposalBody(kbRoot, route.id);
+      return body === undefined ? json(res, 404, { error: "no_body" }) : json(res, 200, { id: route.id, body });
+    }
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
@@ -729,12 +737,32 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     return json(res, 200, buildProposalPlan(ctx.kbRoot, decodeURIComponent(planMatch[1]!)));
   }
 
-  // 需求分析第 5 步：按确认结论生成提案
+  // 需求分析第 5 步：编辑 ready 提案的正文（补骨架槽位）
+  const bodyMatch = /^\/api\/proposals\/([A-Z]{2}-\d{3})\/body$/.exec(ctx.url.pathname);
+  if (bodyMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    const text = typeof body.body === "string" ? body.body : "";
+    const result = updateProposalBody(ctx.kbRoot, bodyMatch[1]!, text);
+    if (!result.ok) {
+      return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
+    }
+    return json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
+  }
+
+  // 需求分析第 5 步：按确认结论生成提案（并把 not_applicable 等结论同步进覆盖矩阵）
   const genMatch = /^\/api\/variant\/([^/]+)\/intake\/generate$/.exec(ctx.url.pathname);
   if (genMatch) {
+    const variant = decodeURIComponent(genMatch[1]!);
     try {
-      const result = generateProposals(ctx.kbRoot, decodeURIComponent(genMatch[1]!));
-      return json(res, 200, { ok: true, ...result });
+      const result = generateProposals(ctx.kbRoot, variant);
+      // 覆盖矩阵：不生成提案的处置（尤其 not_applicable）也要有账
+      const coverage = syncCoverageFromAnswers(ctx.kbRoot, variant);
+      return json(res, 200, { ok: true, ...result, coverage });
     } catch (e) {
       return json(res, 500, { error: "generate_failed", message: (e as Error).message });
     }

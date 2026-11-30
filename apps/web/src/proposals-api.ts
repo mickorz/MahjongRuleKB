@@ -33,7 +33,7 @@ import {
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
-interface StoredProposal {
+export interface StoredProposal {
   id: string;
   proposal_type: "rule" | "config";
   change_id: string | null;
@@ -287,4 +287,49 @@ function applyStoredProposal(res: ServerResponse, kbRoot: string, id: string, bo
 }
 
 /** 供测试与调用方复用的导出 */
+/**
+ * 更新 ready 状态提案的正文（骨架卡的人补内容）。
+ *
+ * 边界：
+ * - 只允许 ready（approved/applied 的正文不能再改，否则与已批准内容不符）
+ * - 只允许 rule 类型且有 content 的（inherit 没有正文）
+ * - 改完重算 target_sha256 吗？不需要：target 还没写入，它是"提案创建时目标文件的状态"，
+ *   用于 apply 时防止外部改动。这里改的是提案自身内容，不动基线。
+ */
+export function updateProposalBody(
+  kbRoot: string,
+  id: string,
+  body: string,
+): { ok: true; proposal: StoredProposal } | { ok: false; status: number; error: string; message?: string } {
+  const proposal = readProposal(kbRoot, id);
+  if (!proposal) return { ok: false, status: 404, error: "proposal_not_found" };
+  if (proposal.status !== "ready") {
+    return { ok: false, status: 409, error: "not_ready", message: `只有 ready 可编辑正文，当前是 ${proposal.status}` };
+  }
+  if (proposal.proposal_type !== "rule") {
+    return { ok: false, status: 400, error: "not_rule_proposal" };
+  }
+  const input = proposal.input as { operation?: string; content?: { meta: unknown; body: string } };
+  if (input.operation === "inherit" || !input.content) {
+    return { ok: false, status: 400, error: "no_body", message: "继承提案没有正文可编辑" };
+  }
+  if (!body.trim()) return { ok: false, status: 400, error: "empty_body" };
+
+  const next: StoredProposal = {
+    ...proposal,
+    updated_at: new Date().toISOString(),
+    input: { ...(input as object), content: { ...input.content, body } } as StoredProposal["input"],
+  };
+  writeProposalAtomic(kbRoot, next);
+  return { ok: true, proposal: next };
+}
+
+/** 读提案的正文（供界面预填编辑器） */
+export function readProposalBody(kbRoot: string, id: string): string | undefined {
+  const proposal = readProposal(kbRoot, id);
+  if (!proposal || proposal.proposal_type !== "rule") return undefined;
+  const input = proposal.input as { content?: { body?: string } };
+  return input.content?.body;
+}
+
 export { readProposal, nextProposalId, readBaseBinding, proposalPath };

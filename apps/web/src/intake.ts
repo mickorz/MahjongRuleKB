@@ -452,19 +452,78 @@ ${fontLink}
         if (!list.length) { box.innerHTML = '<p class="empty">还没有规则卡提案。提案由确认结论生成（该链路接入中）</p>'; return; }
         box.innerHTML = list.map(function (p) {
           var action = p.status === "ready"
-            ? '<button class="btn" data-approve="' + p.id + '" style="padding:4px 12px;font-size:12px">批准</button>'
+            ? '<button class="btn" data-approve="' + p.id + '" style="padding:4px 12px;font-size:12px">批准</button>' +
+              '<button class="btn" data-edit="' + p.id + '" style="padding:4px 12px;font-size:12px">编辑正文</button>'
             : p.status === "approved"
               ? '<button class="btn gold" data-apply="' + p.id + '" style="padding:4px 12px;font-size:12px">应用</button>'
               : '<span class="pill ok">已应用</span>';
-          return '<div class="item"><div>' + p.id + " · " + p.proposal_type + " · " + p.status + "</div>" +
+          return '<div class="item" data-item="' + p.id + '"><div>' + p.id + " · " + p.proposal_type + " · " + p.status + "</div>" +
+            '<div class="muted" id="cnt-' + p.id + '"></div>' +
             '<div class="path">' + p.target_path + "</div>" +
-            '<div class="row" style="margin-top:6px">' + action + "</div></div>";
+            '<div class="row" style="margin-top:6px">' + action + "</div>" +
+            '<div class="editor" id="ed-' + p.id + '" hidden style="margin-top:8px">' +
+              '<textarea id="ta-' + p.id + '" rows="14" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid rgba(34,29,22,.18);border-radius:7px;font:12px/1.6 ui-monospace,monospace;color:inherit;background:#FEFCF8"></textarea>' +
+              '<div class="row" style="margin-top:6px">' +
+                '<button class="btn" data-save="' + p.id + '" style="padding:4px 12px;font-size:12px">保存正文</button>' +
+                '<button class="btn" data-cancel="' + p.id + '" style="padding:4px 12px;font-size:12px">取消</button>' +
+                '<span class="muted" id="hint-' + p.id + '"></span>' +
+              "</div>" +
+            "</div></div>";
         }).join("");
         box.querySelectorAll("[data-approve]").forEach(function (btn) {
           btn.addEventListener("click", function () { act(btn.getAttribute("data-approve"), "approve", btn); });
         });
         box.querySelectorAll("[data-apply]").forEach(function (btn) {
           btn.addEventListener("click", function () { act(btn.getAttribute("data-apply"), "apply", btn); });
+        });
+
+        // 编辑正文：拉取当前 body 预填，保存走 POST .../body
+        // 逐条补齐「N 个槽位待补」（body 不在列表接口里，单独拉）
+        list.forEach(function (p) {
+          if (p.status !== "ready") return;
+          api("/api/proposals/" + p.id + "/body").then(function (r) {
+            if (!r.ok) return;
+            var n = ((r.data.body || "").match(/（待补）/g) || []).length;
+            var cnt = document.getElementById("cnt-" + p.id);
+            if (cnt) cnt.textContent = n > 0 ? n + " 个槽位待补" : "槽位已填完";
+          });
+        });
+
+        box.querySelectorAll("[data-edit]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var id = btn.getAttribute("data-edit");
+            var wrap = document.getElementById("ed-" + id);
+            var ta = document.getElementById("ta-" + id);
+            if (!wrap.hidden) { wrap.hidden = true; return; }
+            api("/api/proposals/" + id + "/body").then(function (res) {
+              if (!res.ok) { toast("拉取正文失败：" + (res.data.error || res.status)); return; }
+              ta.value = res.data.body || "";
+              wrap.hidden = false;
+              ta.focus();
+            });
+          });
+        });
+        box.querySelectorAll("[data-cancel]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            document.getElementById("ed-" + btn.getAttribute("data-cancel")).hidden = true;
+          });
+        });
+        box.querySelectorAll("[data-save]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var id = btn.getAttribute("data-save");
+            var ta = document.getElementById("ta-" + id);
+            var hint = document.getElementById("hint-" + id);
+            btn.disabled = true;
+            api("/api/proposals/" + id + "/body", { body: ta.value }).then(function (res) {
+              btn.disabled = false;
+              if (!res.ok) {
+                hint.textContent = "保存失败：" + (res.data.message || res.data.error || res.status);
+                return;
+              }
+              hint.textContent = "已保存（" + (ta.value.match(/（待补）/g) || []).length + " 个槽位仍待补）";
+              toast("已保存 " + id + " 的正文");
+            });
+          });
         });
       });
     };
@@ -496,7 +555,9 @@ ${fontLink}
           return '<div class="item"><div>' + i.statement + "</div>" +
             '<div class="path">' + i.requirement_id + (i.rule_id ? " → " + i.rule_id : "") +
             (i.proposal_operation ? " · " + i.proposal_operation : "") + (i.base_rule_ref ? " · 基座 " + i.base_rule_ref : "") + "</div>" +
-            '<div class="row" style="margin-top:6px"><span class="muted">' + i.basis + "</span>" + why + "</div></div>";
+            '<div class="row" style="margin-top:6px"><span class="muted">' + i.basis + "</span>" +
+            (i.pendingSlots ? '<span class="pill" style="background:#FFF4E0;color:#9A6B1F">' + i.pendingSlots + " 个槽位待补</span>" : "") +
+            why + "</div></div>";
         }).join("");
         var skipRows = skipped.map(function (i) {
           return '<div class="item" style="opacity:.65"><div>' + i.statement + "</div>" +

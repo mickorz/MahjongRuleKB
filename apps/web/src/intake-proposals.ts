@@ -41,6 +41,8 @@ export interface ProposalPlanItem {
   blocked?: string;
   /** 正文是骨架，槽位需人工补齐 */
   skeleton?: boolean;
+  /** 骨架里还有几个槽位标着「待补」 */
+  pendingSlots?: number;
   evidence: { requirement_id: string; source_ref: string; anchor: string };
 }
 
@@ -52,6 +54,46 @@ export interface ProposalPlan {
   skipped: ProposalPlanItem[];
   /** 可立即生成的数量 */
   generatable: number;
+}
+
+/** action 强度：同一张卡被多条需求指向时，取最强的处置 */
+const ACTION_STRENGTH: Record<DecisionAction, number> = {
+  add: 3,
+  modify: 2,
+  inherit: 1,
+  not_applicable: 0,
+  rewrite: 0,
+  unanswered: 0,
+};
+
+/**
+ * 按 rule_id 合并计划条目。
+ * evidence 合并为全部 requirement_id，basis 拼接，pendingSlots 取最大。
+ */
+export function mergeByRuleId(items: readonly ProposalPlanItem[]): ProposalPlanItem[] {
+  const byRule = new Map<string, ProposalPlanItem>();
+  for (const item of items) {
+    const key = item.rule_id ?? item.requirement_id;
+    const prev = byRule.get(key);
+    if (!prev) {
+      byRule.set(key, { ...item });
+      continue;
+    }
+    const stronger = ACTION_STRENGTH[item.action] > ACTION_STRENGTH[prev.action] ? item : prev;
+    // evidence.requirement_id 必须保持单值（契约要求匹配 ^[XX]-[A-Z]-\d{3}$），
+    // 合并进来的其它需求写进 basis，供人追溯
+    const extra = [prev.evidence.requirement_id, item.evidence.requirement_id].filter(
+      (id) => id !== stronger.evidence.requirement_id,
+    );
+    byRule.set(key, {
+      ...stronger,
+      basis: [stronger.basis, ...extra.map((id) => `另由 ${id} 指向同一张卡`)]
+        .filter((b, i, arr) => arr.indexOf(b) === i)
+        .join("；"),
+      pendingSlots: Math.max(prev.pendingSlots ?? 0, item.pendingSlots ?? 0) || undefined,
+    });
+  }
+  return [...byRule.values()];
 }
 
 /** 变体 ID 前缀：xs → XS，tl → TL；未知变体取前两位大写 */
@@ -222,7 +264,14 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
     if (action === "add") {
       const ruleId = ruleIdFor(variant, undefined, index, req.category);
       // 生成骨架提案：能落盘、能审阅，正文槽位标待补由人补
-      items.push({ ...item, proposal_operation: "add", rule_id: ruleId, skeleton: true });
+      const body = skeletonBody(ruleId, req.statement, "add");
+      items.push({
+        ...item,
+        proposal_operation: "add",
+        rule_id: ruleId,
+        skeleton: true,
+        pendingSlots: (body.match(/（待补）/g) ?? []).length,
+      });
       return;
     }
 
@@ -242,16 +291,20 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
 
     if (action === "modify") {
       const last = items[items.length - 1]!;
+      const body = skeletonBody(last.rule_id!, req.statement, "modify");
       last.skeleton = true;
+      last.pendingSlots = (body.match(/（待补）/g) ?? []).length;
     }
   });
 
+  // 多条需求可能落到同一张基座卡（同一 rule_id）→ 合并成一条提案
+  // 否则会生成 N 条互相冲突的同 ID 提案
   return {
     variant,
     ...(changeId ? { change_id: changeId } : {}),
-    items,
+    items: mergeByRuleId(items),
     skipped,
-    generatable: items.filter((i) => !i.blocked).length,
+    generatable: mergeByRuleId(items).filter((i) => !i.blocked).length,
   };
 }
 
@@ -314,6 +367,8 @@ export function generateProposals(kbRoot: string, variant: string): GenerateResu
       release_blocker: false,
       sources: [{ source: `rulebook/sources/${variant}/`, section: item.evidence.anchor }],
       depends_on: [],
+      // modify 卡的 meta 必须带 base_rule_ref（variantRuleMetaSchema 强约束）；added 反之不能带
+      ...(op === "modify" && item.base_rule_ref ? { base_rule_ref: item.base_rule_ref } : {}),
       change_type: op === "add" ? ("added" as const) : ("modified" as const),
       compares_to: [],
       not_applicable_slots: [],

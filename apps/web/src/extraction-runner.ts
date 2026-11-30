@@ -17,6 +17,29 @@ import {
 } from "../../../packages/studio-runtime/src/pipeline/extraction.ts";
 import type { ExtractionBatch } from "../../../packages/kb-domain/src/contracts/requirement.ts";
 import { createChatClient, resolveChatModel, ChatModelUnavailable } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import { matchScore } from "./intake-tools.ts";
+import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
+
+/**
+ * 按段落内容挑候选基座卡，塞进 prompt 让模型从清单里选 base_rule_refs。
+ *
+ * 为什么必须在提取时给：模型不知道杭州有哪些规则卡，事后拿陈述去猜（阈值匹配）
+ * 容易错配。先给候选，模型能直接对着清单判断「这条改的是哪张卡」。
+ */
+function candidatesForChunk(
+  kbRoot: string,
+  content: string,
+  limit = 8,
+): Array<{ id: string; name: string }> {
+  const snap = buildSnapshot("hangzhou", { root: kbRoot });
+  if (!snap.ok) return [];
+  return [...snap.data.rules.values()]
+    .map((r) => ({ id: r.meta.id, name: r.meta.name, score: matchScore(content, r) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ id, name }) => ({ id, name }));
+}
 
 export interface ExtractionRunInput {
   kbRoot: string;
@@ -48,6 +71,8 @@ export interface ExtractionRunResult {
   model: string;
   /** 每块模型返回的原始文本长度，便于排查空回复 */
   rawLengths: number[];
+  /** 每块喂给模型的候选基座卡（排查错配用） */
+  candidateChunks: Array<{ chunk: number; ids: string[] }>;
   savedTo: string;
 }
 
@@ -74,14 +99,18 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
 
   const items: RawExtractedItem[] = [];
   const rawLengths: number[] = [];
+  const usedCandidates: Array<{ chunk: number; ids: string[] }> = [];
 
   for (const chunk of limited) {
+    // 候选基座卡：显式传入优先，否则按本段内容现匹配
+    const candidates = input.candidateBaseRules ?? candidatesForChunk(input.kbRoot, chunk.content);
+    usedCandidates.push({ chunk: usedCandidates.length, ids: candidates.map((c) => c.id) });
     const { system, user } = buildExtractionPrompt({
       variant: input.variant,
       changeId: input.changeId,
       sourceRecordId: input.sourceRecordId,
       chunk,
-      ...(input.candidateBaseRules ? { candidateBaseRules: input.candidateBaseRules } : {}),
+      ...(candidates.length > 0 ? { candidateBaseRules: candidates } : {}),
     });
     // 直接走 client.chat：这里不需要工具调用，也不需要流式
     const response = await client.chat({
@@ -115,7 +144,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   const tmp = `${savedTo}.tmp`;
   writeFileSync(
     tmp,
-    `${JSON.stringify({ batch, questions, rejected, suspectedDuplicates, rawLengths, model: client.model }, null, 2)}\n`,
+    `${JSON.stringify({ batch, questions, rejected, suspectedDuplicates, rawLengths, candidateChunks: usedCandidates, model: client.model }, null, 2)}\n`,
     "utf8",
   );
   // rename 原子替换
@@ -130,6 +159,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
     chunksTotal: chunks.length,
     model: client.model,
     rawLengths,
+    candidateChunks: usedCandidates,
     savedTo: `.rule-studio/changes/active/${input.changeId}/extraction/extraction.json`,
   };
 }
