@@ -8,6 +8,7 @@ import { applyDocumentProposal } from "../transaction/apply.ts";
 import { documentPath } from "../../../kb-domain/src/paths/registry.ts";
 import { checkMutation, computeBaseRevision, mutationToProposalInput } from "./mutation.ts";
 import { readSession } from "./session.ts";
+import { parse as parseYaml } from "yaml";
 
 export interface ApplySessionOptions {
   kbRoot: string;
@@ -42,6 +43,54 @@ export function overridesYaml(mutations: ReadonlyArray<{ segment_id: string; blo
     lines.push(`      text: ${JSON.stringify(m.text)}`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** 读现有表达层覆盖并按 segment_id upsert 本次批次（整文件替换会丢历史批次） */
+export function mergeOverridesFile(
+  file: string,
+  accepted: ReadonlyArray<{ block_id: string; segment_id: string; text: string }>,
+): string {
+  const prior: Array<{ block_id: string; segment_id: string; text: string }> = [];
+  if (existsSync(file)) {
+    const raw = parseYaml(readFileSync(file, "utf8")) as unknown;
+    if (Array.isArray(raw)) {
+      for (const entry of raw) {
+        const list = (entry as { overrides?: unknown } | null)?.overrides;
+        if (Array.isArray(list)) prior.push(...(list as typeof prior));
+      }
+    }
+  }
+  const byId = new Map(prior.map((o) => [o.segment_id, o]));
+  for (const one of accepted) byId.set(one.segment_id, one);
+  return overridesYaml([...byId.values()]);
+}
+
+/**
+ * 把表达层文本就地合并进 document 内容：segments text 替换 + 版本 +1。
+ * 此前事务只 bump 版本不写内容，工作台刷新后改动「消失」（渲染只读 document.json）。
+ */
+export function applyTextToDocument(
+  docContent: string,
+  accepted: ReadonlyArray<{ block_id: string; segment_id: string; text: string }>,
+): string {
+  const parsed = JSON.parse(docContent) as Document;
+  const byId = new Map(accepted.map((a) => [a.segment_id, a]));
+  let hit = 0;
+  for (const blockNode of parsed.blocks) {
+    for (const seg of blockNode.content) {
+      const one = byId.get(seg.segment_id);
+      if (!one) continue;
+      if (blockNode.block_id !== one.block_id) {
+        throw new Error(`覆盖目标不一致：${seg.segment_id} 期望 ${one.block_id}，实际 ${blockNode.block_id}`);
+      }
+      seg.text = one.text;
+      hit += 1;
+    }
+  }
+  if (hit !== accepted.length) {
+    throw new Error(`覆盖目标缺失：接受 ${accepted.length} 条，合并命中 ${hit} 条`);
+  }
+  return `${JSON.stringify({ ...parsed, document_version: parsed.document_version + 1 }, null, 2)}\n`;
 }
 
 /** 序号型 ID（契约：TX-001 / DOC-P-001）。进程内自增，跨进程由调用方显式传入 */
@@ -102,7 +151,9 @@ export function applySession(options: ApplySessionOptions): ApplySessionResult {
     intent: options.intent ?? "apply-expression",
     baseDocumentVersion: revision.document_version,
     targetPath,
-    targetContent: overridesYaml(accepted),
+    targetContent: mergeOverridesFile(join(kbRoot, targetPath), accepted),
+    // 文本就地合并进 document.json：此前只 bump 版本，工作台刷新后改动丢失
+    nextDocumentContent: applyTextToDocument(JSON.stringify(document, null, 2), accepted),
   });
 
   // 版本以落盘后的 document.json 为准（事务已 +1）

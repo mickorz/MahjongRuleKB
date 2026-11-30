@@ -2,6 +2,7 @@
 // 只读：不改动任何文件；恢复走 applyDocumentProposal（见 POST /api/restore）
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { SECTION_TITLES } from "../../../packages/studio-runtime/src/pipeline/render.ts";
 
 export interface RevisionEntry {
   id: string;
@@ -107,6 +108,8 @@ export function listRevisions(kbRoot: string, variant: string): RevisionEntry[] 
       source: "手工编辑",
       time: String(tx.created_at ?? ""),
       note: backup ? "可查看这一版原文" : "原始备份缺失，只能查看版本信息",
+      // backup 必须随条目带出：revisionDiff 靠它读备份文件（此前漏带，diff 永远为空）
+      ...(backup ? { backup } : {}),
     });
   }
   return revisions;
@@ -132,17 +135,21 @@ export function revisionDiff(kbRoot: string, variant: string, revisionId: string
   const before = JSON.parse(readFileSync(rev.backup, "utf8")) as Doc;
   const beforeText = new Map<string, { title: string; text: string }>();
   for (const block of before.blocks ?? []) {
-    for (const seg of block.segments ?? []) beforeText.set(seg.segment_id, { title: block.title, text: seg.text });
+    for (const seg of block.content ?? []) {
+      beforeText.set(seg.segment_id, { title: block.title ?? SECTION_TITLES[block.section_id ?? ""] ?? block.section_id ?? "", text: seg.text });
+    }
   }
 
   const rows: RevisionDiffRow[] = [];
   for (const block of current.blocks ?? []) {
-    for (const seg of block.segments ?? []) {
+    // document.json 的 block 只有 section_id，中文标题查 SECTION_TITLES
+    const title = block.title ?? SECTION_TITLES[block.section_id ?? ""] ?? block.section_id ?? "";
+    for (const seg of block.content ?? []) {
       const old = beforeText.get(seg.segment_id);
       if (!old) {
-        rows.push({ section_title: block.title, segment_id: seg.segment_id, before: "（此版本还没有该段）", after: seg.text });
+        rows.push({ section_title: title, segment_id: seg.segment_id, before: "（此版本还没有该段）", after: seg.text });
       } else if (old.text !== seg.text) {
-        rows.push({ section_title: block.title, segment_id: seg.segment_id, before: old.text, after: seg.text });
+        rows.push({ section_title: title, segment_id: seg.segment_id, before: old.text, after: seg.text });
       }
       if (rows.length >= 60) return { version: rev.version, rows };
     }
@@ -152,5 +159,5 @@ export function revisionDiff(kbRoot: string, variant: string, revisionId: string
 
 interface Doc {
   document_version?: number;
-  blocks?: Array<{ title: string; segments?: Array<{ segment_id: string; text: string }> }>;
+  blocks?: Array<{ title?: string; section_id?: string; content?: Array<{ segment_id: string; text: string }> }>;
 }

@@ -92,6 +92,35 @@ describe("W4-2 批量应用", () => {
     expect(yaml).toContain("segment_id: SEG-000001");
     expect(yaml).toContain("\\n");
   });
+
+  it("应用后 document.json 的 segment text 就地更新（刷新后改动可见）", () => {
+    newSession();
+    addMutation(kb, "xiaoshan", "SES-0001", replace("SEG-000001", "第一条改写"));
+    const res = applySession({ kbRoot: kb, variant: "xiaoshan", sessionId: "SES-0001", transactionId: "TX-006", proposalId: "DOC-P-006" });
+    expect(res.ok, JSON.stringify(res.rejected)).toBe(true);
+    const doc = JSON.parse(readFileSync(join(kb, "documents/xiaoshan/document.json"), "utf8")) as {
+      document_version: number;
+      blocks: Array<{ block_id: string; content: Array<{ segment_id: string; text: string }> }>;
+    };
+    const seg = doc.blocks[0].content.find((s) => s.segment_id === "SEG-000001");
+    expect(seg?.text).toBe("第一条改写");
+    expect(doc.document_version).toBe(4);
+  });
+
+  it("overrides 跨批次保留（不是整文件覆盖）", () => {
+    newSession();
+    addMutation(kb, "xiaoshan", "SES-0001", replace("SEG-000001", "第一批改写"));
+    const first = applySession({ kbRoot: kb, variant: "xiaoshan", sessionId: "SES-0001", transactionId: "TX-007", proposalId: "DOC-P-007" });
+    expect(first.ok, JSON.stringify(first.rejected)).toBe(true);
+    // 第二批基于推进后的版本
+    createSession({ kbRoot: kb, sessionId: "SES-0002", rulesetId: "xiaoshan-friends-4p", targetVariant: "xiaoshan", documentVersion: 4 });
+    addMutation(kb, "xiaoshan", "SES-0002", replace("SEG-000002", "第二批改写"));
+    const second = applySession({ kbRoot: kb, variant: "xiaoshan", sessionId: "SES-0002", transactionId: "TX-008", proposalId: "DOC-P-008" });
+    expect(second.ok, JSON.stringify(second.rejected)).toBe(true);
+    const overrides = readFileSync(join(kb, "documents/xiaoshan/editorial-overrides.yaml"), "utf8");
+    expect(overrides).toContain("第一批改写");
+    expect(overrides).toContain("第二批改写");
+  });
 });
 
 

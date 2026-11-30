@@ -1908,6 +1908,8 @@ function appendTextWithRefs(container, text) {
 }
 
 function renderRich(container, text) {
+  // 先清空再渲染：blur 恢复翻名时容器里还留着编辑内容，不清会叠成双份（2026-11-30 内容重复 bug）
+  container.replaceChildren();
   const parts = String(text).split(/\`([^\`]+)\`/g);
   for (let i = 0; i < parts.length; i += 1) {
     if (!parts[i]) continue;
@@ -1927,6 +1929,35 @@ function renderRich(container, text) {
       appendTextWithRefs(container, parts[i]);
     }
   }
+}
+
+/**
+ * 可编辑槽位：展示态按翻名渲染（内联规则 ID 显示中文名），聚焦时切回原文纯文本，
+ * 失焦提交原文后恢复翻名。保证「所见即所存」：提交的永远是知识库原文，
+ * 不会把中文名写回去弄坏 XS-R 内联引用（2026-11-30 卡片显示裸 ID 的修复）。
+ * 注意：本函数位于 viewerHtml 模板字符串内，禁止使用反引号字面量。
+ */
+function mountEditableRich(val, rawText, hint, onCommit) {
+  renderRich(val, rawText);
+  val.contentEditable = "true";
+  val.title = hint;
+  val.spellcheck = false;
+  let editing = false;
+  const swapToRaw = () => {
+    if (editing) return;
+    editing = true;
+    val.textContent = rawText;
+  };
+  // pointerdown 先切原文再让浏览器放光标，点击位置基本不漂；键盘 Tab 进入由 focus 兜底
+  val.onpointerdown = swapToRaw;
+  val.onfocus = swapToRaw;
+  val.onblur = () => {
+    editing = false;
+    // 去掉 contentEditable 留下的行首空白/换行；正文本身不留行首空白
+    const final = val.textContent.replace(/^\s+/, "");
+    onCommit(final);
+    renderRich(val, final);
+  };
 }
 
 function badge(text) {
@@ -2014,14 +2045,15 @@ async function applyChanges() {
   });
   const data = await res.json();
   const box = el("diff-preview");
-  box.hidden = false;
   if (data.ok) {
-    box.textContent = "已应用 " + data.applied + " 处，版本 " + data.documentVersionBefore + " → " + data.documentVersionAfter;
     draft.clear();
     el("foot-actions").hidden = true;
+    // 先刷新文档再显示提示：loadDoc 会重置 diff-preview，先写会被立即藏掉（2026-11-30 「点应用没反应」的根因）
     await loadDoc(currentVariant);
+    toast("已应用 " + data.applied + " 处，版本 " + data.documentVersionBefore + " → " + data.documentVersionAfter);
     return;
   }
+  box.hidden = false;
   box.textContent = "未应用：" + (data.rejected || [data.message || data.error]).map((r) => (r.reasons ? r.reasons.join("；") : r)).join(" | ");
   toast("应用失败，见上方原因");
 }
@@ -2106,17 +2138,11 @@ function renderConfigPanel(group) {
     const val = document.createElement("span");
     val.className = "mg-val";
     if (slotEditable(slot)) {
-      // 可编辑节点用纯文本：不做 ID 转中文名，否则提交会把规则 ID 写坏（4.3）
-      val.textContent = slot.text;
-      val.contentEditable = "true";
-      val.title = "点击即可直接修改这一项的值";
-      val.spellcheck = false;
       val.dataset.segId = slot.segment_id;
-      val.onblur = () => {
-        // 去掉 contentEditable 留下的行首空白/换行；正文本身不留行首空白
-        const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
-        syncEdited(slot.segment_id, next, slot.raw);
-      };
+      mountEditableRich(val, slot.text, "点击即可直接修改这一项的值", (typed) => {
+        // 提交时恢复 prefix（配置名 + 分隔符）；typed 已去行首空白
+        syncEdited(slot.segment_id, (slot.prefix ?? "") + typed, slot.raw);
+      });
     } else {
       renderRich(val, slot.text);
     }
@@ -2229,17 +2255,11 @@ function renderRuleCard(group) {
     const val = document.createElement("span");
     val.className = "mg-reader-value";
     if (slotEditable(slot)) {
-      // 可编辑节点用纯文本（4.3）：renderRich 会把规则 ID 换成中文名
-      val.textContent = slot.text;
-      val.contentEditable = "true";
-      val.title = "点击即可直接修改这个槽位";
-      val.spellcheck = false;
       val.dataset.segId = slot.segment_id;
-      val.onblur = () => {
-        // 去掉 contentEditable 留下的行首空白/换行；正文本身不留行首空白
-        const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
-        syncEdited(slot.segment_id, next, slot.raw);
-      };
+      mountEditableRich(val, slot.text, "点击即可直接修改这个槽位", (typed) => {
+        // 提交时恢复 prefix（否则下次投影解析不到槽位）；typed 已去行首空白
+        syncEdited(slot.segment_id, (slot.prefix ?? "") + typed, slot.raw);
+      });
     } else {
       renderRich(val, slot.text);
     }
@@ -2359,16 +2379,10 @@ async function loadDoc(variant) {
         }
         p = document.createElement("span");
         p.className = "seg-body";
-        // 可编辑节点一律纯文本（4.3）：renderRich 会把规则 ID 换成中文名，提交即写坏原文
-        if (slotEditable(seg)) p.textContent = seg.text;
-        else renderRich(p, seg.text);
       }
       const editableNow = slotEditable(seg);
       if (p && editableNow) {
-        p.contentEditable = "true";
         p.className = "editable";
-        p.title = "点击即可直接修改这段文字";
-        p.spellcheck = false;
         let head = div.querySelector(".seg-head");
         if (!head) {
           head = document.createElement("div");
@@ -2379,10 +2393,11 @@ async function loadDoc(variant) {
         flag.classList.add("editable-flag");
         head.appendChild(flag);
         div.dataset.segId = seg.segment_id;
-        p.onblur = () => {
-          const next = p.textContent.replace(/^\s+/, "");
-          syncEdited(seg.segment_id, next, seg.text);
-        };
+        mountEditableRich(p, seg.text, "点击即可直接修改这段文字", (typed) => {
+          syncEdited(seg.segment_id, typed, seg.text);
+        });
+      } else if (p) {
+        renderRich(p, seg.text);
       }
       if (p) div.appendChild(p);
       div.appendChild(footNode(seg));

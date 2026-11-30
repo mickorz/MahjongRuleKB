@@ -266,8 +266,10 @@ describe("T4 配置面板接线", () => {
     expect(html).toContain("const slotEditable = (slot) => slot.editable &&");
   });
 
-  it("可编辑节点用纯文本，不走 renderRich（防 ID 被写成中文名）", () => {
-    expect(html).toContain("if (slotEditable(seg)) p.textContent = seg.text;");
+  it("可编辑槽位走 mountEditableRich：展示翻名、提交原文（2026-11-30 修卡片裸 ID）", () => {
+    expect(html).toContain("function mountEditableRich(val, rawText, hint, onCommit)");
+    // 旧契约「可编辑直写纯文本」已废除：文档文本一律经翻名渲染，提交时由 onCommit 回原文
+    expect(html).not.toContain("if (slotEditable(seg)) p.textContent = seg.text;");
   });
 });
 
@@ -282,7 +284,7 @@ describe("T5 规则卡接线", () => {
 
   it("槽位行是独立可编辑单元：data-seg-id + 前缀回写", () => {
     expect(html).toContain("val.dataset.segId = slot.segment_id;");
-    expect(html).toContain(`const next = (slot.prefix ?? "") + val.textContent`);
+    expect(html).toContain(`(slot.prefix ?? "") + typed`);
   });
 
   it("卡级只给汇总，不把整卡标成单一 modified", () => {

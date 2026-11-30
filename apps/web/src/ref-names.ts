@@ -112,7 +112,9 @@ export function nameIndex(kbRoot: string, variant: string): NameIndex {
     const rules = new Map<string, string>();
     const configs = new Map<string, string>();
     scanRules(root, rules);
+    // config.yaml 与 config.ui.yaml 都要扫：jiemian 卡正文会引用 UI 配置 ID（HJ-C-UI-*）
     scanConfigs(join(root, "config.yaml"), configs);
+    scanConfigs(join(root, "config.ui.yaml"), configs);
     for (const [id, n] of rules) if (!index.rules.has(id)) index.rules.set(id, n);
     for (const [id, n] of configs) if (!index.configs.has(id)) index.configs.set(id, n);
   }
