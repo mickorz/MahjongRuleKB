@@ -4,9 +4,9 @@
 // - 读接口只接受 variant + 固定产物名，绝不接受客户端路径
 // - 写入接口（W3-3 起）要求 Origin 同源 + 自定义头；当前阶段只读，写请求一律 405
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SECTION_TITLES } from "../../../packages/studio-runtime/src/pipeline/render.ts";
@@ -44,6 +44,12 @@ import {
   type PendingQuestion,
 } from "../../../packages/kb-domain/src/contracts/pending-question.ts";
 import { createHash } from "node:crypto";
+import {
+  INTAKE_MAX_BYTES,
+  duplicateSourceReason,
+  rejectUploadReason,
+  sanitizeSourceFileName,
+} from "../../../packages/kb-domain/src/contracts/intake.ts";
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
@@ -453,6 +459,12 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
   }
 
+  // 变体资料导入：raw body（不是 JSON），必须在 readBody 之前分流
+  const intakeMatch = /^\/api\/variant\/([^/]+)\/intake$/.exec(ctx.url.pathname);
+  if (intakeMatch) {
+    return variantIntake(req, res, ctx.kbRoot, decodeURIComponent(intakeMatch[1]!), ctx.url);
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await readBody(req)) as Record<string, unknown>;
@@ -826,6 +838,135 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
+}
+
+/**
+ * POST /api/variant/:variant/intake?filename=xxx.md
+ *
+ * 为什么不用 multipart：本仓库零依赖，手写 multipart 解析器是安全敏感且易错代码。
+ * 改为 raw body（content-type: text/markdown 或 application/octet-stream）+ query 传文件名，
+ * 同样满足 v1.2 FR-2 的全部安全要求，且流式上限、UTF-8 校验、原子写入都更直接。
+ *
+ * 安全要求逐条落地：
+ * - 流式接收，超过 5MB 立即中断并清理
+ * - 只接受 .md；文件名白名单（业务层 sanitize）；拒路径分隔符
+ * - UTF-8 校验（出现 U+FFFD 视为非 UTF-8）
+ * - 目标目录逃逸检查 + 符号链接拒绝
+ * - 临时文件 + 原子 rename
+ * - 不原地覆盖：文件名带 CHG-NNN- 前缀；相同 sha256 拒绝重复登记
+ */
+async function variantIntake(
+  req: IncomingMessage,
+  res: ServerResponse,
+  kbRoot: string,
+  variant: string,
+  url: URL,
+): Promise<void> {
+  if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  const rawName = url.searchParams.get("filename") ?? "";
+  if (!rawName) return json(res, 400, { error: "missing_filename", hint: "需要 ?filename=xxx.md" });
+
+  // 扩展名与文件名形状先挡一层（sanitize 之前，避免奇怪输入进入后续流程）
+  const extCheck = rejectUploadReason(rawName, 1);
+  if (extCheck && !/文件超过/.test(extCheck)) return json(res, 400, { error: "bad_filename", message: extCheck });
+
+  // Change 号：取当前活跃 Change 数 + 1（单工作台场景足够；多 Change 并发是后续阶段）
+  const activeDir = join(kbRoot, ".rule-studio", "changes", "active");
+  let changeSeq = 1;
+  if (existsSync(activeDir)) {
+    const names = readdirSync(activeDir).filter((n) => /^CHG-\d{3}$/.test(n));
+    changeSeq = names.length + 1;
+  }
+  const changeId = `CHG-${String(changeSeq).padStart(3, "0")}`;
+
+  const safeName = sanitizeSourceFileName(rawName, changeId);
+  const targetDir = join(kbRoot, "packages", "rulebook", "sources", variant);
+  const targetPath = join(targetDir, safeName);
+
+  // 目录逃逸检查：解析后的 targetPath 必须落在 sources/<variant>/ 下
+  // （safeName 已由 sanitizeSourceFileName 白名单化，这里是纵深防御的第二道）
+  const resolvedDir = resolve(targetDir);
+  const resolvedTarget = resolve(targetPath);
+  if (!resolvedTarget.startsWith(resolvedDir + sep)) {
+    return json(res, 400, { error: "path_escape" });
+  }
+  // 符号链接拒绝：sources/<variant> 本身不得是链接
+  if (existsSync(targetDir) && lstatSync(targetDir).isSymbolicLink()) {
+    return json(res, 400, { error: "symlink_denied", message: "来源目录不得是符号链接" });
+  }
+
+  // 流式接收，超限立即停止累积（排空剩余数据以保响应通道可用）
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let tooBig = false;
+  await new Promise<void>((resolve) => {
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (tooBig) return; // 已超限：丢弃后续数据，但不断连
+      if (total > INTAKE_MAX_BYTES) {
+        tooBig = true;
+        chunks.length = 0; // 释放已累积的部分
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve());
+    req.on("error", () => resolve());
+  });
+
+  if (tooBig) return json(res, 413, { error: "file_too_large", limit: INTAKE_MAX_BYTES });
+  if (total === 0) return json(res, 400, { error: "empty_file" });
+
+  const raw = Buffer.concat(chunks);
+  const text = raw.toString("utf8");
+  if (text.includes(String.fromCharCode(0xFFFD))) return json(res, 400, { error: "not_utf8", message: "文件不是合法 UTF-8" });
+
+  const sha256 = createHash("sha256").update(raw).digest("hex");
+
+  // 已登记判重：同一变体下相同内容不重复落盘
+  mkdirSync(targetDir, { recursive: true });
+  const existing: Array<{ source_record_id: string; path: string; sha256: string }> = [];
+  for (const name of readdirSync(targetDir)) {
+    if (!name.endsWith(".md")) continue;
+    const full = join(targetDir, name);
+    try {
+      const hash = createHash("sha256").update(readFileSync(full)).digest("hex");
+      existing.push({ source_record_id: name.replace(/^CHG-\d{3}-/, "SRC-"), path: `packages/rulebook/sources/${variant}/${name}`, sha256: hash });
+    } catch {
+      // 读不了就跳过，不影响新文件写入
+    }
+  }
+  const dupReason = duplicateSourceReason(
+    existing.map((e, i) => ({ ...e, source_record_id: `SRC-${String(i + 1).padStart(6, "0")}`, bytes: 1, original_filename: "", origin: "upload" as const, received_at: new Date().toISOString(), received_by: "x", change_id: changeId, target_variant: variant })) as never[],
+    sha256,
+  );
+  if (dupReason) return json(res, 409, { error: "duplicate_source", message: dupReason });
+
+  // 原子写：临时文件 + rename
+  const tmp = `${targetPath}.tmp`;
+  writeFileSync(tmp, raw);
+  renameSync(tmp, targetPath);
+
+  // 登记源文件记录（供后续提取与证据锚点引用）
+  const sourceRecord = {
+    source_record_id: `SRC-${String(changeSeq).padStart(6, "0")}`,
+    change_id: changeId,
+    target_variant: variant,
+    path: `packages/rulebook/sources/${variant}/${safeName}`,
+    original_filename: rawName,
+    sha256,
+    bytes: total,
+    origin: "upload" as const,
+    received_at: new Date().toISOString(),
+    received_by: "local-user",
+  };
+  const recDir = join(kbRoot, ".rule-studio", "changes", "active", changeId);
+  mkdirSync(recDir, { recursive: true });
+  writeFileSync(join(recDir, "sources.json"), `${JSON.stringify([sourceRecord], null, 2)}
+`);
+
+  json(res, 200, { ok: true, change_id: changeId, source: sourceRecord });
 }
 
 /** 默认 Change：工作台单会话场景下用一个固定 Change 承载 pending 与答案记录 */
