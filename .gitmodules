@@ -34,3 +34,7 @@
 	path = thirdparties/skills
 	url = https://github.com/mattpocock/skills.git
 	branch = main
+[submodule "thirdparties/grillboard"]
+	path = thirdparties/grillboard
+	url = https://github.com/wayne930242/grillboard.git
+	branch = main

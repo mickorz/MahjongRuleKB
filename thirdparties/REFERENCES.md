@@ -16,6 +16,7 @@
 | REF-009 | storyflow | `https://github.com/isoenthusiast/storyflow`（submodule 跟踪分支 `main`） | `thirdparties/storyflow` | `eb3ded9aab80e74ad9f2ac0165ee3c97be6ae632`（2026-11-28 引入，与远端 `main` 一致） | MIT（Copyright 2026 StoryFlow contributors） | 只读参考，复用方法论时可复制（MIT 允许），需保留版权声明 | 对话式编辑台：把想法变成故事，带可视化工作流与可选 agent 协助；供 Rule Studio 对话编辑意图路由与工作流编排参考 |
 | REF-010 | xc-ui-flow | 本地目录 `E:\WorkProjects\xc-ui-flow`（junction 链接至 `thirdparties/xc-ui-flow`，**不入库**，见 .gitignore） | `E:\WorkProjects\xc-ui-flow` | 本地仓库 HEAD `4bbd259d760ecc066091174ce2aa8f7b30056b31`（2026-11-28 引入时记录，本地目录会随开发漂移，不锁 commit） | Apache 2.0 | 只读参考，复用方法论时可复制（Apache 2.0 允许），需保留版权声明 | 本地开发的 UI 流程参考项目（Electron + Web）；供 Rule Studio 本地 Web 工作台的界面流程参考 |
 | REF-011 | skills（Matt Pocock） | `https://github.com/mattpocock/skills`（submodule 跟踪分支 `main`） | `thirdparties/skills` | `255351f0a1d3a3a1b6fcf87200c1110f5e8c5777`（2026-11-30 引入，与远端 `main` 一致，tag v1.3.2-20-g255351f） | MIT（Copyright 2026 Matt Pocock） | 只读参考，复用方法论时可复制（MIT 允许），需保留版权声明 | Matt Pocock 的日常工程 agent skills（小型、可组合、适配任意模型）；供 Rule Studio 的 SKILL.md 编写风格与 skill 工作流拆分方式参考 |
+| REF-012 | grillboard | `https://github.com/wayne930242/grillboard`（submodule 跟踪分支 `main`） | `thirdparties/grillboard` | `fad2b798dd059b75dc30a26373ed00919340ff4a`（2026-11-30 引入，与远端 `main` 一致） | MIT（Copyright 2026 Wei Hung） | 只读参考，复用方法论时可复制（MIT 允许），需保留版权声明 | 浏览器里的实时决策树访谈（claude CLI 会话渲染为卡片画布，非 MCP 往返）；供 Rule Studio 需求澄清/规则方裁决访谈交互（对应 unresolved.yaml 裁决流程）的界面参考 |
 
 ## Submodule 引入与登记流程
 
