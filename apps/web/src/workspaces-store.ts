@@ -4,6 +4,7 @@
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { createZip, readZip, type ZipEntryInput } from "./zip.ts";
@@ -80,6 +81,64 @@ export function readConfigKbDir(): string | undefined {
   const config = readConfig(resolveUserDataDir());
   const kbDir = typeof config.kbDir === "string" ? config.kbDir : "";
   return kbDir && isWorkspaceDir(kbDir) ? resolve(kbDir) : undefined;
+}
+
+/**
+ * 工作区库目录与内置模板的配置（浏览器直启时没有 Electron 传环境变量，必须能配）。
+ *
+ * 优先级：环境变量 > config.json > 默认推导
+ * - 库目录默认 ~/KBWorkspaces（多工作区放一起）
+ * - 模板默认取「当前工作区」：从已有工作区新建最符合直觉，
+ *   仓库里不一定有 kb-default（那是桌面端打包产物）
+ */
+export interface WorkspacesSettings {
+  workspacesDir: string;
+  templateDir: string;
+  /** 各项来源，便于设置面板显示"来自环境变量/配置/默认" */
+  sources: { workspacesDir: "env" | "config" | "default"; templateDir: "env" | "config" | "default" };
+}
+
+export function resolveWorkspacesSettings(currentKb?: string): WorkspacesSettings {
+  const config = readConfig(resolveUserDataDir());
+
+  const envDir = process.env.RULE_STUDIO_WORKSPACES_DIR;
+  const cfgDir = typeof config.workspacesDir === "string" && config.workspacesDir ? config.workspacesDir : "";
+  // 默认库目录：当前工作区的父目录（用户的工作区通常就放在库目录下，
+  // 这样能直接看到已有工作区，而不是落到 C 盘一个空目录）
+  const fallbackDir =
+    currentKb && isWorkspaceDir(currentKb) ? dirname(resolve(currentKb)) : join(homedir(), "KBWorkspaces");
+  const workspacesDir = envDir || cfgDir || fallbackDir;
+
+  const envTpl = process.env.RULE_STUDIO_TEMPLATE;
+  const cfgTpl = typeof config.templateDir === "string" && config.templateDir ? config.templateDir : "";
+  // 默认模板优先用当前工作区（它一定是合法工作区）
+  const fallbackTpl = currentKb && isWorkspaceDir(currentKb) ? currentKb : "";
+  const templateDir = envTpl || cfgTpl || fallbackTpl;
+
+  return {
+    workspacesDir: resolve(workspacesDir),
+    templateDir: templateDir ? resolve(templateDir) : "",
+    sources: {
+      workspacesDir: envDir ? "env" : cfgDir ? "config" : "default",
+      templateDir: envTpl ? "env" : cfgTpl ? "config" : fallbackTpl ? "default" : "default",
+    },
+  };
+}
+
+/** 保存工作区设置到 userData/config.json（只写这两项，其它键保留） */
+export function saveWorkspacesSettings(input: { workspacesDir?: string; templateDir?: string }): WorkspacesSettings {
+  const userData = resolveUserDataDir();
+  const config = readConfig(userData);
+  if (typeof input.workspacesDir === "string" && input.workspacesDir.trim()) {
+    config.workspacesDir = resolve(input.workspacesDir.trim());
+  }
+  if (typeof input.templateDir === "string") {
+    // 允许清空（回到默认推导）
+    if (input.templateDir.trim()) config.templateDir = resolve(input.templateDir.trim());
+    else delete config.templateDir;
+  }
+  writeConfig(userData, config);
+  return resolveWorkspacesSettings();
 }
 
 export function isWorkspaceDir(dir: string): boolean {

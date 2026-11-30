@@ -67,6 +67,8 @@ import {
   listWorkspaces,
   readConfigKbDir,
   resolveUserDataDir,
+  resolveWorkspacesSettings,
+  saveWorkspacesSettings,
   switchWorkspace,
   type WorkspacesEnv,
 } from "./workspaces-store.ts";
@@ -87,11 +89,12 @@ function exportDir(): string {
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
 function workspacesEnv(kbRoot: string): WorkspacesEnv {
+  // 浏览器直启时没有 Electron 传环境变量 → 靠 config.json 或默认推导
+  const settings = resolveWorkspacesSettings(kbRoot);
   return {
-    workspacesDir: process.env.RULE_STUDIO_WORKSPACES_DIR,
-    // 桌面端由 main.mjs 传入 userData；浏览器直启时落到仓库 .rule-studio（已 gitignore）
+    workspacesDir: settings.workspacesDir,
     userDataDir: resolveUserDataDir(),
-    templateDir: process.env.RULE_STUDIO_TEMPLATE,
+    ...(settings.templateDir ? { templateDir: settings.templateDir } : {}),
     currentKb: kbRoot,
   };
 }
@@ -216,6 +219,7 @@ export type ApiRoute =
   | { kind: "providers" }
   | { kind: "onboarding" }
   | { kind: "workspaces" }
+  | { kind: "workspaces-settings" }
   | { kind: "workspaces-page" }
   | { kind: "workspaces-export" }
   | { kind: "snapshots" }
@@ -245,6 +249,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/workspaces/settings") return { kind: "workspaces-settings" };
   if (pathname === "/api/workspaces/export") return { kind: "workspaces-export" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
@@ -518,6 +523,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "onboarding") {
       return json(res, 200, onboardingState(kbRoot));
+    }
+    if (route.kind === "workspaces-settings") {
+      return json(res, 200, resolveWorkspacesSettings(kbRoot));
     }
     if (route.kind === "workspaces") {
       return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
@@ -816,6 +824,19 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     body = (await readBody(req)) as Record<string, unknown>;
   } catch (e) {
     return json(res, 400, { error: "bad_body", message: (e as Error).message });
+  }
+
+  // 工作区库目录/模板设置：无 variant 概念
+  if (ctx.url.pathname === "/api/workspaces/settings") {
+    try {
+      const saved = saveWorkspacesSettings({
+        ...(typeof body.workspacesDir === "string" ? { workspacesDir: body.workspacesDir } : {}),
+        ...(typeof body.templateDir === "string" ? { templateDir: body.templateDir } : {}),
+      });
+      return json(res, 200, { ok: true, ...saved });
+    } catch (e) {
+      return json(res, 400, { error: "save_failed", message: (e as Error).message });
+    }
   }
 
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
