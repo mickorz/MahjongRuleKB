@@ -23,8 +23,9 @@ import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
-import { createIntakeTools } from "./intake-tools.ts";
+import { createIntakeTools, listSourceFiles } from "./intake-tools.ts";
 import { handleProposals } from "./proposals-api.ts";
+import { idPrefixOf, readExtraction, runExtraction } from "./extraction-runner.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
 import {
   appendAnswerRecord,
@@ -91,6 +92,7 @@ export type ApiRoute =
   | { kind: "assistant-models" }
   | { kind: "assistant-pending" }
   | { kind: "proposals-list" }
+  | { kind: "extraction-read"; variant: string }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
   | { kind: "settings-widget"; name: "settings-lib.js" | "settings-lib.css" }
   | { kind: "fonts-css" }
@@ -114,6 +116,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[4]! };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
@@ -348,6 +351,10 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "proposals-list") {
       return handleProposals(res, { kbRoot, action: "list" }, {});
     }
+    if (route.kind === "extraction-read") {
+      const data = readExtraction(kbRoot, "CHG-001");
+      return data ? json(res, 200, data) : json(res, 404, { error: "no_extraction" });
+    }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, galleryHtml({ localFonts }), "text/html; charset=utf-8");
@@ -482,6 +489,18 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
       { kbRoot: ctx.kbRoot, action: id ? (verb as "approve" | "apply") : "create", ...(id ? { proposalId: id } : {}) },
       body,
     );
+  }
+
+  // 原子需求提取（需要真实模型，耗时较长）
+  const extractMatch = /^\/api\/variant\/([^/]+)\/extract$/.exec(ctx.url.pathname);
+  if (extractMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    return variantExtract(res, ctx.kbRoot, decodeURIComponent(extractMatch[1]!), body);
   }
 
   // 变体资料导入：raw body（不是 JSON），必须在 readBody 之前分流
@@ -863,6 +882,65 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
+}
+
+/**
+ * POST /api/variant/:variant/extract
+ * body: { change_id?, source_record_id?, source_path?, model?, max_chunks? }
+ *
+ * 需要真实模型，可能耗时数十秒。失败原因分三类返回：
+ * - 无源文件 → 400
+ * - 模型不可用 → 503
+ * - 模型返回无法解析 → 200 但 batch.requirements 为空（附 rawLengths 便于排查）
+ */
+async function variantExtract(
+  res: ServerResponse,
+  kbRoot: string,
+  variant: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  const sources = listSourceFiles(kbRoot, variant);
+  if (sources.length === 0) {
+    return json(res, 400, { error: "no_source", message: "变体 " + variant + " 下没有已登记的源文件，请先导入" });
+  }
+  const sourcePath = typeof body.source_path === "string" ? body.source_path : sources[0]!.path;
+  const changeId = typeof body.change_id === "string" && /^CHG-d{3}$/.test(body.change_id) ? body.change_id : "CHG-001";
+  const sourceRecordId = typeof body.source_record_id === "string" && /^SRC-d{6}$/.test(body.source_record_id)
+    ? body.source_record_id
+    : "SRC-000001";
+  const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
+  const maxChunks = typeof body.max_chunks === "number" && body.max_chunks > 0 ? Math.min(body.max_chunks, 20) : undefined;
+
+  try {
+    const result = await runExtraction({
+      kbRoot,
+      variant,
+      changeId,
+      sourceRecordId,
+      sourcePath,
+      idPrefix: idPrefixOf(variant),
+      ...(model ? { model } : {}),
+      ...(maxChunks ? { maxChunks } : {}),
+    });
+    json(res, 200, {
+      ok: true,
+      model: result.model,
+      change_id: changeId,
+      chunks: { processed: result.chunksProcessed, total: result.chunksTotal },
+      requirements: result.batch.requirements.length,
+      questions: result.questions.length,
+      rejected: result.rejected.length,
+      suspected_duplicates: result.suspectedDuplicates.length,
+      saved_to: result.savedTo,
+      raw_lengths: result.rawLengths,
+    });
+  } catch (err) {
+    const message = (err as Error).message;
+    if (/模型不可用/.test(message)) return json(res, 503, { error: "assistant_unavailable", message });
+    json(res, 500, { error: "extract_failed", message: message.slice(0, 300) });
+  }
 }
 
 /**

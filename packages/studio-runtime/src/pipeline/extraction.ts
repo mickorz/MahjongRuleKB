@@ -194,27 +194,38 @@ export function assembleBatch(input: {
   const accepted: ExtractedRequirement[] = [];
 
   items.forEach((item, index) => {
+    // 模型输出不可信：逐字段容错（非数组包成数组、非字符串转字符串）
+    const asArray = <T,>(value: unknown): T[] => {
+      if (Array.isArray(value)) return value as T[];
+      if (value == null || value === "") return [];
+      return [value as T];
+    };
     const category = requirementCategoryValues.includes(item.category as never) ? item.category : "rule";
     const intent = requirementIntentValues.includes(item.change_intent as never) ? item.change_intent : "unknown";
     const confidence = typeof item.confidence === "number" ? Math.max(0, Math.min(1, item.confidence)) : 0.5;
     const lineRange = item.evidence?.line_range;
+    const headingPath = asArray<unknown>(item.evidence?.heading_path)
+      .filter((h): h is string => typeof h === "string" && h.length > 0);
     const candidate = {
       // 用序号生成合法 ID，避免模型自造的 ID 形状不合契约
       requirement_id: `${idPrefix}-F-${String(index + 1).padStart(3, "0")}`,
-      statement: (item.statement ?? "").slice(0, 500),
+      statement: String(item.statement ?? "").slice(0, 500),
       category,
       // 置信度不足时强制 unknown，迫使进入拷问
       change_intent: confidence < 0.5 ? "unknown" : intent,
       source_record_id: sourceRecordId,
       evidence_anchor: {
         file_sha256: fileSha256,
-        heading_path: (item.evidence?.heading_path ?? ["（未标注）"]).filter((h) => typeof h === "string" && h.length > 0),
-        line_range: Array.isArray(lineRange) && lineRange.length === 2 ? lineRange : [1, 1],
-        excerpt: (item.evidence?.excerpt ?? "").slice(0, 500) || "（未提供原文片段）",
+        heading_path: headingPath.length > 0 ? headingPath : ["（未标注）"],
+        line_range:
+          Array.isArray(lineRange) && lineRange.length === 2 && lineRange.every((n) => typeof n === "number")
+            ? (lineRange as [number, number])
+            : ([1, 1] as [number, number]),
+        excerpt: (typeof item.evidence?.excerpt === "string" ? item.evidence.excerpt : "").slice(0, 500) || "（未提供原文片段）",
       },
-      base_rule_refs: (item.base_rule_refs ?? []).filter((id) => /^[A-Z]{2}-[CRTFKNMPVIA]-/.test(id)),
-      base_config_refs: (item.base_config_refs ?? []).filter((id) => /^[A-Z]{2}-C-/.test(id)),
-      slots_hint: (item.slots_hint ?? []).filter((s) => typeof s === "string"),
+      base_rule_refs: asArray<unknown>(item.base_rule_refs).filter((id): id is string => typeof id === "string" && /^[A-Z]{2}-[CRTFKNMPVIA]-/.test(id)),
+      base_config_refs: asArray<unknown>(item.base_config_refs).filter((id): id is string => typeof id === "string" && /^[A-Z]{2}-C-/.test(id)),
+      slots_hint: asArray<unknown>(item.slots_hint).filter((s): s is string => typeof s === "string"),
       confidence,
       extraction_status: "extracted" as const,
       merged_from: [] as string[],

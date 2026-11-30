@@ -1,12 +1,20 @@
-# dev-examples/ —— 开发期沙盒
+# dev-examples —— 开发期沙盒
 
-> **不对读者负责**：这里存放开发中的脚本试验、联调配置与临时输出。
-> 任何东西都可能随时失效、重构或删除；不要把这里的目录当作文档引用。
+验证脚本与联调配置放这里，**不对读者负责**，可随时失效或删除。
 
-## 约定
+| 目录/文件 | 用途 |
+|---|---|
+| `real-extract.test.ts` | 真实模型提取验证：需 `.rule-studio/providers.json` 配好可用模型，手动 `cp` 到 `tests/server/` 下执行（约 25s），**不进常规测试套件** |
 
-1. **一个开发主题一个子目录**，kebab-case 命名（如 `feature-x-e2e/`）。
-2. 子目录内自便：试验脚本、联调配置、断言脚本、输出文件都行，目录本身与脚本随仓库入库；
-   运行产物（日志、临时输出、node_modules 等）单独加入 .gitignore，**不提交**。
-3. 这里**不维护索引**——目录本身就是过程产物，完成即删。
-4. 验证通过的内容毕业进正式代码与读者向文档（`docs/`），然后删除这里的对应目录。
+## 为什么要手动跑
+
+`real-extract.test.ts` 依赖真实模型与网络，进 CI 会不稳定，所以留在沙盒。
+它验证的是：分块 → prompt → 模型 → 解析 → 装配 → 问题生成 整条链路能跑通。
+
+跑法：
+
+```bash
+cp dev-examples/real-extract.test.ts tests/server/zz-real.test.ts
+npx vitest run tests/server/zz-real.test.ts
+rm tests/server/zz-real.test.ts
+```
