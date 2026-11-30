@@ -10,7 +10,7 @@ export function workspacesHtml(options: { localFonts?: boolean } = {}): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="cache-control" content="no-store" />
-<title>工作区 - 规则知识库工作台</title>
+<title>策划PRD工作区 - 规则知识库工作台</title>
 ${fontLink}
 <style>
   * { margin: 0; padding: 0; }
@@ -104,7 +104,7 @@ ${fontLink}
   <div class="ws-kicker">WORKSPACES</div>
   <div class="ws-head">
     <div>
-      <h1>知识库工作区</h1>
+      <h1>策划PRD工作区</h1>
       <p class="ws-sub" id="ws-sub">加载中…</p>
     </div>
     <button class="ws-new" id="ws-new">＋ 新建工作区</button>
