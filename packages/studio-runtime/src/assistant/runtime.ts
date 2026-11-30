@@ -90,6 +90,11 @@ export interface RuntimeOptions {
    * 不给回调时，ask 调用被当作不可用工具拒绝（保持旧行为）。
    */
   onAskUserQuestion?: (input: AskQuestionHookInput) => AskQuestionHookResult;
+  /**
+   * 恢复模式：用给定的完整消息历史继续（含 assistant tool_calls 与对应 tool result）。
+   * 用于用户回答提问后恢复执行 —— 不要额外追加 assistant 消息，否则会重复。
+   */
+  resumeMessages?: ChatMessage[];
 }
 
 /** 传给 onAskUserQuestion 的快照：messages 已含 assistant tool_calls 消息 */
@@ -219,10 +224,13 @@ export async function runAssistant(
   if (options.context?.title) systemParts.push(`当前文档：${options.context.title}`);
   if (options.context?.excerpt) systemParts.push(`文档内容节选：\n${options.context.excerpt}`);
 
-  const messages: ChatMessage[] = [
-    { role: "system", content: systemParts.join("\n\n") },
-    ...input.messages.map((m) => ({ role: m.role, content: m.content })),
-  ];
+  // 恢复模式：直接用传入的完整历史（含 assistant tool_calls 与 tool result），不再重建
+  const messages: ChatMessage[] = options.resumeMessages
+    ? options.resumeMessages.map((m) => ({ ...m }))
+    : [
+        { role: "system", content: systemParts.join("\n\n") },
+        ...input.messages.map((m) => ({ role: m.role, content: m.content })),
+      ];
 
   const injected = new Set<string>();
   const toolCalls: RuntimeToolCallLog[] = [];

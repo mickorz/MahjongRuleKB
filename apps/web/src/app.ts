@@ -22,7 +22,28 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
-import { READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
+import {
+  appendAnswerRecord,
+  bumpLease,
+  listPendingQuestions,
+  nextAnswerRecordId,
+  readMessageSnapshot,
+  readPendingQuestion,
+  saveMessageSnapshot,
+  savePendingQuestion,
+  snapshotRejectReason,
+  tryUpdatePendingQuestion,
+} from "./pending-store.ts";
+import {
+  answerContentHash,
+  classifyAnswerSubmission,
+  pendingQuestionSchema,
+  type AskUserQuestionResult,
+  type PendingQuestion,
+} from "../../../packages/kb-domain/src/contracts/pending-question.ts";
+import { createHash } from "node:crypto";
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
@@ -60,6 +81,7 @@ export type ApiRoute =
   | { kind: "gallery" }
   | { kind: "settings" }
   | { kind: "assistant-models" }
+  | { kind: "assistant-pending" }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
   | { kind: "settings-widget"; name: "settings-lib.js" | "settings-lib.css" }
   | { kind: "fonts-css" }
@@ -81,6 +103,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
+  if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
@@ -309,6 +332,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "assistant-models") {
       return assistantModels(res, kbRoot);
     }
+    if (route.kind === "assistant-pending") {
+      return assistantPendingList(res, kbRoot);
+    }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, galleryHtml({ localFonts }), "text/html; charset=utf-8");
@@ -448,6 +474,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
   if (ctx.url.pathname === "/api/assistant") return assistantReply(res, variant, body, ctx.kbRoot);
   if (ctx.url.pathname === "/api/assistant/stream") return assistantStream(res, variant, body, ctx.kbRoot);
   if (ctx.url.pathname === "/api/assistant/edit") return assistantEdit(res, ctx.kbRoot, variant, body);
+  if (ctx.url.pathname === "/api/assistant/answer") return assistantAnswer(res, ctx.kbRoot, variant, body);
   return json(res, 404, { error: "not_found" });
 }
 
@@ -730,7 +757,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
     { messages },
     {
       client,
-      tools: READ_ONLY_TOOLS,
+      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       // 无 tool_calls 能力时：服务端按关键词预检索一次规则，再让模型基于结果作答
@@ -769,6 +796,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
     })
     .catch((e: Error) => {
@@ -798,6 +826,170 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
+}
+
+/** 默认 Change：工作台单会话场景下用一个固定 Change 承载 pending 与答案记录 */
+const DEFAULT_CHANGE_ID = "CHG-001";
+/** 快照代码版本：用于恢复时 stale 判定 */
+const CODE_VERSION = "0.1.0";
+
+/** GET /api/assistant/pending：列出仍在等待或待恢复的提问 */
+function assistantPendingList(res: ServerResponse, kbRoot: string): void {
+  const all = listPendingQuestions(kbRoot, DEFAULT_CHANGE_ID);
+  const items = all
+    .filter((q) => q.status === "pending" || q.status === "answered" || q.status === "resuming")
+    .map((q) => ({
+      question_id: q.question_id,
+      status: q.status,
+      questions: q.questions,
+      created_at: q.created_at,
+      answered_at: q.answered_at ?? null,
+    }));
+  json(res, 200, { change_id: DEFAULT_CHANGE_ID, pending: items });
+}
+
+/**
+ * POST /api/assistant/answer：用户提交答案 → 写 AnswerRecord（唯一事实源）→ 恢复 Runtime。
+ * 请求：{ question_id, answers: AskUserQuestionAnswer[], cancelled?: boolean, model?, session_id? }
+ * 幂等：相同答案返回当前状态；不同答案 409；终态 409。
+ */
+function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, body: Record<string, unknown>): void {
+  const questionId = typeof body.question_id === "string" ? body.question_id : "";
+  if (!questionId) return json(res, 400, { error: "bad_question_id" });
+
+  const pending = readPendingQuestion(kbRoot, DEFAULT_CHANGE_ID, questionId);
+  if (!pending) return json(res, 404, { error: "question_not_found", question_id: questionId });
+
+  const answersInput = Array.isArray(body.answers) ? body.answers : [];
+  const cancelled = body.cancelled === true;
+  const result: AskUserQuestionResult = {
+    cancelled,
+    answers: answersInput as AskUserQuestionResult["answers"],
+  };
+
+  const hash = createHash("sha256").update(answerContentHash(result)).digest("hex");
+  const verdict = classifyAnswerSubmission(pending, hash);
+  if (verdict === "conflict") {
+    return json(res, 409, { error: "answer_conflict", message: "该问题已提交过不同答案，请先重开该问题" });
+  }
+  if (verdict === "terminal") {
+    return json(res, 409, { error: "question_closed", status: pending.status });
+  }
+  if (verdict === "duplicate_same") {
+    return json(res, 200, { ok: true, duplicate: true, status: pending.status, question_id: questionId });
+  }
+
+  const now = new Date().toISOString();
+  // 1) 先落答案记录（唯一事实源），再推进状态
+  const record = {
+    answer_record_id: nextAnswerRecordId(kbRoot, DEFAULT_CHANGE_ID),
+    question_id: questionId,
+    change_id: DEFAULT_CHANGE_ID,
+    result,
+    answer_hash: hash,
+    submitted_at: now,
+    submitted_by: typeof body.submitted_by === "string" && body.submitted_by ? body.submitted_by.slice(0, 40) : "local-user",
+  };
+  appendAnswerRecord(kbRoot, record);
+
+  const answered: PendingQuestion = {
+    ...pending,
+    status: "answered",
+    revision: pending.revision + 1,
+    answer_record_id: record.answer_record_id,
+    answer_hash: hash,
+    answered_at: now,
+  };
+  if (!tryUpdatePendingQuestion(kbRoot, answered)) {
+    return json(res, 409, { error: "state_conflict", message: "状态已被其它请求推进，请刷新后重试" });
+  }
+
+  // 2) 校验快照可回放
+  const snapshot = readMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, questionId);
+  if (!snapshot) return json(res, 500, { error: "snapshot_missing", message: "找不到对话快照，无法恢复；请重新提问" });
+  const reject = snapshotRejectReason(snapshot, answered);
+  if (reject) {
+    tryUpdatePendingQuestion(kbRoot, { ...answered, status: "stale", revision: answered.revision + 1, stale_reason: reject });
+    return json(res, 409, { error: "snapshot_stale", message: reject });
+  }
+
+  // 3) 拿租约 → resuming
+  const lease = bumpLease(answered.lease, "web", Date.now());
+  const resuming: PendingQuestion = { ...answered, status: "resuming", revision: answered.revision + 1, lease };
+  if (!tryUpdatePendingQuestion(kbRoot, resuming)) {
+    return json(res, 409, { error: "lease_conflict", message: "另一个恢复任务正在处理该问题" });
+  }
+
+  // 4) 恢复执行：快照已含 assistant tool_calls，只追加 tool result
+  const envelope = outcomeResult({ kind: "answered", result }, { questions: pending.questions });
+  const resumedMessages: ChatMessage[] = [
+    ...(snapshot.messages as ChatMessage[]),
+    { role: "tool" as never, tool_call_id: pending.tool_call_id, name: ASK_USER_QUESTION_TOOL_NAME, content: JSON.stringify(envelope) } as never,
+  ];
+
+  let client;
+  try {
+    const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
+    client = createChatClient(resolveChatModel(model, { kbRoot }));
+  } catch (e) {
+    // 模型不可用：答案已存，状态停在 answered 等下次恢复
+    tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
+    return json(res, 503, { error: "assistant_unavailable", message: (e as Error).message });
+  }
+
+  const sessionId = pending.session_id;
+  runAssistant(
+    { messages: [] },
+    {
+      client,
+      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
+      audit: { root: kbRoot, sessionId },
+      resumeMessages: resumedMessages,
+      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+        const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: pending.code_version });
+        savePendingQuestion(kbRoot, {
+          ...pendingQuestionSchema.parse({
+            ...pending,
+            question_id: qid,
+            tool_call_id: toolCallId,
+            questions: args.questions,
+            status: "pending",
+            revision: 1,
+            lease: null,
+            answer_record_id: null,
+            answer_hash: null,
+            answered_at: null,
+            completed_at: null,
+            stale_reason: null,
+            created_at: new Date().toISOString(),
+            messages_path: `pending/${qid}.messages.json`,
+          }),
+        } as PendingQuestion);
+        return { questionId: qid };
+      },
+    },
+  )
+    .then((r) => {
+      const done: PendingQuestion = { ...resuming, status: "completed", revision: resuming.revision + 1, lease: null, completed_at: new Date().toISOString() };
+      tryUpdatePendingQuestion(kbRoot, done, lease.lease_token);
+      json(res, 200, {
+        ok: true,
+        question_id: questionId,
+        status: "completed",
+        variant,
+        text: r.text,
+        claims: r.claims,
+        pending_question: r.pendingQuestion ?? null,
+        rounds: r.rounds,
+        tool_calls: r.toolCalls,
+      });
+    })
+    .catch((e: Error) => {
+      // 恢复失败：状态回到 answered，可重试（租约已释放）
+      tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
+      json(res, 502, { error: "resume_failed", message: e.message.slice(0, 300), question_id: questionId });
+    });
 }
 
 /**
@@ -870,10 +1062,37 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
     { messages },
     {
       client,
-      tools: READ_ONLY_TOOLS,
+      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       onEvent: (event) => send(event),
+      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+        const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
+        const now = new Date().toISOString();
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: CODE_VERSION });
+        savePendingQuestion(kbRoot, {
+          question_id: qid,
+          change_id: DEFAULT_CHANGE_ID,
+          session_id: sessionId,
+          tool_call_id: toolCallId,
+          questions: args.questions,
+          status: "pending",
+          revision: 1,
+          lease: null,
+          answer_record_id: null,
+          answer_hash: null,
+          messages_path: `pending/${qid}.messages.json`,
+          snapshot_has_assistant_call: true,
+          schema_version: 1,
+          code_version: CODE_VERSION,
+          created_at: now,
+          answered_at: null,
+          completed_at: null,
+          stale_reason: null,
+          target_variant: variantPattern.test(variant) ? variant : "hangzhou",
+        } as PendingQuestion);
+        return { questionId: qid };
+      },
       preRetrieval: async () => {
         const query = keywordOf(question);
         const hits = searchRules({ variant, query, limit: 8 }, { root: kbRoot });
@@ -910,6 +1129,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
       res.end();
     })
