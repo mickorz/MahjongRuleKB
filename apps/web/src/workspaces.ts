@@ -65,11 +65,6 @@ ${fontLink}
   }
   .cover-actions button:hover { background: #fff; }
   .cover-actions button.danger { color: #A34A3C; }
-  .ws-cover .cover-open {
-    position: absolute; right: 10px; bottom: 12px; color: rgba(255,255,255,.9); font-size: 12px;
-    opacity: 0; transition: opacity .2s;
-  }
-  .ws-card:hover .cover-open { opacity: 1; }
   .ws-card-body { padding: 16px 18px; flex: 1; }
   .ws-card-body .badges { display: flex; gap: 6px; margin-bottom: 9px; flex-wrap: wrap; }
   .badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(34,29,22,.18); color: #5E5447; }
@@ -217,7 +212,6 @@ ${fontLink}
         '<div class="cover-actions">' +
           (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions +
         "</div>" +
-        (w.current ? "" : '<span class="cover-open">切换到此工作区 →</span>') +
       "</div>" +
       '<div class="ws-card-body">' +
         '<div class="badges">' + managedBadge + variants + "</div>" +
