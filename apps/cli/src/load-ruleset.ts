@@ -20,6 +20,23 @@ function walkMd(dir: string): string[] {
   return out;
 }
 
+/** 列出变体目录名（I/O 归 cli 层，供通用变体入口给出友好错误） */
+export function listVariantNames(variantsDir: string): string[] {
+  try {
+    return readdirSync(variantsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** 变体目录是否有 manifest（I/O 归 cli 层） */
+export function variantExists(variantDir: string): boolean {
+  return statSync(join(variantDir, "manifest.yaml"), { throwIfNoEntry: false })?.isFile() === true;
+}
+
 /** 加载一个规则集目录（kind 省略时按目录位置推断） */
 export function loadRuleset(dir: string, kind: RuleSetKind = inferRulesetKind(dir)): LoadedRuleset {
   const manifestFile = join(dir, "manifest.yaml");

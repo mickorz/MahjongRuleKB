@@ -458,6 +458,32 @@ export function baseStyles(): string {
   .asst-message--error p { color: var(--terra); }
 
   .asst-tools { margin-top: 6px; font: 11px/1.5 var(--sans); color: var(--ink-3); }
+  .asst-question { border-left: 2px solid var(--theme-accent); padding-left: 10px; }
+  .asst-question__item { margin: 8px 0 12px; }
+  .asst-question__title { margin: 0 0 6px; font: 13px/1.5 var(--sans); color: var(--ink); }
+  .asst-question__options { display: flex; flex-direction: column; gap: 6px; }
+  .asst-question__option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+    padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); cursor: pointer;
+    font: inherit; color: inherit; }
+  .asst-question__option:hover { background: var(--surface-hover); }
+  .asst-question__option.is-on { border-color: var(--theme-accent); background: var(--control-selected, var(--surface-hover)); }
+  .asst-question__label { font: 12px/1.4 var(--sans); font-weight: 600; }
+  .asst-question__desc { font: 11px/1.4 var(--sans); color: var(--ink-3); }
+  .asst-question__other { width: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); font: 12px/1.4 var(--sans); color: inherit; }
+  .asst-question__discuss { margin-top: 6px; background: none; border: none; padding: 0; cursor: pointer;
+    font: 11px/1.4 var(--sans); color: var(--ink-3); text-decoration: underline; }
+  .asst-question__actions { display: flex; gap: 8px; margin-top: 4px; }
+  /* 提案审阅条 */
+  .asst-proposals { border-top: 1px solid var(--line); background: var(--surface-hover); padding: 8px 10px; font: 12px/1.5 var(--sans); }
+  .asst-proposals__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .asst-proposals__title { font-weight: 600; }
+  .asst-proposals__list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 240px; overflow: auto; }
+  .asst-proposals__item { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); padding: 7px 9px; }
+  .asst-proposals__path { font: 11px/1.4 var(--mono, monospace); color: var(--ink-3); word-break: break-all; }
+  .asst-proposals__meta { color: var(--ink-3); font-size: 11px; margin-top: 2px; }
+  .asst-proposals__actions { display: flex; gap: 6px; margin-top: 6px; }
+  .asst-proposals[hidden] { display: none; }
   .asst-ungrounded {
     margin-top: 4px; font: 11px/1.5 var(--sans); color: var(--terra);
     display: inline-flex; align-items: center; gap: 4px;
@@ -795,6 +821,7 @@ BF_ULTRA</textarea>
   .ob-btn-gold:hover { background: var(--gold-deep); }
   @media (max-width: 560px) { .ob-grid { grid-template-columns: 1fr; } .ob-grid label { text-align: left; } }
 </style>
+<input type="file" id="asst-intake-file" accept=".md,text/markdown" hidden>
 <aside class="asst-drawer asst-drawer--floating" id="asst-drawer" hidden role="dialog" aria-modal="false" aria-labelledby="asst-title">
   <div class="asst-resize asst-resize--left" id="asst-resize-left" title="拖动调整宽度"></div>
   <div class="asst-resize asst-resize--se" id="asst-resize-se" title="拖动调整大小"></div>
@@ -804,6 +831,9 @@ BF_ULTRA</textarea>
       <p>基于当前玩法的规则文档回答；只能读，不会改动任何内容。</p>
     </div>
     <div class="asst-heading-actions">
+      <button class="asst-icon-button" id="asst-intake" type="button" title="导入变体资料（Markdown）" aria-label="导入变体资料">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+      </button>
       <button class="asst-icon-button" id="asst-mode" title="切换停靠 / 浮动" aria-label="切换停靠或浮动">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg>
       </button>
@@ -819,6 +849,13 @@ BF_ULTRA</textarea>
   <div class="asst-widget" id="asst-widget" hidden></div>
   <div class="asst-composer" id="asst-composer" hidden></div>
   <div class="asst-thread" id="asst-thread"></div>
+  <div class="asst-proposals" id="asst-proposals" hidden>
+    <div class="asst-proposals__head">
+      <span class="asst-proposals__title" id="asst-proposals-title">待审批提案</span>
+      <button class="c-btn sm" id="asst-proposals-refresh" type="button">刷新</button>
+    </div>
+    <div class="asst-proposals__list" id="asst-proposals-list"></div>
+  </div>
   <div class="asst-compose">
     <div class="asst-compose-input">
       <textarea id="asst-input" rows="2" placeholder="问点什么，回车发送"></textarea>
@@ -1008,6 +1045,8 @@ const asst = {
   model: null, // 当前选中的模型（provider/model-id）：null = 按 providers.json 的 default
   editMode: false,
   busy: false,
+  // 当前等待用户回答的提问：{ question_id, questions } | null
+  pendingQuestion: null,
   mode: "floating", // floating | docked
   width: 480,
   height: 0, // 0 = 用满高
@@ -1315,6 +1354,7 @@ function composerHandle() {
     },
   });
   loadAssistantModels();
+  loadPendingQuestion();
   return window.__xcComposerHandle;
 }
 
@@ -1419,6 +1459,11 @@ function asstRender() {
     block.appendChild(list);
     thread.appendChild(block);
     return;
+  }
+
+  // 等待回答的提问卡片（独立于消息流，回答后消失）
+  if (asst.pendingQuestion) {
+    thread.appendChild(renderPendingQuestionCard(asst.pendingQuestion));
   }
 
   for (const m of asst.messages) {
@@ -1598,6 +1643,173 @@ async function asstPropose(text) {
   }
 }
 
+/**
+ * 渲染待回答的问题卡片。
+ * 每题：选项按钮（label + description）、Other 自由输入、Skip、Discuss this…（先讨论）。
+ * 提交走 POST /api/assistant/answer，服务端恢复 Runtime。
+ */
+function renderPendingQuestionCard(pending) {
+  const card = document.createElement("article");
+  card.className = "asst-message asst-message--assistant asst-question";
+
+  const who = document.createElement("strong");
+  who.textContent = "需要你确认";
+  card.appendChild(who);
+
+  const state = { answers: {}, notes: {} };
+  const submitRows = [];
+
+  (pending.questions || []).forEach((q, qi) => {
+    const wrap = document.createElement("div");
+    wrap.className = "asst-question__item";
+
+    const title = document.createElement("p");
+    title.className = "asst-question__title";
+    title.textContent = (q.header ? "【" + q.header + "】" : "") + q.question;
+    wrap.appendChild(title);
+
+    const opts = document.createElement("div");
+    opts.className = "asst-question__options";
+    const buttons = [];
+
+    const pick = (value, kind, reason) => {
+      state.answers[qi] = { questionIndex: qi, question: q.question, kind, answer: value, ...(reason ? { reason } : {}) };
+      buttons.forEach((b) => b.classList.toggle("is-on", b.dataset.value === value && !reason));
+      if (kind !== "custom") other.value = "";
+    };
+
+    (q.options || []).forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "asst-question__option";
+      b.dataset.value = opt.label;
+      const label = document.createElement("span");
+      label.className = "asst-question__label";
+      label.textContent = opt.label;
+      b.appendChild(label);
+      if (opt.description) {
+        const desc = document.createElement("span");
+        desc.className = "asst-question__desc";
+        desc.textContent = opt.description;
+        b.appendChild(desc);
+      }
+      b.onclick = () => pick(opt.label, "option");
+      buttons.push(b);
+      opts.appendChild(b);
+    });
+    wrap.appendChild(opts);
+
+    // Other 自由输入（永远可用，与上游一致）
+    const other = document.createElement("input");
+    other.type = "text";
+    other.className = "asst-question__other";
+    other.placeholder = "或自己写答案（留空忽略）";
+    other.oninput = () => {
+      if (other.value.trim()) {
+        state.answers[qi] = { questionIndex: qi, question: q.question, kind: "custom", answer: other.value.trim() };
+        buttons.forEach((b) => b.classList.remove("is-on"));
+      } else {
+        delete state.answers[qi];
+      }
+    };
+    wrap.appendChild(other);
+
+    // Discuss this…（单题转讨论，与整卷 defer 区分）
+    const discuss = document.createElement("button");
+    discuss.type = "button";
+    discuss.className = "asst-question__discuss";
+    discuss.textContent = "先讨论这题";
+    discuss.onclick = () => {
+      state.answers[qi] = { questionIndex: qi, question: q.question, kind: "discuss", answer: null, reason: "unclear" };
+      other.value = "";
+      buttons.forEach((b) => b.classList.remove("is-on"));
+      submitAll();
+    };
+    wrap.appendChild(discuss);
+
+    card.appendChild(wrap);
+    submitRows.push(wrap);
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "asst-question__actions";
+
+  const submit = document.createElement("button");
+  submit.type = "button";
+  submit.className = "c-btn c-btn--primary";
+  submit.textContent = "提交答案";
+  submit.onclick = () => submitAll();
+
+  const skip = document.createElement("button");
+  skip.type = "button";
+  skip.className = "c-btn";
+  skip.textContent = "跳过";
+  skip.onclick = () => submitAll(true);
+
+  actions.appendChild(submit);
+  actions.appendChild(skip);
+  card.appendChild(actions);
+
+  let submitted = false;
+  async function submitAll(cancelled) {
+    if (submitted) return;
+    submitted = true;
+    submit.disabled = true;
+    skip.disabled = true;
+    try {
+      const answers = cancelled ? [] : Object.values(state.answers).sort((a, b) => a.questionIndex - b.questionIndex);
+      const res = await fetch("/api/assistant/answer", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+        body: JSON.stringify({
+          variant: currentVariant,
+          question_id: pending.question_id,
+          answers,
+          ...(cancelled ? { cancelled: true } : {}),
+          ...(asst.model ? { model: asst.model } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast("提交失败：" + (data.message || data.error || res.status));
+        submitted = false;
+        submit.disabled = false;
+        skip.disabled = false;
+        return;
+      }
+      asst.pendingQuestion = data.pending_question
+        ? { question_id: data.pending_question.questionId, questions: data.pending_question.questions }
+        : null;
+      if (data.text) {
+        asst.messages.push({ role: "assistant", at: Date.now(), content: data.text });
+      }
+      asstSave();
+      asstRender();
+    } catch (e) {
+      toast("提交失败：" + e.message);
+      submitted = false;
+      submit.disabled = false;
+      skip.disabled = false;
+    }
+  }
+
+  return card;
+}
+
+/** 页面加载时拉回未完成的提问（关浏览器后重开能继续） */
+async function loadPendingQuestion() {
+  try {
+    const res = await fetch("/api/assistant/pending");
+    if (!res.ok) return;
+    const data = await res.json();
+    const first = Array.isArray(data.pending) ? data.pending.find((p) => p.status === "pending") : undefined;
+    if (first) {
+      asst.pendingQuestion = { question_id: first.question_id, questions: first.questions };
+      asstRender();
+    }
+  } catch {}
+}
+
 /** 应用提案：复用 /api/apply（权限矩阵 + 事务 + 版本递增） */
 async function asstApplyProposal(proposal, card) {
   const btns = card.querySelectorAll("button");
@@ -1738,8 +1950,16 @@ async function asstAsk(text) {
       } else if (event.type === "text_reset") {
         // 这一轮流出来的正文其实是在铺垫工具调用，丢掉
         asst.live.text = "";
+      } else if (event.type === "pending_question") {
+        asst.pendingQuestion = { question_id: event.question_id, questions: event.questions };
       } else if (event.type === "result") {
         result = event;
+        if (event.pending_question) {
+          asst.pendingQuestion = {
+            question_id: event.pending_question.questionId ?? event.pending_question.question_id,
+            questions: event.pending_question.questions,
+          };
+        }
       } else if (event.type === "error") {
         result = { ok: false, message: event.message };
       }
@@ -1747,7 +1967,9 @@ async function asstAsk(text) {
     });
 
     assistantAt = Date.now();
-    if (result && result.ok) {
+    if (result && result.ok && asst.pendingQuestion) {
+      // 挂起等用户回答：不写正文气泡，卡片由 asstRender 单独渲染
+    } else if (result && result.ok) {
       asst.messages.push({
         role: "assistant",
         at: assistantAt,
@@ -2652,6 +2874,123 @@ asstBindDrag();
 asstBindResize();
 
 el("asst-mode").onclick = (ev) => { ev.stopPropagation(); asstToggleMode(); };
+
+/** 导入变体资料：选 .md 文件 → POST /api/variant/<variant>/intake?filename=... */
+/** 提案审阅：列出 ready/approved 的提案，支持批准与应用 */
+async function loadProposals() {
+  const box = el("asst-proposals");
+  const list = el("asst-proposals-list");
+  try {
+    const res = await fetch("/api/proposals");
+    if (!res.ok) return;
+    const data = await res.json();
+    const items = (Array.isArray(data.proposals) ? data.proposals : []).filter((p) => p.status === "ready" || p.status === "approved");
+    if (items.length === 0) {
+      box.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+    box.hidden = false;
+    el("asst-proposals-title").textContent = "待审批提案 " + items.length;
+    list.innerHTML = "";
+    for (const p of items) {
+      const item = document.createElement("div");
+      item.className = "asst-proposals__item";
+      const path = document.createElement("div");
+      path.className = "asst-proposals__path";
+      path.textContent = p.id + " · " + p.target_path;
+      item.appendChild(path);
+      const meta = document.createElement("div");
+      meta.className = "asst-proposals__meta";
+      meta.textContent = p.proposal_type + " · " + p.status + (p.approved_by ? " · 批准人 " + p.approved_by : "");
+      item.appendChild(meta);
+      const actions = document.createElement("div");
+      actions.className = "asst-proposals__actions";
+      if (p.status === "ready") {
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.className = "c-btn sm";
+        approve.textContent = "批准";
+        approve.onclick = () => proposalAction(p.id, "approve", approve);
+        actions.appendChild(approve);
+      }
+      if (p.status === "approved") {
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.className = "c-btn sm gold";
+        apply.textContent = "应用";
+        apply.onclick = () => proposalAction(p.id, "apply", apply);
+        actions.appendChild(apply);
+      }
+      item.appendChild(actions);
+      list.appendChild(item);
+    }
+  } catch {}
+}
+
+async function proposalAction(id, action, button) {
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/proposals/" + id + "/" + action, {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+      body: JSON.stringify(action === "approve" ? { approved_by: "local-user" } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast((action === "approve" ? "批准失败：" : "应用失败：") + (data.message || data.error || res.status));
+      button.disabled = false;
+      return;
+    }
+    toast(action === "approve" ? "已批准 " + id : "已应用 " + id);
+    await loadProposals();
+    if (action === "apply") await loadDoc(currentVariant);
+  } catch (e) {
+    toast("操作失败：" + e.message);
+    button.disabled = false;
+  }
+}
+
+el("asst-proposals-refresh").onclick = (ev) => { ev.stopPropagation(); loadProposals(); };
+el("asst-intake").onclick = (ev) => {
+  ev.stopPropagation();
+  el("asst-intake-file").click();
+};
+el("asst-intake-file").onchange = async (ev) => {
+  const input = ev.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.value = ""; // 允许重复选同一文件
+  if (!/.md$/i.test(file.name)) {
+    toast("只接受 .md 文件");
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast("文件超过 5MB 上限");
+    return;
+  }
+  try {
+    const res = await fetch(
+      "/api/variant/" + encodeURIComponent(currentVariant) + "/intake?filename=" + encodeURIComponent(file.name),
+      { method: "POST", headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1" }, body: file },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast("导入失败：" + (data.message || data.error || res.status));
+      return;
+    }
+    toast("已导入 " + (data.source?.path || file.name) + "（" + data.change_id + "）");
+    asst.messages.push({
+      role: "assistant",
+      at: Date.now(),
+      content: "已登记变体资料：" + data.source.path + "。可以让我基于这份资料做差异分析与提问。",
+    });
+    asstSave();
+    asstRender();
+  } catch (e) {
+    toast("导入失败：" + e.message);
+  }
+};
 el("asst-edit-mode").onclick = () => {
   asst.editMode = !asst.editMode;
   el("asst-edit-mode").setAttribute("aria-pressed", String(asst.editMode));

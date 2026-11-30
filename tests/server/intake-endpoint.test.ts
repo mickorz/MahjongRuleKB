@@ -1,0 +1,136 @@
+// M3：变体资料上传端点测试
+// 覆盖：只收 .md、5MB 上限、UTF-8 校验、不原地覆盖、重复内容拒绝、路径安全
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { Server } from "node:http";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+import { createWorkbenchServer } from "../../apps/web/src/app.ts";
+
+const CSRF = { "x-rule-studio": "1", "content-type": "text/markdown; charset=utf-8" } as const;
+
+describe("变体资料上传", () => {
+  let kb: string;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    kb = join(tmpdir(), `kb-intake-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    mkdirSync(join(kb, "documents/xiaoshan"), { recursive: true });
+    server = createWorkbenchServer({ kbRoot: kb });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    rmSync(kb, { recursive: true, force: true });
+  });
+
+  const post = (variant: string, filename: string, body: string | Buffer, headers: Record<string, string> = CSRF) =>
+    fetch(`${base}/api/variant/${variant}/intake?filename=${encodeURIComponent(filename)}`, {
+      method: "POST",
+      headers,
+      body: body as never,
+    });
+
+  it("合法 Markdown 上传成功，落到 sources/<variant>/ 并带 CHG 前缀", async () => {
+    const res = await post("tonglu", "桐庐规则.md", "# 桐庐麻将\n\n财神翻牌确定。");
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { ok: boolean; change_id: string; source: { path: string; sha256: string } };
+    expect(data.ok).toBe(true);
+    expect(data.change_id).toBe("CHG-001");
+    expect(data.source.path).toMatch(/^rulebook\/sources\/tonglu\/CHG-001-.+\.md$/);
+    expect(data.source.sha256).toHaveLength(64);
+
+    // 文件真实存在且内容一致
+    const full = join(kb, data.source.path);
+    expect(existsSync(full)).toBe(true);
+    expect(readFileSync(full, "utf8")).toContain("财神翻牌确定");
+  });
+
+  it("非 .md 被拒", async () => {
+    const res = await post("tonglu", "rules.docx", "x");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("bad_filename");
+  });
+
+  it("缺文件名参数被拒", async () => {
+    const res = await fetch(`${base}/api/variant/tonglu/intake`, { method: "POST", headers: CSRF, body: "# x" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("missing_filename");
+  });
+
+  it("文件名含路径分隔符被拒", async () => {
+    const res = await post("tonglu", "../evil.md", "# x");
+    expect(res.status).toBe(400);
+  });
+
+  it("空文件被拒", async () => {
+    const res = await post("tonglu", "empty.md", "");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("empty_file");
+  });
+
+  it("非 UTF-8 被拒", async () => {
+    const res = await post("tonglu", "gbk.md", Buffer.from([0xb2, 0xe2, 0xca, 0xd4]));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("not_utf8");
+  });
+
+  it("超过 5MB 被拒（413）", async () => {
+    const big = "a".repeat(5 * 1024 * 1024 + 100);
+    const res = await post("tonglu", "big.md", big);
+    expect(res.status).toBe(413);
+  });
+
+  it("相同内容重复上传被拒（不重复登记）", async () => {
+    const body = "# 桐庐麻将\n\n财神翻牌确定。";
+    const first = await post("tonglu", "a.md", body);
+    expect(first.status).toBe(200);
+    const second = await post("tonglu", "b.md", body);
+    expect(second.status).toBe(409);
+    expect(((await second.json()) as { error: string }).error).toBe("duplicate_source");
+  });
+
+  it("同名不同内容 → 生成带新 Change 前缀的文件，不覆盖", async () => {
+    const r1 = await post("tonglu", "rules.md", "# 第一版");
+    expect(r1.status).toBe(200);
+    const r2 = await post("tonglu", "rules.md", "# 第二版");
+    expect(r2.status).toBe(200);
+    const d1 = (await r1.json()) as { source: { path: string } };
+    const d2 = (await r2.json()) as { source: { path: string } };
+    expect(d1.source.path).not.toBe(d2.source.path);
+    // 两份都在
+    expect(existsSync(join(kb, d1.source.path))).toBe(true);
+    expect(existsSync(join(kb, d2.source.path))).toBe(true);
+    expect(readFileSync(join(kb, d1.source.path), "utf8")).toContain("第一版");
+    expect(readFileSync(join(kb, d2.source.path), "utf8")).toContain("第二版");
+    expect(readdirSync(join(kb, "rulebook/sources/tonglu"))).toHaveLength(2);
+  });
+
+  it("缺 CSRF 头被拒（403）", async () => {
+    const res = await post("tonglu", "x.md", "# x", { "content-type": "text/markdown" });
+    expect(res.status).toBe(403);
+  });
+
+  it("变体名不合法被拒", async () => {
+    const res = await fetch(`${base}/api/variant/BAD_NAME/intake?filename=x.md`, {
+      method: "POST",
+      headers: CSRF,
+      body: "# x",
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("登记 sources.json 供后续提取引用", async () => {
+    await post("tonglu", "rules.md", "# x");
+    const recFile = join(kb, ".rule-studio/changes/active/CHG-001/sources.json");
+    expect(existsSync(recFile)).toBe(true);
+    const records = JSON.parse(readFileSync(recFile, "utf8")) as Array<{ source_record_id: string; sha256: string }>;
+    expect(records[0]!.source_record_id).toMatch(/^SRC-\d{6}$/);
+    expect(records[0]!.sha256).toHaveLength(64);
+  });
+});

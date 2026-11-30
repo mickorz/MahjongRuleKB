@@ -10,6 +10,8 @@ import { getRule, searchRules } from "../query/rules.ts";
 import { readEvidence } from "../query/sources.ts";
 import { listUnresolved } from "../query/unresolved.ts";
 import type { ToolResult } from "../query/types.ts";
+import { ASK_USER_QUESTION_TOOL_NAME } from "./ask-user/core.ts";
+import { ASK_USER_QUESTION_DESCRIPTION, ASK_USER_QUESTION_PARAMETERS } from "./ask-user/schema.ts";
 
 export interface ToolSpec {
   name: string;
@@ -133,6 +135,22 @@ export const READ_ONLY_TOOLS: ToolSpec[] = [
     run: (input, options) => compareRules(input, options) as ToolResult<unknown>,
   },
 ];
+
+/**
+ * 交互型工具：ask_user_question。
+ * 与只读工具分开管理 —— 它的 run 不会被直接执行（Runtime 拦截后转 PendingQuestion），
+ * 这里只提供 name / description / parameters 供模型调用，run 恒返回「应被拦截」错误。
+ */
+export const ASK_TOOL_SPEC: ToolSpec = {
+  name: ASK_USER_QUESTION_TOOL_NAME,
+  description: ASK_USER_QUESTION_DESCRIPTION,
+  parameters: ASK_USER_QUESTION_PARAMETERS as unknown as Record<string, unknown>,
+  maxCallsPerTool: 1,
+  run: () => ({
+    ok: false,
+    error: { code: "invalid_params", message: "ask_user_question 必须由 Runtime 拦截处理，不应直接执行" },
+  }),
+};
 
 export function findTool(name: string, tools: ReadonlyArray<ToolSpec> = READ_ONLY_TOOLS): ToolSpec | undefined {
   return tools.find((tool) => tool.name === name);

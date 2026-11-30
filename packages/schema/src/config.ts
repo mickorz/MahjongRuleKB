@@ -1,8 +1,8 @@
 // 配置项 Zod Schema，基础配置和差异配置用同样的 origin / change_type 结构
 import { z } from "zod";
-import { ruleStatuses, changeTypes } from "./rule.ts";
+import { BASE_RULE_ID_PREFIX, ruleStatuses, changeTypes } from "./rule.ts";
 
-export const configIdPattern = /^(HJ|XS)-C-[A-Z0-9]+(-[A-Z0-9]+)*$/;
+export const configIdPattern = /^[A-Z]{2}-C-[A-Z0-9]+(-[A-Z0-9]+)*$/;
 
 const commonFields = {
   id: z.string().regex(configIdPattern, "配置 ID 格式应为 HJ-C-XXX 或 XS-C-XXX"),
@@ -61,8 +61,8 @@ export const variantConfigSchema = z
     if (v.candidates && v.candidates.length > 0 && v.status === "confirmed") {
       ctx.addIssue({ code: "custom", path: ["status"], message: "有候选值的配置项 status 不能是 confirmed" });
     }
-    if (!v.id.startsWith("XS-")) {
-      ctx.addIssue({ code: "custom", path: ["id"], message: "variant 配置 ID 必须以 XS- 开头" });
+    if (v.id.startsWith(`${BASE_RULE_ID_PREFIX}-`)) {
+      ctx.addIssue({ code: "custom", path: ["id"], message: `variant 配置 ID 不得使用基座前缀 ${BASE_RULE_ID_PREFIX}-` });
     }
   });
 

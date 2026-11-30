@@ -6,9 +6,9 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { SECTION_TITLES } from "../../../packages/studio-runtime/src/pipeline/render.ts";
@@ -24,8 +24,54 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
-import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { createIntakeTools, listSourceFiles } from "./intake-tools.ts";
+import { handleProposals } from "./proposals-api.ts";
+import { idPrefixOf, readExtraction, runExtraction } from "./extraction-runner.ts";
+import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
+import {
+  appendAnswerRecord,
+  bumpLease,
+  listPendingQuestions,
+  nextAnswerRecordId,
+  readMessageSnapshot,
+  readPendingQuestion,
+  saveMessageSnapshot,
+  savePendingQuestion,
+  snapshotRejectReason,
+  tryUpdatePendingQuestion,
+} from "./pending-store.ts";
+import {
+  answerContentHash,
+  classifyAnswerSubmission,
+  pendingQuestionSchema,
+  type AskUserQuestionResult,
+  type PendingQuestion,
+} from "../../../packages/kb-domain/src/contracts/pending-question.ts";
+import { createHash } from "node:crypto";
+import {
+  INTAKE_MAX_BYTES,
+  duplicateSourceReason,
+  rejectUploadReason,
+  sanitizeSourceFileName,
+} from "../../../packages/kb-domain/src/contracts/intake.ts";
+// 工作区管理：main 一侧只有基础 CRUD，本分支补了导出/导入（zip 与文件夹）
+import {
+  createWorkspace,
+  deleteWorkspace,
+  exportWorkspace,
+  exportWorkspaceToFile,
+  importFolderToLibrary,
+  importWorkspace,
+  importZipToLibrary,
+  listWorkspaces,
+  readConfigKbDir,
+  resolveUserDataDir,
+  switchWorkspace,
+  type WorkspacesEnv,
+} from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
+import { intakeHtml } from "./intake.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
@@ -119,7 +165,6 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
     return json(res, 400, { error: "workspace_error", message: (e as Error).message });
   }
 }
-import { READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
@@ -157,6 +202,9 @@ export type ApiRoute =
   | { kind: "gallery" }
   | { kind: "settings" }
   | { kind: "assistant-models" }
+  | { kind: "assistant-pending" }
+  | { kind: "proposals-list" }
+  | { kind: "extraction-read"; variant: string }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
   | { kind: "settings-widget"; name: "settings-lib.js" | "settings-lib.css" }
   | { kind: "fonts-css" }
@@ -168,6 +216,8 @@ export type ApiRoute =
   | { kind: "workspaces-export" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
+  | { kind: "intake-page" }
+  | { kind: "variant-sources"; variant: string }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -185,10 +235,15 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
+  if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
+  if (pathname === "/api/proposals") return { kind: "proposals-list" };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
   if (pathname === "/api/workspaces/export") return { kind: "workspaces-export" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
+  if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page" };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/sources$/.test(pathname)) return { kind: "variant-sources", variant: pathname.split("/")[3]! };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
@@ -397,6 +452,14 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "intake-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, intakeHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
+    if (route.kind === "variant-sources") {
+      return json(res, 200, { variant: route.variant, files: listSourceFiles(kbRoot, route.variant) });
+    }
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
@@ -460,6 +523,16 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "assistant-models") {
       return assistantModels(res, kbRoot);
+    }
+    if (route.kind === "assistant-pending") {
+      return assistantPendingList(res, kbRoot);
+    }
+    if (route.kind === "proposals-list") {
+      return handleProposals(res, { kbRoot, action: "list" }, {});
+    }
+    if (route.kind === "extraction-read") {
+      const data = readExtraction(kbRoot);
+      return data ? json(res, 200, data) : json(res, 404, { error: "no_extraction" });
     }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -579,7 +652,9 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
   }
 
-  // zip 上传是二进制体，不能按 JSON 解析
+  // ---- 以下三个分支处理「原始字节体」，必须在 readBody（按 JSON 解析）之前分流 ----
+
+  // 工作区 zip 导入（用户分享的整包 .zip）
   if (ctx.url.pathname === "/api/workspaces/import-zip") {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -593,6 +668,42 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     } catch (e) {
       return json(res, 400, { error: "import_failed", message: (e as Error).message });
     }
+  }
+
+  // 规则/配置提案：自带 target_variant，在 variant 校验前分流
+  const proposalMatch = /^\/api\/proposals(?:\/(PR-\d{3})\/(approve|apply))?$/.exec(ctx.url.pathname);
+  if (proposalMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    const id = proposalMatch[1];
+    const verb = proposalMatch[2];
+    return handleProposals(
+      res,
+      { kbRoot: ctx.kbRoot, action: id ? (verb as "approve" | "apply") : "create", ...(id ? { proposalId: id } : {}) },
+      body,
+    );
+  }
+
+  // 原子需求提取（需要真实模型，耗时较长）
+  const extractMatch = /^\/api\/variant\/([^/]+)\/extract$/.exec(ctx.url.pathname);
+  if (extractMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    return variantExtract(res, ctx.kbRoot, decodeURIComponent(extractMatch[1]!), body);
+  }
+
+  // 变体资料导入：raw body（不是 JSON），必须在 readBody 之前分流
+  const intakeMatch = /^\/api\/variant\/([^/]+)\/intake$/.exec(ctx.url.pathname);
+  if (intakeMatch) {
+    return variantIntake(req, res, ctx.kbRoot, decodeURIComponent(intakeMatch[1]!), ctx.url);
   }
 
   let body: Record<string, unknown>;
@@ -619,6 +730,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
   if (ctx.url.pathname === "/api/assistant") return assistantReply(res, variant, body, ctx.kbRoot);
   if (ctx.url.pathname === "/api/assistant/stream") return assistantStream(res, variant, body, ctx.kbRoot);
   if (ctx.url.pathname === "/api/assistant/edit") return assistantEdit(res, ctx.kbRoot, variant, body);
+  if (ctx.url.pathname === "/api/assistant/answer") return assistantAnswer(res, ctx.kbRoot, variant, body);
   return json(res, 404, { error: "not_found" });
 }
 
@@ -901,7 +1013,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
     { messages },
     {
       client,
-      tools: READ_ONLY_TOOLS,
+      tools: toolsForVariant(kbRoot, variant),
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       // 无 tool_calls 能力时：服务端按关键词预检索一次规则，再让模型基于结果作答
@@ -940,6 +1052,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
     })
     .catch((e: Error) => {
@@ -969,6 +1082,370 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
+}
+
+/**
+ * POST /api/variant/:variant/extract
+ * body: { change_id?, source_record_id?, source_path?, model?, max_chunks? }
+ *
+ * 需要真实模型，可能耗时数十秒。失败原因分三类返回：
+ * - 无源文件 → 400
+ * - 模型不可用 → 503
+ * - 模型返回无法解析 → 200 但 batch.requirements 为空（附 rawLengths 便于排查）
+ */
+async function variantExtract(
+  res: ServerResponse,
+  kbRoot: string,
+  variant: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  const sources = listSourceFiles(kbRoot, variant);
+  if (sources.length === 0) {
+    return json(res, 400, { error: "no_source", message: "变体 " + variant + " 下没有已登记的源文件，请先导入" });
+  }
+  const sourcePath = typeof body.source_path === "string" ? body.source_path : sources[0]!.path;
+  const changeId = typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : "CHG-001";
+  const sourceRecordId = typeof body.source_record_id === "string" && /^SRC-\d{6}$/.test(body.source_record_id)
+    ? body.source_record_id
+    : "SRC-000001";
+  const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
+  const maxChunks = typeof body.max_chunks === "number" && body.max_chunks > 0 ? Math.min(body.max_chunks, 20) : undefined;
+
+  try {
+    const result = await runExtraction({
+      kbRoot,
+      variant,
+      changeId,
+      sourceRecordId,
+      sourcePath,
+      idPrefix: idPrefixOf(variant),
+      ...(model ? { model } : {}),
+      ...(maxChunks ? { maxChunks } : {}),
+    });
+    json(res, 200, {
+      ok: true,
+      model: result.model,
+      change_id: changeId,
+      chunks: { processed: result.chunksProcessed, total: result.chunksTotal },
+      requirements: result.batch.requirements.length,
+      questions: result.questions.length,
+      rejected: result.rejected.length,
+      suspected_duplicates: result.suspectedDuplicates.length,
+      saved_to: result.savedTo,
+      raw_lengths: result.rawLengths,
+    });
+  } catch (err) {
+    const message = (err as Error).message;
+    if (/模型不可用/.test(message)) return json(res, 503, { error: "assistant_unavailable", message });
+    json(res, 500, { error: "extract_failed", message: message.slice(0, 300) });
+  }
+}
+
+/**
+ * POST /api/variant/:variant/intake?filename=xxx.md
+ *
+ * 为什么不用 multipart：本仓库零依赖，手写 multipart 解析器是安全敏感且易错代码。
+ * 改为 raw body（content-type: text/markdown 或 application/octet-stream）+ query 传文件名，
+ * 同样满足 v1.2 FR-2 的全部安全要求，且流式上限、UTF-8 校验、原子写入都更直接。
+ *
+ * 安全要求逐条落地：
+ * - 流式接收，超过 5MB 立即中断并清理
+ * - 只接受 .md；文件名白名单（业务层 sanitize）；拒路径分隔符
+ * - UTF-8 校验（出现 U+FFFD 视为非 UTF-8）
+ * - 目标目录逃逸检查 + 符号链接拒绝
+ * - 临时文件 + 原子 rename
+ * - 不原地覆盖：文件名带 CHG-NNN- 前缀；相同 sha256 拒绝重复登记
+ */
+async function variantIntake(
+  req: IncomingMessage,
+  res: ServerResponse,
+  kbRoot: string,
+  variant: string,
+  url: URL,
+): Promise<void> {
+  if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  const rawName = url.searchParams.get("filename") ?? "";
+  if (!rawName) return json(res, 400, { error: "missing_filename", hint: "需要 ?filename=xxx.md" });
+
+  // 扩展名与文件名形状先挡一层（sanitize 之前，避免奇怪输入进入后续流程）
+  const extCheck = rejectUploadReason(rawName, 1);
+  if (extCheck && !/文件超过/.test(extCheck)) return json(res, 400, { error: "bad_filename", message: extCheck });
+
+  // Change 号：取当前活跃 Change 数 + 1（单工作台场景足够；多 Change 并发是后续阶段）
+  const activeDir = join(kbRoot, ".rule-studio", "changes", "active");
+  let changeSeq = 1;
+  if (existsSync(activeDir)) {
+    const names = readdirSync(activeDir).filter((n) => /^CHG-\d{3}$/.test(n));
+    changeSeq = names.length + 1;
+  }
+  const changeId = `CHG-${String(changeSeq).padStart(3, "0")}`;
+
+  const safeName = sanitizeSourceFileName(rawName, changeId);
+  const targetDir = join(kbRoot, "rulebook", "sources", variant);
+  const targetPath = join(targetDir, safeName);
+
+  // 目录逃逸检查：解析后的 targetPath 必须落在 sources/<variant>/ 下
+  // （safeName 已由 sanitizeSourceFileName 白名单化，这里是纵深防御的第二道）
+  const resolvedDir = resolve(targetDir);
+  const resolvedTarget = resolve(targetPath);
+  if (!resolvedTarget.startsWith(resolvedDir + sep)) {
+    return json(res, 400, { error: "path_escape" });
+  }
+  // 符号链接拒绝：sources/<variant> 本身不得是链接
+  if (existsSync(targetDir) && lstatSync(targetDir).isSymbolicLink()) {
+    return json(res, 400, { error: "symlink_denied", message: "来源目录不得是符号链接" });
+  }
+
+  // 流式接收，超限立即停止累积（排空剩余数据以保响应通道可用）
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let tooBig = false;
+  await new Promise<void>((resolve) => {
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (tooBig) return; // 已超限：丢弃后续数据，但不断连
+      if (total > INTAKE_MAX_BYTES) {
+        tooBig = true;
+        chunks.length = 0; // 释放已累积的部分
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve());
+    req.on("error", () => resolve());
+  });
+
+  if (tooBig) return json(res, 413, { error: "file_too_large", limit: INTAKE_MAX_BYTES });
+  if (total === 0) return json(res, 400, { error: "empty_file" });
+
+  const raw = Buffer.concat(chunks);
+  const text = raw.toString("utf8");
+  if (text.includes(String.fromCharCode(0xFFFD))) return json(res, 400, { error: "not_utf8", message: "文件不是合法 UTF-8" });
+
+  const sha256 = createHash("sha256").update(raw).digest("hex");
+
+  // 已登记判重：同一变体下相同内容不重复落盘
+  mkdirSync(targetDir, { recursive: true });
+  const existing: Array<{ source_record_id: string; path: string; sha256: string }> = [];
+  for (const name of readdirSync(targetDir)) {
+    if (!name.endsWith(".md")) continue;
+    const full = join(targetDir, name);
+    try {
+      const hash = createHash("sha256").update(readFileSync(full)).digest("hex");
+      existing.push({ source_record_id: name.replace(/^CHG-\d{3}-/, "SRC-"), path: `rulebook/sources/${variant}/${name}`, sha256: hash });
+    } catch {
+      // 读不了就跳过，不影响新文件写入
+    }
+  }
+  const dupReason = duplicateSourceReason(
+    existing.map((e, i) => ({ ...e, source_record_id: `SRC-${String(i + 1).padStart(6, "0")}`, bytes: 1, original_filename: "", origin: "upload" as const, received_at: new Date().toISOString(), received_by: "x", change_id: changeId, target_variant: variant })) as never[],
+    sha256,
+  );
+  if (dupReason) return json(res, 409, { error: "duplicate_source", message: dupReason });
+
+  // 原子写：临时文件 + rename
+  const tmp = `${targetPath}.tmp`;
+  writeFileSync(tmp, raw);
+  renameSync(tmp, targetPath);
+
+  // 登记源文件记录（供后续提取与证据锚点引用）
+  const sourceRecord = {
+    source_record_id: `SRC-${String(changeSeq).padStart(6, "0")}`,
+    change_id: changeId,
+    target_variant: variant,
+    path: `rulebook/sources/${variant}/${safeName}`,
+    original_filename: rawName,
+    sha256,
+    bytes: total,
+    origin: "upload" as const,
+    received_at: new Date().toISOString(),
+    received_by: "local-user",
+  };
+  const recDir = join(kbRoot, ".rule-studio", "changes", "active", changeId);
+  mkdirSync(recDir, { recursive: true });
+  writeFileSync(join(recDir, "sources.json"), `${JSON.stringify([sourceRecord], null, 2)}
+`);
+
+  json(res, 200, { ok: true, change_id: changeId, source: sourceRecord });
+}
+
+/**
+ * 按阶段选工具集（v1.2 FR-3.1）：
+ * - 变体目录已有规则卡 → 现有 6 个 Rule Copilot 工具（读结构化规则集）
+ * - 尚无卡（刚导入原始文档）→ Intake 工具（读原文 + 基座清单 + 匹配候选）
+ * 两套不混用，避免模型在原始文档阶段假装已有变体快照。
+ */
+function toolsForVariant(kbRoot: string, variant: string) {
+  const specsDir = join(kbRoot, "rulebook", "specs", "variants", variant);
+  const hasCards = existsSync(specsDir) && readdirSync(specsDir, { withFileTypes: true }).some((d) => d.isDirectory());
+  return hasCards ? [...READ_ONLY_TOOLS, ASK_TOOL_SPEC] : [...createIntakeTools(kbRoot, variant), ASK_TOOL_SPEC];
+}
+
+/** 默认 Change：工作台单会话场景下用一个固定 Change 承载 pending 与答案记录 */
+const DEFAULT_CHANGE_ID = "CHG-001";
+/** 快照代码版本：用于恢复时 stale 判定 */
+const CODE_VERSION = "0.1.0";
+
+/** GET /api/assistant/pending：列出仍在等待或待恢复的提问 */
+function assistantPendingList(res: ServerResponse, kbRoot: string): void {
+  const all = listPendingQuestions(kbRoot, DEFAULT_CHANGE_ID);
+  const items = all
+    .filter((q) => q.status === "pending" || q.status === "answered" || q.status === "resuming")
+    .map((q) => ({
+      question_id: q.question_id,
+      status: q.status,
+      questions: q.questions,
+      created_at: q.created_at,
+      answered_at: q.answered_at ?? null,
+    }));
+  json(res, 200, { change_id: DEFAULT_CHANGE_ID, pending: items });
+}
+
+/**
+ * POST /api/assistant/answer：用户提交答案 → 写 AnswerRecord（唯一事实源）→ 恢复 Runtime。
+ * 请求：{ question_id, answers: AskUserQuestionAnswer[], cancelled?: boolean, model?, session_id? }
+ * 幂等：相同答案返回当前状态；不同答案 409；终态 409。
+ */
+function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, body: Record<string, unknown>): void {
+  const questionId = typeof body.question_id === "string" ? body.question_id : "";
+  if (!questionId) return json(res, 400, { error: "bad_question_id" });
+
+  const pending = readPendingQuestion(kbRoot, DEFAULT_CHANGE_ID, questionId);
+  if (!pending) return json(res, 404, { error: "question_not_found", question_id: questionId });
+
+  const answersInput = Array.isArray(body.answers) ? body.answers : [];
+  const cancelled = body.cancelled === true;
+  const result: AskUserQuestionResult = {
+    cancelled,
+    answers: answersInput as AskUserQuestionResult["answers"],
+  };
+
+  const hash = createHash("sha256").update(answerContentHash(result)).digest("hex");
+  const verdict = classifyAnswerSubmission(pending, hash);
+  if (verdict === "conflict") {
+    return json(res, 409, { error: "answer_conflict", message: "该问题已提交过不同答案，请先重开该问题" });
+  }
+  if (verdict === "terminal") {
+    return json(res, 409, { error: "question_closed", status: pending.status });
+  }
+  if (verdict === "duplicate_same") {
+    return json(res, 200, { ok: true, duplicate: true, status: pending.status, question_id: questionId });
+  }
+
+  const now = new Date().toISOString();
+  // 1) 先落答案记录（唯一事实源），再推进状态
+  const record = {
+    answer_record_id: nextAnswerRecordId(kbRoot, DEFAULT_CHANGE_ID),
+    question_id: questionId,
+    change_id: DEFAULT_CHANGE_ID,
+    result,
+    answer_hash: hash,
+    submitted_at: now,
+    submitted_by: typeof body.submitted_by === "string" && body.submitted_by ? body.submitted_by.slice(0, 40) : "local-user",
+  };
+  appendAnswerRecord(kbRoot, record);
+
+  const answered: PendingQuestion = {
+    ...pending,
+    status: "answered",
+    revision: pending.revision + 1,
+    answer_record_id: record.answer_record_id,
+    answer_hash: hash,
+    answered_at: now,
+  };
+  if (!tryUpdatePendingQuestion(kbRoot, answered)) {
+    return json(res, 409, { error: "state_conflict", message: "状态已被其它请求推进，请刷新后重试" });
+  }
+
+  // 2) 校验快照可回放
+  const snapshot = readMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, questionId);
+  if (!snapshot) return json(res, 500, { error: "snapshot_missing", message: "找不到对话快照，无法恢复；请重新提问" });
+  const reject = snapshotRejectReason(snapshot, answered);
+  if (reject) {
+    tryUpdatePendingQuestion(kbRoot, { ...answered, status: "stale", revision: answered.revision + 1, stale_reason: reject });
+    return json(res, 409, { error: "snapshot_stale", message: reject });
+  }
+
+  // 3) 拿租约 → resuming
+  const lease = bumpLease(answered.lease, "web", Date.now());
+  const resuming: PendingQuestion = { ...answered, status: "resuming", revision: answered.revision + 1, lease };
+  if (!tryUpdatePendingQuestion(kbRoot, resuming)) {
+    return json(res, 409, { error: "lease_conflict", message: "另一个恢复任务正在处理该问题" });
+  }
+
+  // 4) 恢复执行：快照已含 assistant tool_calls，只追加 tool result
+  const envelope = outcomeResult({ kind: "answered", result }, { questions: pending.questions });
+  const resumedMessages: ChatMessage[] = [
+    ...(snapshot.messages as ChatMessage[]),
+    { role: "tool" as never, tool_call_id: pending.tool_call_id, name: ASK_USER_QUESTION_TOOL_NAME, content: JSON.stringify(envelope) } as never,
+  ];
+
+  let client;
+  try {
+    const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
+    client = createChatClient(resolveChatModel(model, { kbRoot }));
+  } catch (e) {
+    // 模型不可用：答案已存，状态停在 answered 等下次恢复
+    tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
+    return json(res, 503, { error: "assistant_unavailable", message: (e as Error).message });
+  }
+
+  const sessionId = pending.session_id;
+  runAssistant(
+    { messages: [] },
+    {
+      client,
+      tools: toolsForVariant(kbRoot, variant),
+      audit: { root: kbRoot, sessionId },
+      resumeMessages: resumedMessages,
+      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+        const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: pending.code_version });
+        savePendingQuestion(kbRoot, {
+          ...pendingQuestionSchema.parse({
+            ...pending,
+            question_id: qid,
+            tool_call_id: toolCallId,
+            questions: args.questions,
+            status: "pending",
+            revision: 1,
+            lease: null,
+            answer_record_id: null,
+            answer_hash: null,
+            answered_at: null,
+            completed_at: null,
+            stale_reason: null,
+            created_at: new Date().toISOString(),
+            messages_path: `pending/${qid}.messages.json`,
+          }),
+        } as PendingQuestion);
+        return { questionId: qid };
+      },
+    },
+  )
+    .then((r) => {
+      const done: PendingQuestion = { ...resuming, status: "completed", revision: resuming.revision + 1, lease: null, completed_at: new Date().toISOString() };
+      tryUpdatePendingQuestion(kbRoot, done, lease.lease_token);
+      json(res, 200, {
+        ok: true,
+        question_id: questionId,
+        status: "completed",
+        variant,
+        text: r.text,
+        claims: r.claims,
+        pending_question: r.pendingQuestion ?? null,
+        rounds: r.rounds,
+        tool_calls: r.toolCalls,
+      });
+    })
+    .catch((e: Error) => {
+      // 恢复失败：状态回到 answered，可重试（租约已释放）
+      tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
+      json(res, 502, { error: "resume_failed", message: e.message.slice(0, 300), question_id: questionId });
+    });
 }
 
 /**
@@ -1041,10 +1518,44 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
     { messages },
     {
       client,
-      tools: READ_ONLY_TOOLS,
+      tools: toolsForVariant(kbRoot, variant),
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       onEvent: (event) => send(event),
+      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+        const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
+        const now = new Date().toISOString();
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: CODE_VERSION });
+        savePendingQuestion(kbRoot, {
+          question_id: qid,
+          change_id: DEFAULT_CHANGE_ID,
+          session_id: sessionId,
+          tool_call_id: toolCallId,
+          questions: args.questions,
+          status: "pending",
+          revision: 1,
+          lease: null,
+          answer_record_id: null,
+          answer_hash: null,
+          messages_path: `pending/${qid}.messages.json`,
+          snapshot_has_assistant_call: true,
+          schema_version: 1,
+          code_version: CODE_VERSION,
+          created_at: now,
+          answered_at: null,
+          completed_at: null,
+          stale_reason: null,
+          target_variant: variantPattern.test(variant) ? variant : "hangzhou",
+        } as PendingQuestion);
+        // 立即推给前端展示卡片，不必等 result
+        send({
+          type: "pending_question",
+          question_id: qid,
+          tool_call_id: toolCallId,
+          questions: args.questions,
+        });
+        return { questionId: qid };
+      },
       preRetrieval: async () => {
         const query = keywordOf(question);
         const hits = searchRules({ variant, query, limit: 8 }, { root: kbRoot });
@@ -1081,6 +1592,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
       res.end();
     })

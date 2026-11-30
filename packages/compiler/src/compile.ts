@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { ConfigItem } from "../../schema/src/config.ts";
 import type { RuleMeta, VariantRuleMeta } from "../../schema/src/rule.ts";
+import { ruleTypeDirectory } from "../../kb-domain/src/contracts/rule-proposal.ts";
 import type { LoadedRule, LoadedRuleset } from "./types.ts";
 
 export interface CompiledRule extends LoadedRule {
@@ -30,10 +31,22 @@ export interface CompileResult {
   counts: { inherited: number; replaced: number; added: number; configMerged: number };
 }
 
-/** 按 ID 前缀段取目录 */
+/** 按 ID 前缀段取目录；目录名唯一来源是 kb-domain 的 ruleTypeDirectory 同源表 */
 export function dirFor(id: string): string {
-  const seg = id.split("-")[1];
-  return { R: "guize", T: "shixu", N: "zhuangtai", M: "zhuangtai", F: "gongshi", K: "biaoge", P: "jiesuan", V: "jiemian", I: "jiemian", A: "jiemian" }[seg] ?? "guize";
+  const segment = id.split("-")[1] ?? "";
+  const bySegment: Record<string, string> = {
+    R: ruleTypeDirectory.judgment,
+    T: ruleTypeDirectory.timing,
+    N: ruleTypeDirectory.counter,
+    M: ruleTypeDirectory.record,
+    F: ruleTypeDirectory.formula,
+    K: ruleTypeDirectory.lookup,
+    P: ruleTypeDirectory.settlement,
+    V: ruleTypeDirectory["static-ui"],
+    I: ruleTypeDirectory.interaction,
+    A: ruleTypeDirectory.animation,
+  };
+  return bySegment[segment] ?? ruleTypeDirectory.judgment;
 }
 
 /** 重写正文里的依赖引用：`HJ-xxx` → 按 aliases 替换；base_rule_ref / compares_to 不在正文里，不处理 */

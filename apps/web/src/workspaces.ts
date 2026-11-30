@@ -293,7 +293,7 @@ ${fontLink}
           var dir = btn.getAttribute("data-dir");
           var actName = btn.getAttribute("data-act");
           if (actName === "switch") {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
           } else if (actName === "delete") {
             confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。").then(function (yes) {
               if (!yes) return;
@@ -312,7 +312,7 @@ ${fontLink}
           var dir = card.getAttribute("data-dir");
           var w = list.filter(function (x) { return x.dir === dir; })[0];
           if (w && !w.current) {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
           }
         });
       });
@@ -337,8 +337,11 @@ ${fontLink}
     nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
       if (!name) return;
       toast("正在创建工作区（复制规则资产与文档）…");
-      // 留在列表页并刷新：新建后应立刻看到新卡片（原实现跳去工作台，看起来像"没刷新"）
-      act("/api/workspaces/create", { name: name }, "已创建并切换，点卡片进入工作台").then(load);
+      // main 的设计：新建后进 /intake 需求分析（前置步骤）；这里只补明确的反馈，不再自行改动去向
+      act("/api/workspaces/create", { name: name }, "已创建并切换，正在打开需求分析…").then(function (ok) {
+        if (ok) setTimeout(function () { location.href = "/intake"; }, 700);
+        else load();
+      });
     });
   });
 

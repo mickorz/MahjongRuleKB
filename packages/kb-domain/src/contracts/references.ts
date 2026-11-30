@@ -19,7 +19,7 @@ export const requirementRefPattern = /^[A-Z]{2}-[A-Z]-\d{3}$/;
  * 章节号可能含中文、空格与花括号（真实卡：`#2.3.4.2 第 18-21 项`），故不限制 `#` 之后的内容。
  */
 // 迁移期兼容：规则卡正文里的证据路径仍写作 rulebook/sources/...（旧写法），
-// 新代码/新数据统一用 rulebook/sources/...（工作区布局）；packages/rulebook/ 前缀为旧仓库布局，迁移期放行。
+// 新代码/新数据统一用 rulebook/sources/...（工作区布局）；rulebook/ 前缀为旧仓库布局，迁移期放行。
 export const sourceEvidencePattern = /^(packages\/)?rulebook\/sources\/\S+(#.+)?$/;
 
 export const requirementRefsSchema = z.array(
