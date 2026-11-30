@@ -78,6 +78,7 @@ import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAn
 import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
 import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
 import { syncCoverageFromAnswers } from "./intake-coverage.ts";
+import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
@@ -470,10 +471,15 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "intake-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
-      // 变体：取当前工作区第一个非基座变体（与工作区页一致）
+      // 变体：工作区里全部非基座变体；?v= 指定时校验后用指定值
       const currentWs = listWorkspaces(workspacesEnv(kbRoot)).find((w) => w.current);
+      const allVariants = currentWs?.variants ?? [];
+      const targets = allVariants.filter((v) => v !== "hangzhou");
+      const requested = url.searchParams.get("v") ?? "";
       const variant =
-        (currentWs?.variants ?? []).filter((v) => v !== "hangzhou")[0] ?? currentWs?.variants?.[0] ?? "xiaoshan";
+        requested && targets.includes(requested)
+          ? requested
+          : targets[0] ?? allVariants[0] ?? "xiaoshan";
       const states = computeSteps(kbRoot, variant);
 
       // 未指定步骤：落到最靠后的未完成步骤
@@ -494,6 +500,7 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
           step: wanted,
           states,
           variant,
+          variants: targets.length > 0 ? targets : [variant],
           ...(currentWs?.name ? { workspaceName: currentWs.name } : {}),
         }),
         "text/html; charset=utf-8",
@@ -838,6 +845,25 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
       return json(res, 200, { ok: true, ...saved });
     } catch (e) {
       return json(res, 400, { error: "save_failed", message: (e as Error).message });
+    }
+  }
+
+  // 新建玩法变体（需求分析第一步的「＋新建玩法」）
+  if (ctx.url.pathname === "/api/workspaces/variant") {
+    const name = typeof body.variant === "string" ? body.variant : "";
+    if (!name) return json(res, 400, { error: "bad_variant", message: "请提供玩法名" });
+    try {
+      const result = createVariantSkeleton(ctx.kbRoot, name);
+      return json(res, 200, {
+        ok: true,
+        variant: result.variant,
+        dir: result.dir,
+        base_version: result.base.version,
+        created: result.created,
+        message: result.created ? "已创建玩法骨架" : "该玩法已存在，未做改动",
+      });
+    } catch (e) {
+      return json(res, 400, { error: "create_variant_failed", message: (e as Error).message });
     }
   }
 
