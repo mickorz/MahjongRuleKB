@@ -156,6 +156,8 @@ export function mountChat(
 export interface ComposerModel {
   key: string;
   label: string;
+  /** 非空表示不可选（如「未配置」），下拉里置灰标注，不隐藏 */
+  disabled?: string;
 }
 
 export interface ComposerHandle {
@@ -255,11 +257,17 @@ function ChatComposer(props: {
                 {
                   className: "composer-model-select",
                   value: state.model,
-                  title: "模型档位",
-                  "aria-label": "模型档位",
+                  title: "选择模型",
+                  "aria-label": "选择模型",
                   onChange: (event: React.ChangeEvent<HTMLSelectElement>) => onModelChange(event.target.value),
                 },
-                state.models.map((item) => React.createElement("option", { key: item.key, value: item.key }, item.label)),
+                state.models.map((item) =>
+                  React.createElement(
+                    "option",
+                    { key: item.key, value: item.key, disabled: item.disabled ? true : undefined },
+                    item.label,
+                  ),
+                ),
               )
             : null,
         ),

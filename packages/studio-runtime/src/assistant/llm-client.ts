@@ -2,16 +2,18 @@
 //
 // 只做协议适配：把 Runtime 的 ChatMessage / tools 转成请求体，
 // 把响应里的 tool_calls / content 转回来。业务判断全部留在 Runtime。
-import { resolveProviderConfig } from "../generate/llm-generator.ts";
-import { resolveTierModel } from "../generate/model-tiers.ts";
+import { join } from "node:path";
+
+import { fallbackProviderConfig, loadProvidersConfig, resolveProviderConfig } from "../generate/llm-generator.ts";
+import { defaultModelKey, findEnabledProvider, PROVIDERS_PATH, splitModelString } from "../generate/providers.ts";
 import type { ChatClient, ChatMessage, ChatResponse, ToolCall } from "./runtime.ts";
 
 export interface ChatModelConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
-  /** 档位名：fast 等（用户可在界面里选） */
-  tier?: string;
+  /** provider/model-id：用户在界面里选的那一条 */
+  modelKey?: string;
 }
 
 export class ChatModelUnavailable extends Error {
@@ -22,29 +24,68 @@ export class ChatModelUnavailable extends Error {
 }
 
 /**
- * 解析模型：给了档位就只用那一档（档位不可用时抛错，由界面提示换档）；
- * 没给档位按 fast → big → ultra 依次尝试。
+ * 单点解析模型：给了 modelKey（provider/model-id）就只解析这一条（不可用即报错，不跨档回退）；
+ * 没给按 providers.json 的 default（缺省第一个 enabled × 第一个 model）。
+ * providers.json 缺失时走 RULE_STUDIO_LLM_* / ~/.pi/agent/models.json 兑底（存量环境零迁移）。
  */
-export function resolveChatModel(preferredTier?: string): ChatModelConfig {
+export function resolveChatModel(
+  modelKey?: string,
+  options: { kbRoot?: string; providersFile?: string; modelsFile?: string; env?: Record<string, string | undefined> } = {},
+): ChatModelConfig {
   const warnings: string[] = [];
-  const order = preferredTier ? [preferredTier] : ["fast", "big", "ultra"];
-  for (const tier of order) {
-    const resolved = resolveTierModel(tier);
-    if (resolved.warning) warnings.push(resolved.warning);
-    const modelString = resolved.model;
-    if (!modelString) continue;
-    const idx = modelString.indexOf("/");
-    if (idx <= 0) continue;
-    try {
-      const config = resolveProviderConfig(modelString.slice(0, idx));
-      if (config.baseUrl && config.apiKey) {
-        return { baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelString.slice(idx + 1), tier };
-      }
-    } catch {
-      // 换下一档
+  const loaded = loadProvidersConfig(options.kbRoot ?? ".", options.providersFile);
+  if (loaded.warning) warnings.push(loaded.warning);
+
+  if (loaded.file) {
+    const wanted =
+      modelKey ??
+      (() => {
+        const def = defaultModelKey(loaded.file!);
+        if (def.warning) warnings.push(def.warning);
+        return def.key;
+      })();
+    if (wanted) {
+      const hit = findEnabledProvider(loaded.file, wanted);
+      if (hit) return { baseUrl: hit.provider.baseUrl, apiKey: hit.provider.apiKey, model: hit.modelId, modelKey: wanted };
+      throw new ChatModelUnavailable(
+        `模型 ${wanted} 未配置或未启用：请到工作台「设置」页检查 provider 配置${warnings.length > 0 ? `（${warnings[0]}）` : ""}`,
+      );
     }
+    // providers.json 存在但没有启用中的 provider：以它为准（配置了就走设置页），不再落兑底
+    throw new ChatModelUnavailable(
+      `providers.json 里没有启用中的 provider：请到工作台「设置」页启用或新增${warnings.length > 0 ? `（${warnings[0]}）` : ""}`,
+    );
+  } else if (modelKey) {
+    // 无 providers.json 但显式指定：按 provider 前缀走 env / models.json 兑底
+    const split = splitModelString(modelKey);
+    if (!split) throw new ChatModelUnavailable(`模型串必须形如 provider/model，实际为 ${modelKey}`);
+    let config;
+    try {
+      config = resolveProviderConfig(split.provider, {
+        ...(options.kbRoot ? { providersFile: join(options.kbRoot, PROVIDERS_PATH) } : {}),
+        ...(options.providersFile ? { providersFile: options.providersFile } : {}),
+        ...(options.modelsFile ? { modelsFile: options.modelsFile } : {}),
+        ...(options.env ? { env: options.env } : {}),
+      });
+    } catch (e) {
+      throw new ChatModelUnavailable((e as Error).message);
+    }
+    return { baseUrl: config.baseUrl, apiKey: config.apiKey, model: split.modelId, modelKey };
   }
-  throw new ChatModelUnavailable(warnings[0] ?? "未配置可用模型（RULE_STUDIO_LLM_* 或 ~/.pi/agent/models.json）");
+
+  // 无 providers.json 且未指定：兑底 provider 的第一个模型
+  const fb = fallbackProviderConfig({
+    ...(options.modelsFile ? { modelsFile: options.modelsFile } : {}),
+    ...(options.env ? { env: options.env } : {}),
+  });
+  if (fb) {
+    const modelId = fb.modelIds[0];
+    if (modelId) return { baseUrl: fb.baseUrl, apiKey: fb.apiKey, model: modelId, modelKey: `${fb.provider}/${modelId}` };
+    warnings.push(`兑底 provider ${fb.provider} 没有模型清单，无法确定模型`);
+  }
+  throw new ChatModelUnavailable(
+    `尚未配置任何模型 provider：请打开工作台「设置」页配置${warnings.length > 0 ? `（${warnings[0]}）` : ""}`,
+  );
 }
 
 interface RawResponse {
@@ -77,11 +118,11 @@ export function toChatResponse(raw: RawResponse): ChatResponse {
 export function createChatClient(
   config: ChatModelConfig = resolveChatModel(),
   fetchImpl: typeof fetch = fetch,
-): ChatClient & { model: string; tier?: string; chatStream?: (input: { messages: ChatMessage[]; tools?: unknown[]; onDelta: (text: string) => void }) => Promise<ChatResponse> } {
+): ChatClient & { model: string; modelKey?: string; chatStream?: (input: { messages: ChatMessage[]; tools?: unknown[]; onDelta: (text: string) => void }) => Promise<ChatResponse> } {
   const endpoint = `${config.baseUrl.replace(/\/$/, "")}/chat/completions`;
   return {
     model: config.model,
-    tier: config.tier,
+    modelKey: config.modelKey,
     /** 流式：正文逐字吐给 onDelta；tool_calls 边到边拼，结束时一次性返回 */
     async chatStream({ messages, tools, onDelta }) {
       const body: Record<string, unknown> = {

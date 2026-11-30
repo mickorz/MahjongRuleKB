@@ -658,7 +658,7 @@ declare global {
 }
 
 export function viewerHtml(
-  options: { localFonts?: boolean; chatWidget?: boolean; chatWidgetVersion?: number } = {},
+  options: { localFonts?: boolean; chatWidget?: boolean; chatWidgetVersion?: number; settingsWidget?: boolean; settingsWidgetVersion?: number } = {},
 ): string {
   // 聊天框：vendor/xc-chat 构建出 apps/web/src/chat-widget/ 时启用，否则回退内置渲染
   const chatWidget = options.chatWidget === true;
@@ -685,6 +685,7 @@ ${fontLink}
     <div class="head-right">
       <span class="doc-name" id="doc-name"></span>
       <span class="doc-ver" id="doc-ver"></span>
+      <a class="head-link" href="/settings" title="服务商与模型">设置</a>
     </div>
   </header>
 
@@ -730,6 +731,63 @@ ${fontLink}
 <button type="button" class="asst-launch" id="asst-launch" aria-label="创作助手" title="创作助手" aria-expanded="false">
   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 14l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"></path></svg>
 </button>
+
+<!-- 首次引导：未配置任何启用的 provider 且未跳过时弹出（单步表单，保存即完成） -->
+<div class="ob-modal" id="ob-modal" hidden>
+  <div class="ob-card" role="dialog" aria-modal="true" aria-labelledby="ob-title">
+    <h2 id="ob-title">配置模型服务</h2>
+    <p class="ob-sub">聊天框与文档生成共用这份配置。填好一家服务商即可开始，后续可在「设置」页增加更多。</p>
+    <div class="ob-grid">
+      <label>服务商名称</label>
+      <input id="ob-name" placeholder="智谱" />
+      <label>Provider ID（英文）</label>
+      <input id="ob-id" placeholder="zhipu" />
+      <label>Base URL</label>
+      <input id="ob-url" placeholder="https://open.bigmodel.cn/api/paas/v4" />
+      <label>API Key</label>
+      <input id="ob-key" type="password" placeholder="sk-…" />
+      <label>模型 ID</label>
+      <input id="ob-model" placeholder="glm-4.7" />
+    </div>
+    <p class="ob-error" id="ob-error" hidden></p>
+    <div class="ob-actions">
+      <button type="button" class="ob-btn" id="ob-skip">跳过</button>
+      <span class="ob-spacer"></span>
+      <button type="button" class="ob-btn ob-btn-gold" id="ob-save">保存并开始使用</button>
+    </div>
+  </div>
+</div>
+<style>
+  .head-link { color: var(--gold-deep); text-decoration: none; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--gold-soft); border-radius: 999px; }
+  .head-link:hover { background: var(--gold-wash); }
+  .ob-modal { position: fixed; inset: 0; z-index: 100002; display: grid; place-items: center; background: rgba(34,29,22,.42); }
+  .ob-modal[hidden] { display: none; }
+  .ob-card {
+    width: min(430px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
+    background: var(--paper); border-radius: 12px; padding: 26px 26px 20px;
+    box-shadow: 0 24px 64px -18px rgba(34,29,22,.55);
+  }
+  .ob-card h2 { margin: 0 0 6px; font-size: 17px; color: var(--ink); }
+  .ob-sub { margin: 0 0 16px; color: var(--ink-3); font-size: 12.5px; line-height: 1.6; }
+  .ob-grid { display: grid; grid-template-columns: 128px 1fr; gap: 9px 12px; align-items: center; }
+  .ob-grid label { color: var(--ink-2); font-size: 12.5px; text-align: right; }
+  .ob-grid input {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--gold-soft); border-radius: 7px;
+    background: #fff; color: var(--ink); font-size: 13px;
+  }
+  .ob-grid input:focus { outline: 2px solid rgba(168,132,46,.35); border-color: var(--gold-deep); }
+  .ob-error { margin: 10px 0 0; color: var(--terra); font-size: 12.5px; }
+  .ob-actions { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+  .ob-spacer { flex: 1; }
+  .ob-btn {
+    padding: 6px 14px; border: 1px solid var(--gold-soft); border-radius: 7px;
+    background: var(--paper-2); color: var(--ink-2); font-size: 13px; cursor: pointer;
+  }
+  .ob-btn:hover { background: var(--gold-wash); }
+  .ob-btn-gold { border-color: var(--gold-deep); background: var(--gold-deep); color: #fff; }
+  .ob-btn-gold:hover { background: var(--gold-deep); }
+  @media (max-width: 560px) { .ob-grid { grid-template-columns: 1fr; } .ob-grid label { text-align: left; } }
+</style>
 <aside class="asst-drawer asst-drawer--floating" id="asst-drawer" hidden role="dialog" aria-modal="false" aria-labelledby="asst-title">
   <div class="asst-resize asst-resize--left" id="asst-resize-left" title="拖动调整宽度"></div>
   <div class="asst-resize asst-resize--se" id="asst-resize-se" title="拖动调整大小"></div>
@@ -940,7 +998,7 @@ const asst = {
   messages: [],
   // 流式进行中的那一轮：{ question, startedAt, tools: [{name, ok, code}] }
   live: null,
-  tier: null, // 模型档位：null = 按默认 fast
+  model: null, // 当前选中的模型（provider/model-id）：null = 按 providers.json 的 default
   editMode: false,
   busy: false,
   mode: "floating", // floating | docked
@@ -954,7 +1012,7 @@ function asstSave() {
   try {
     localStorage.setItem(ASST_KEY, JSON.stringify({
       sessionId: asst.sessionId,
-      tier: asst.tier,
+      model: asst.model,
       mode: asst.mode,
       width: asst.width,
       height: asst.height,
@@ -971,7 +1029,7 @@ function asstLoad() {
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (typeof saved.sessionId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(saved.sessionId)) asst.sessionId = saved.sessionId;
-    if (typeof saved.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(saved.tier)) asst.tier = saved.tier;
+    if (typeof saved.model === "string" && /^[A-Za-z0-9_-]{1,64}\\/[A-Za-z0-9._\\/-]{1,100}$/.test(saved.model)) asst.model = saved.model;
     if (saved.mode === "docked" || saved.mode === "floating") asst.mode = saved.mode;
     if (typeof saved.width === "number") asst.width = saved.width;
     if (typeof saved.height === "number") asst.height = saved.height;
@@ -1239,9 +1297,9 @@ function composerHandle() {
     cssUrl: "/chat-widget/chat-lib.css" + CHAT_WIDGET_V,
     placeholder: "问点什么，回车发送",
     onModelChange: (key) => {
-      asst.tier = key;
+      asst.model = key;
       asstSave();
-      toast("模型档位：" + key);
+      toast("下一条消息将使用：" + key);
     },
     onSend: (text) => {
       const value = String(text || "").trim();
@@ -1253,7 +1311,8 @@ function composerHandle() {
   return window.__xcComposerHandle;
 }
 
-/** 档位列表来自服务端（档位名 → 实际模型），选中的档位随请求带上 */
+/** 模型明细来自服务端（provider × model），切换只改当前 composer 状态，下一条消息生效；
+ *  停用的 provider 置灰标注「未配置」不隐藏；选中项被删/停用时回退 default */
 async function loadAssistantModels() {
   const composer = window.__xcComposerHandle;
   if (!composer) return;
@@ -1261,11 +1320,16 @@ async function loadAssistantModels() {
     const res = await fetch("/api/assistant/models");
     if (!res.ok) return;
     const data = await res.json();
-    const tiers = Array.isArray(data.tiers) ? data.tiers.filter((t) => t && t.available && t.key) : [];
-    if (tiers.length === 0) return;
-    const current = asst.tier && tiers.some((t) => t.key === asst.tier) ? asst.tier : (data.default || tiers[0].key);
-    asst.tier = current;
-    composer.setModels(tiers.map((t) => ({ key: t.key, label: t.key })), current);
+    const models = Array.isArray(data.models) ? data.models.filter((m) => m && m.key && m.label) : [];
+    if (models.length === 0) return;
+    const selectable = models.some((m) => m.available && m.key === asst.model);
+    const current = selectable ? asst.model : (data.default || models.find((m) => m.available)?.key || models[0].key);
+    asst.model = current;
+    asstSave();
+    composer.setModels(
+      models.map((m) => ({ key: m.key, label: m.label, ...(m.available ? {} : { disabled: "未配置" }) })),
+      current,
+    );
   } catch {}
 }
 
@@ -1500,7 +1564,7 @@ async function asstPropose(text) {
     const res = await fetch("/api/assistant/edit", {
       method: "POST",
       headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
-      body: JSON.stringify({ variant: currentVariant, instruction, session_id: asstEnsureSession(), ...(asst.tier ? { tier: asst.tier } : {}) }),
+      body: JSON.stringify({ variant: currentVariant, instruction, session_id: asstEnsureSession(), ...(asst.model ? { model: asst.model } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1630,7 +1694,7 @@ async function asstAsk(text) {
       variant: currentVariant,
       messages: asst.messages,
       session_id: asstEnsureSession(),
-      ...(asst.tier ? { tier: asst.tier } : {}),
+      ...(asst.model ? { model: asst.model } : {}),
       ...ctx,
     });
     const res = await fetch("/api/assistant/stream", {
@@ -2471,6 +2535,83 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeRevpop(); });
 el("rev-drawer-close").onclick = closeRevpop;
+
+/* ---------- 首次引导：未配置模型时弹出，保存即完成，跳过后不再强弹 ---------- */
+function obEl(id) { return document.getElementById(id); }
+
+function obClose() { obEl("ob-modal").hidden = true; }
+
+function obError(text) {
+  const node = obEl("ob-error");
+  node.textContent = text;
+  node.hidden = !text;
+}
+
+async function obSave() {
+  const name = obEl("ob-name").value.trim();
+  const id = obEl("ob-id").value.trim().toLowerCase();
+  const baseUrl = obEl("ob-url").value.trim();
+  const apiKey = obEl("ob-key").value;
+  const model = obEl("ob-model").value.trim();
+  if (!name) return obError("请填写服务商名称");
+  if (!/^[a-z0-9_-]{1,64}$/.test(id)) return obError("Provider ID 只能用小写英文、数字、- 或 _");
+  if (!/^https?:\\/\\//i.test(baseUrl)) return obError("Base URL 要以 http(s):// 开头");
+  if (!apiKey.trim()) return obError("请填写 API Key");
+  if (!model) return obError("请填写至少一个模型 ID");
+  obError("");
+  obEl("ob-save").disabled = true;
+  try {
+    const res = await fetch("/api/providers", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-rule-studio": "1" },
+      body: JSON.stringify({
+        version: 1,
+        default: id + "/" + model,
+        providers: [{ id, name, baseUrl, apiKey, models: [model], enabled: true }],
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      obError(String(data.message ?? data.error ?? ("保存失败（" + res.status + "）")));
+      return;
+    }
+    obClose();
+    // 聊天框模型下拉立即反映新配置
+    asst.model = null;
+    loadAssistantModels();
+    toast("模型已配置，聊天框可以开始使用了");
+  } finally {
+    obEl("ob-save").disabled = false;
+  }
+}
+
+async function obSkip() {
+  obEl("ob-skip").disabled = true;
+  try {
+    await fetch("/api/onboarding", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-rule-studio": "1" },
+      body: JSON.stringify({ status: "skipped" }),
+    });
+  } catch {}
+  obClose();
+}
+
+obEl("ob-save").onclick = () => void obSave();
+obEl("ob-skip").onclick = () => void obSkip();
+obEl("ob-modal").addEventListener("keydown", (e) => { if (e.key === "Escape") void obSkip(); });
+
+async function maybeShowOnboarding() {
+  try {
+    const res = await fetch("/api/onboarding");
+    if (!res.ok) return;
+    const st = await res.json();
+    if (st.providersConfigured || st.status === "skipped") return;
+    obEl("ob-modal").hidden = false;
+    obEl("ob-name").focus();
+  } catch {}
+}
+void maybeShowOnboarding();
 
 asstLoad();
 asstApplyGeometry();

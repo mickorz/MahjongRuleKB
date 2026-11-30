@@ -154,7 +154,8 @@ describe("编译产物一致性", () => {
   const hashTree = (root: string): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const file of walk(root).sort()) {
-      out[relOf(root, file)] = createHash("sha256").update(readFileSync(file)).digest("hex");
+      // 行尾归一后再哈希：Windows 编译机写 CRLF、CI 写 LF，内容一致就不该因行尾判不一致
+      out[relOf(root, file)] = createHash("sha256").update(readFileSync(file, "utf8").replaceAll("\r\n", "\n")).digest("hex");
     }
     return out;
   };

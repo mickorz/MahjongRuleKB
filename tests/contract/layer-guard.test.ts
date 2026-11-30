@@ -24,7 +24,6 @@ const STUDIO_IO_ALLOWLIST = new Set([
   "packages/studio-runtime/src/edit/mutation.ts",
   "packages/studio-runtime/src/edit/session.ts",
   "packages/studio-runtime/src/generate/llm-generator.ts",
-  "packages/studio-runtime/src/generate/model-tiers.ts",
   "packages/kb-domain/src/paths/fs-guard.ts",
   "packages/kb-domain/src/paths/stage-writer.ts",
   "packages/studio-runtime/src/pipeline/diff-review.ts",
