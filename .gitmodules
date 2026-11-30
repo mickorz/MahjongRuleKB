@@ -38,3 +38,7 @@
 	path = thirdparties/grillboard
 	url = https://github.com/wayne930242/grillboard.git
 	branch = main
+[submodule "thirdparties/thinkrail"]
+	path = thirdparties/thinkrail
+	url = https://github.com/JetBrains/thinkrail.git
+	branch = main
