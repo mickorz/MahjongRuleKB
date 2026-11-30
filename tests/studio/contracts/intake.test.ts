@@ -169,9 +169,9 @@ describe("原子需求", () => {
     expect(extractedRequirementSchema.safeParse(bad).success).toBe(false);
   });
 
-  it("置信度 <0.5 不得停留在 extracted", () => {
+  it("置信度 <0.5 必须标 change_intent=unknown", () => {
     expect(extractedRequirementSchema.safeParse({ ...baseReq, confidence: 0.3 }).success).toBe(false);
-    expect(extractedRequirementSchema.safeParse({ ...baseReq, confidence: 0.3, extraction_status: "rejected" }).success).toBe(true);
+    expect(extractedRequirementSchema.safeParse({ ...baseReq, confidence: 0.3, change_intent: "unknown" }).success).toBe(true);
   });
 
   it("merged 状态必须有 merged_from，反之不得携带", () => {

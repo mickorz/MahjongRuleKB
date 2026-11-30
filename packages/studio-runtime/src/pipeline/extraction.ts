@@ -1,0 +1,263 @@
+// FR-3.2 原子需求提取的确定性骨架
+//
+// 边界：本文件是纯函数（不读盘、不调模型）：
+// - splitSourceIntoChunks：把源文档按标题切块（供逐块提取，避免一次塞满上下文）
+// - buildExtractionPrompt：构造提取指令（可测、可评审）
+// - assembleBatch：把模型返回的条目合并、去重、校验成 ExtractionBatch
+//
+// 真实 LLM 调用由调用方注入（extractWith），本仓库不在此处绑定供应商。
+import {
+  extractionBatchSchema,
+  extractedRequirementSchema,
+  findSuspectedDuplicates,
+  mergeRequirements,
+  type ExtractedRequirement,
+  type ExtractionBatch,
+} from "../../../kb-domain/src/contracts/requirement.ts";
+import { requirementCategoryValues, requirementIntentValues } from "../../../kb-domain/src/contracts/requirement-values.ts";
+
+/** 分块上限：单块字符数，超过则按行再切（避免单块过长） */
+export const MAX_CHUNK_CHARS = 6000;
+
+export interface SourceChunk {
+  headingPath: string[];
+  lineRange: [number, number];
+  content: string;
+}
+
+/**
+ * 按标题切块并带行号。
+ * 与 apps/web/intake-tools 的 splitByHeading 同算法，但本文件在 studio-runtime（纯函数层），
+ * 单独实现以避免跨层依赖；两者行为由各自测试锁定。
+ */
+export function splitSourceIntoChunks(text: string, maxChars = MAX_CHUNK_CHARS): SourceChunk[] {
+  const lines = text.split(/\r?\n/);
+  const raw: SourceChunk[] = [];
+  const stack: Array<{ level: number; title: string }> = [];
+  let current: { headingPath: string[]; start: number; lines: string[] } | null = { headingPath: [], start: 1, lines: [] };
+
+  const flush = (endLine: number): void => {
+    if (!current) return;
+    const content = current.lines.join("\n").trim();
+    if (content) raw.push({ headingPath: current.headingPath, lineRange: [current.start, endLine], content });
+    current = null;
+  };
+
+  lines.forEach((line, index) => {
+    const match = /^(#{1,6})\s+(.+)$/.exec(line);
+    if (match) {
+      flush(index);
+      const level = match[1]!.length;
+      while (stack.length > 0 && stack[stack.length - 1]!.level >= level) stack.pop();
+      stack.push({ level, title: match[2]!.trim() });
+      current = { headingPath: stack.map((s) => s.title), start: index + 1, lines: [] };
+      return;
+    }
+    if (current) current.lines.push(line);
+  });
+  flush(lines.length);
+
+  // 超长块按行再切，保持 headingPath 不变并顺延行号
+  const out: SourceChunk[] = [];
+  for (const chunk of raw) {
+    if (chunk.content.length <= maxChars) {
+      out.push(chunk);
+      continue;
+    }
+    const chunkLines = chunk.content.split("\n");
+    let buffer: string[] = [];
+    let bufferStart = chunk.lineRange[0];
+    let cursor = chunk.lineRange[0];
+    const push = (endLine: number): void => {
+      if (buffer.length === 0) return;
+      out.push({ headingPath: chunk.headingPath, lineRange: [bufferStart, endLine], content: buffer.join("\n").trim() });
+      buffer = [];
+    };
+    for (const line of chunkLines) {
+      buffer.push(line);
+      if (buffer.join("\n").length >= maxChars) {
+        push(cursor);
+        bufferStart = cursor + 1;
+      }
+      cursor += 1;
+    }
+    push(cursor - 1);
+  }
+  return out.filter((c) => c.content.length > 0);
+}
+
+/** 提取指令：明确要求只输出 JSON、必须带证据锚点、不得编造基座 ID */
+export function buildExtractionPrompt(input: {
+  variant: string;
+  changeId: string;
+  sourceRecordId: string;
+  chunk: SourceChunk;
+  /** 候选基座卡（来自 Intake Tools 的先验匹配，可为空） */
+  candidateBaseRules?: Array<{ id: string; name: string }>;
+}): { system: string; user: string } {
+  const { variant, changeId, sourceRecordId, chunk, candidateBaseRules = [] } = input;
+  const system = [
+    "你是麻将玩法规则的结构化提取器。",
+    "任务：把给定原文段落拆成「原子需求」——一条需求只表达一件事。",
+    "硬性要求：",
+    "1. 只输出 JSON 数组，不要任何解释文字；每条字段见下。",
+    "2. 每条必须带证据：heading_path（标题路径）、line_range（行号闭区间）、excerpt（≤200 字原文片段）。",
+    "3. base_rule_refs 只能从候选清单里选；没有候选就留空数组，禁止编造 ID。",
+    "4. 原文没写的不要补；不确定的 change_intent 填 unknown，confidence 如实给低分。",
+    "5. category 取值：rule / config / formula / settlement / timing / ui。",
+    "6. change_intent 取值：inherit / modify / add / not_applicable / unknown。",
+    "7. confidence < 0.5 的条目必须把 change_intent 标为 unknown（后续会转成拷问问题）。",
+    "",
+    "字段：requirement_id（自定义唯一串）、statement、category、change_intent、base_rule_refs、slots_hint、confidence、evidence。",
+  ].join("\n");
+
+  const candidates = candidateBaseRules.length > 0
+    ? `\n候选基座卡（只能从这里选 base_rule_refs）：\n${candidateBaseRules.map((r) => `- ${r.id} ${r.name}`).join("\n")}\n`
+    : "\n没有候选基座卡：base_rule_refs 必须为空数组。\n";
+
+  const user = [
+    `变体：${variant}`,
+    `Change：${changeId}`,
+    `源文件记录：${sourceRecordId}`,
+    `标题路径：${chunk.headingPath.join(" > ") || "（无标题）"}`,
+    `行号范围：${chunk.lineRange[0]}-${chunk.lineRange[1]}`,
+    candidates,
+    "原文：",
+    "```markdown",
+    chunk.content,
+    "```",
+    "",
+    "输出 JSON 数组（不要包在代码块里）：",
+    '[{"requirement_id":"R1","statement":"...","category":"rule","change_intent":"modify","base_rule_refs":["HJ-R-XXX"],"slots_hint":["触发"],"confidence":0.9}]',
+  ].join("\n");
+
+  return { system, user };
+}
+
+/** 模型返回的裸条目（未补 source_record_id / target_variant 等上下文） */
+export interface RawExtractedItem {
+  requirement_id?: string;
+  statement?: string;
+  category?: string;
+  change_intent?: string;
+  base_rule_refs?: string[];
+  base_config_refs?: string[];
+  slots_hint?: string[];
+  confidence?: number;
+  evidence?: { heading_path?: string[]; line_range?: [number, number]; excerpt?: string };
+}
+
+/** 解析模型输出：容忍代码块包裹、前后废话；解析失败返回错误而不是抛 */
+export function parseModelJson(raw: string): { ok: true; items: RawExtractedItem[] } | { ok: false; message: string } {
+  const stripped = raw
+    .replace(/^\s*```(?:json)?\s*/i, "")
+    .replace(/\s*```\s*$/, "")
+    .trim();
+  // 取第一个 [...] 或 {...}
+  const start = stripped.search(/[[{]/);
+  if (start < 0) return { ok: false, message: "模型输出里找不到 JSON 结构" };
+  const open = stripped[start];
+  const close = open === "[" ? "]" : "}";
+  const end = stripped.lastIndexOf(close);
+  if (end <= start) return { ok: false, message: "JSON 结构不完整" };
+  try {
+    const parsed = JSON.parse(stripped.slice(start, end + 1));
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return { ok: true, items: items as RawExtractedItem[] };
+  } catch (error) {
+    return { ok: false, message: `JSON 解析失败：${(error as Error).message}` };
+  }
+}
+
+/**
+ * 把一批原始条目装配成可校验的 ExtractionBatch：
+ * 1. 补齐上下文（source_record_id / target_variant / file_sha256）
+ * 2. 逐条 Schema 校验，失败条目记为 rejected 而不是丢掉（可审计）
+ * 3. 疑似重复只报出，不自动合并（人工/模型决定）
+ */
+export function assembleBatch(input: {
+  changeId: string;
+  variant: string;
+  sourceRecordId: string;
+  fileSha256: string;
+  items: RawExtractedItem[];
+  /** requirement_id 前缀��如 TL → TL-F-001） */
+  idPrefix: string;
+  nowIso?: string;
+}): {
+  batch: ExtractionBatch;
+  rejected: Array<{ index: number; reason: string }>;
+  suspectedDuplicates: Array<{ left: string; right: string; similarity: number }>;
+} {
+  const { changeId, variant, sourceRecordId, fileSha256, items, idPrefix } = input;
+  const rejected: Array<{ index: number; reason: string }> = [];
+  const accepted: ExtractedRequirement[] = [];
+
+  items.forEach((item, index) => {
+    const category = requirementCategoryValues.includes(item.category as never) ? item.category : "rule";
+    const intent = requirementIntentValues.includes(item.change_intent as never) ? item.change_intent : "unknown";
+    const confidence = typeof item.confidence === "number" ? Math.max(0, Math.min(1, item.confidence)) : 0.5;
+    const lineRange = item.evidence?.line_range;
+    const candidate = {
+      // 用序号生成合法 ID，避免模型自造的 ID 形状不合契约
+      requirement_id: `${idPrefix}-F-${String(index + 1).padStart(3, "0")}`,
+      statement: (item.statement ?? "").slice(0, 500),
+      category,
+      // 置信度不足时强制 unknown，迫使进入拷问
+      change_intent: confidence < 0.5 ? "unknown" : intent,
+      source_record_id: sourceRecordId,
+      evidence_anchor: {
+        file_sha256: fileSha256,
+        heading_path: (item.evidence?.heading_path ?? ["（未标注）"]).filter((h) => typeof h === "string" && h.length > 0),
+        line_range: Array.isArray(lineRange) && lineRange.length === 2 ? lineRange : [1, 1],
+        excerpt: (item.evidence?.excerpt ?? "").slice(0, 500) || "（未提供原文片段）",
+      },
+      base_rule_refs: (item.base_rule_refs ?? []).filter((id) => /^[A-Z]{2}-[CRTFKNMPVIA]-/.test(id)),
+      base_config_refs: (item.base_config_refs ?? []).filter((id) => /^[A-Z]{2}-C-/.test(id)),
+      slots_hint: (item.slots_hint ?? []).filter((s) => typeof s === "string"),
+      confidence,
+      extraction_status: "extracted" as const,
+      merged_from: [] as string[],
+      target_variant: variant,
+    };
+
+    const parsed = extractedRequirementSchema.safeParse(candidate);
+    if (!parsed.success) {
+      rejected.push({ index, reason: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("；") });
+      return;
+    }
+    accepted.push(parsed.data);
+  });
+
+  const suspectedDuplicates = findSuspectedDuplicates(accepted);
+  const batch = extractionBatchSchema.parse({
+    change_id: changeId,
+    target_variant: variant,
+    source_record_ids: [sourceRecordId],
+    requirements: accepted,
+    unhandled_sections: [],
+    created_at: input.nowIso ?? new Date().toISOString(),
+  });
+  return { batch, rejected, suspectedDuplicates };
+}
+
+/** 按人工/模型裁决把疑似重复合并（纯函数，不改输入） */
+export function applyMergeDecisions(
+  batch: ExtractionBatch,
+  groups: ReadonlyArray<readonly string[]>,
+): ExtractionBatch {
+  const byId = new Map(batch.requirements.map((r) => [r.requirement_id, r]));
+  const mergedIds = new Set<string>();
+  const merged: ExtractedRequirement[] = [];
+
+  for (const group of groups) {
+    const members = group.map((id) => byId.get(id)).filter((r): r is ExtractedRequirement => !!r);
+    if (members.length < 2) continue;
+    const result = mergeRequirements(members);
+    merged.push(result);
+    for (const m of members) mergedIds.add(m.requirement_id);
+  }
+
+  const rest = batch.requirements.filter((r) => !mergedIds.has(r.requirement_id));
+  return { ...batch, requirements: [...rest, ...merged] };
+}

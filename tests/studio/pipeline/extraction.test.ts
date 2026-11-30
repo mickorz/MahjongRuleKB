@@ -1,0 +1,238 @@
+// FR-3.2 提取骨架测试（确定性部分）
+import { describe, it, expect } from "vitest";
+
+import {
+  applyMergeDecisions,
+  assembleBatch,
+  buildExtractionPrompt,
+  parseModelJson,
+  splitSourceIntoChunks,
+} from "../../../packages/studio-runtime/src/pipeline/extraction.ts";
+
+const H = "a".repeat(64);
+
+const DOC = [
+  "# 桐庐麻将",
+  "",
+  "## 财神",
+  "",
+  "本局财神由翻牌确定。",
+  "",
+  "## 杠",
+  "",
+  "杠后从牌墙尾部补牌。",
+  "杠上花可胡。",
+].join("\n");
+
+describe("分块", () => {
+  it("按标题切块并带行号", () => {
+    const chunks = splitSourceIntoChunks(DOC);
+    // 第一块（顶级标题后无正文）内容为空，被跳过
+    expect(chunks.length).toBe(2);
+    expect(chunks[0]!.headingPath).toEqual(["桐庐麻将", "财神"]);
+    expect(chunks[0]!.content).toContain("翻牌确定");
+    expect(chunks[0]!.lineRange[0]).toBeLessThan(chunks[0]!.lineRange[1]);
+  });
+
+  it("超长块按行再切且保持标题路径", () => {
+    const long = "# 大节\n\n" + Array.from({ length: 200 }, (_, i) => `第 ${i} 行内容内容内容内容内容内容内容内容`).join("\n");
+    const chunks = splitSourceIntoChunks(long, 500);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) expect(chunk.headingPath).toEqual(["大节"]);
+  });
+
+  it("无标题文档整体成块", () => {
+    const chunks = splitSourceIntoChunks("就是一段话\n没有标题");
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]!.headingPath).toEqual([]);
+  });
+});
+
+describe("提取 prompt", () => {
+  const chunk = { headingPath: ["桐庐麻将", "财神"], lineRange: [3, 5] as [number, number], content: "本局财神由翻牌确定。" };
+
+  it("包含变体、Change、源文件与行号", () => {
+    const { user } = buildExtractionPrompt({
+      variant: "tonglu",
+      changeId: "CHG-001",
+      sourceRecordId: "SRC-000001",
+      chunk,
+    });
+    expect(user).toContain("tonglu");
+    expect(user).toContain("CHG-001");
+    expect(user).toContain("SRC-000001");
+    expect(user).toContain("3-5");
+  });
+
+  it("有候选时给出清单并限制只能从中选", () => {
+    const { user } = buildExtractionPrompt({
+      variant: "tonglu",
+      changeId: "CHG-001",
+      sourceRecordId: "SRC-000001",
+      chunk,
+      candidateBaseRules: [{ id: "HJ-R-CAISHEN", name: "财神" }],
+    });
+    expect(user).toContain("HJ-R-CAISHEN");
+    expect(user).toContain("只能从这里选");
+  });
+
+  it("无候选时明确禁止编造", () => {
+    const { user } = buildExtractionPrompt({ variant: "tonglu", changeId: "CHG-001", sourceRecordId: "SRC-000001", chunk });
+    expect(user).toContain("必须为空数组");
+  });
+
+  it("system 要求只输出 JSON 且必须带证据", () => {
+    const { system } = buildExtractionPrompt({ variant: "x", changeId: "CHG-001", sourceRecordId: "SRC-000001", chunk });
+    expect(system).toContain("只输出 JSON");
+    expect(system).toContain("证据");
+  });
+});
+
+describe("解析模型输出", () => {
+  it("容忍代码块包裹", () => {
+    const r = parseModelJson('```json\n[{"statement":"x"}]\n```');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items).toHaveLength(1);
+  });
+
+  it("容忍前后废话", () => {
+    const r = parseModelJson('好的，结果如下：[{"statement":"x"}] 以上。');
+    expect(r.ok).toBe(true);
+  });
+
+  it("单个对象也接受", () => {
+    const r = parseModelJson('{"statement":"x"}');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items).toHaveLength(1);
+  });
+
+  it("非法 JSON 返回错误不抛", () => {
+    const r = parseModelJson("完全不是 JSON");
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("装配批次", () => {
+  const base = {
+    changeId: "CHG-001",
+    variant: "tonglu",
+    sourceRecordId: "SRC-000001",
+    fileSha256: H,
+    idPrefix: "TL",
+  };
+
+  it("生成合法 ID、补齐上下文、通过 Schema", () => {
+    const { batch, rejected } = assembleBatch({
+      ...base,
+      items: [
+        {
+          statement: "本局财神由翻牌确定",
+          category: "rule",
+          change_intent: "modify",
+          base_rule_refs: ["HJ-R-CAISHEN"],
+          slots_hint: ["触发"],
+          confidence: 0.9,
+          evidence: { heading_path: ["财神"], line_range: [3, 5], excerpt: "本局财神由翻牌确定。" },
+        },
+      ],
+    });
+    expect(rejected).toEqual([]);
+    expect(batch.requirements).toHaveLength(1);
+    expect(batch.requirements[0]!.requirement_id).toBe("TL-F-001");
+    expect(batch.requirements[0]!.source_record_id).toBe("SRC-000001");
+    expect(batch.requirements[0]!.evidence_anchor.file_sha256).toBe(H);
+  });
+
+  it("置信度 <0.5 强制 change_intent=unknown（必须进拷问）", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [{ statement: "某条不确定的规则", category: "rule", change_intent: "modify", confidence: 0.3, evidence: { line_range: [1, 2] } }],
+    });
+    expect(batch.requirements[0]!.change_intent).toBe("unknown");
+  });
+
+  it("非法基座 ID 被过滤掉（防编造）", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [
+        {
+          statement: "测试需求的内容",
+          category: "rule",
+          base_rule_refs: ["编造-ID", "HJ-R-CAISHEN", "REQ-001"],
+          change_intent: "modify",
+          confidence: 0.9,
+          evidence: { line_range: [1, 2] },
+        },
+      ],
+    });
+    expect(batch.requirements[0]!.base_rule_refs).toEqual(["HJ-R-CAISHEN"]);
+  });
+
+  it("非法 category 回退为 rule，非法 intent 回退为 unknown", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [{ statement: "测试需求的内容", category: "乱写", change_intent: "胡写", confidence: 0.9, evidence: { line_range: [1, 2] } }],
+    });
+    expect(batch.requirements[0]!.category).toBe("rule");
+    expect(batch.requirements[0]!.change_intent).toBe("unknown");
+  });
+
+  it("Schema 校验失败的条目记入 rejected 而不是静默丢弃", () => {
+    const { batch, rejected } = assembleBatch({
+      ...base,
+      items: [
+        { statement: "短", category: "rule", change_intent: "add", confidence: 0.9, evidence: { line_range: [1, 2] } }, // statement <4 字
+        { statement: "合法的一条需求", category: "rule", change_intent: "add", confidence: 0.9, evidence: { line_range: [1, 2] } },
+      ],
+    });
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]!.reason).toContain("statement");
+    expect(batch.requirements).toHaveLength(1);
+  });
+
+  it("疑似重复被报出但不自动合并", () => {
+    const { batch, suspectedDuplicates } = assembleBatch({
+      ...base,
+      items: [
+        { statement: "财神按翻牌确定本局财神", category: "rule", change_intent: "modify", base_rule_refs: ["HJ-R-CAISHEN"], confidence: 0.9, evidence: { line_range: [1, 2] } },
+        { statement: "财神按翻牌确定本局财神牌", category: "rule", change_intent: "modify", base_rule_refs: ["HJ-R-CAISHEN"], confidence: 0.9, evidence: { line_range: [3, 4] } },
+      ],
+    });
+    expect(batch.requirements).toHaveLength(2); // 未自动合并
+    expect(suspectedDuplicates).toHaveLength(1);
+  });
+});
+
+describe("合并裁决", () => {
+  it("按分组合并并保留来源", () => {
+    const { batch } = assembleBatch({
+      changeId: "CHG-001",
+      variant: "tonglu",
+      sourceRecordId: "SRC-000001",
+      fileSha256: H,
+      idPrefix: "TL",
+      items: [
+        { statement: "财神按翻牌确定本局财神", category: "rule", change_intent: "modify", base_rule_refs: ["HJ-R-CAISHEN"], confidence: 0.9, evidence: { line_range: [1, 2] } },
+        { statement: "财神按翻牌确定本局财神牌", category: "rule", change_intent: "modify", base_rule_refs: ["HJ-R-CAISHEN"], confidence: 0.9, evidence: { line_range: [3, 4] } },
+      ],
+    });
+    const merged = applyMergeDecisions(batch, [[batch.requirements[0]!.requirement_id, batch.requirements[1]!.requirement_id]]);
+    expect(merged.requirements).toHaveLength(1);
+    expect(merged.requirements[0]!.extraction_status).toBe("merged");
+    expect(merged.requirements[0]!.merged_from).toHaveLength(1);
+  });
+
+  it("少于两条的分组被忽略", () => {
+    const { batch } = assembleBatch({
+      changeId: "CHG-001",
+      variant: "tonglu",
+      sourceRecordId: "SRC-000001",
+      fileSha256: H,
+      idPrefix: "TL",
+      items: [{ statement: "单独一条需求", category: "rule", change_intent: "add", confidence: 0.9, evidence: { line_range: [1, 2] } }],
+    });
+    const merged = applyMergeDecisions(batch, [[batch.requirements[0]!.requirement_id]]);
+    expect(merged.requirements).toHaveLength(1);
+    expect(merged.requirements[0]!.extraction_status).toBe("extracted");
+  });
+});

@@ -75,12 +75,13 @@ export const extractedRequirementSchema = z
     if (req.change_intent === "add" && req.base_rule_refs.length > 0) {
       ctx.addIssue({ code: "custom", path: ["base_rule_refs"], message: "change_intent=add 时不应对应基座卡" });
     }
-    // 置信度低于 0.5 的条目必须显式标出，供拷问环节优先处理
-    if (req.confidence < 0.5 && req.extraction_status === "extracted") {
+    // 置信度低于 0.5 的条目必须标为 change_intent=unknown，供拷问环节优先处理
+    // （不用 rejected：低置信恰恰最需要问，丢掉就什么也问不了）
+    if (req.confidence < 0.5 && req.change_intent !== "unknown") {
       ctx.addIssue({
         code: "custom",
-        path: ["confidence"],
-        message: "置信度低于 0.5 的需求不得停留在 extracted，需进入拷问或标记 rejected",
+        path: ["change_intent"],
+        message: "置信度低于 0.5 的需求必须标为 change_intent=unknown，以便进入拷问",
       });
     }
   });
