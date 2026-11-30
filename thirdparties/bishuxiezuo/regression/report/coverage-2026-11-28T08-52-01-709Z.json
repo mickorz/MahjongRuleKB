@@ -1,0 +1,897 @@
+{
+  "base": "http://127.0.0.1:8795",
+  "passed": 9,
+  "total": 10,
+  "results": [
+    {
+      "id": "S01",
+      "name": "入口与控制台初始化",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "dom .bc-open",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/auth/me status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/auth/me id",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/auth/me email",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:50:04.953Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 6745
+    },
+    {
+      "id": "S02",
+      "name": "书架数据与书籍列表",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "dom 全球高武",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books [1].title",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books [1].id",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books [0].title",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:50:11.949Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 6642
+    },
+    {
+      "id": "S03",
+      "name": "世界观总览与维度详情",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "step 全球高武",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step [title=\"世界\"]",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "dom 重新编辑世界观",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books/2de6cf8f-9b82-4edd-92d1-e0b6611546ec/world status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:50:18.912Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 15221
+    },
+    {
+      "id": "S04",
+      "name": "四步向导进入编辑",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "step 全球高武",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step [title=\"世界\"]",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step 重新编辑世界观",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step 进入编辑",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "dom .cr-shell",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "dom undefined",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:50:34.498Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 23464
+    },
+    {
+      "id": "S05",
+      "name": "书架助手与会话创建",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "step .asst-launch",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "dom 笔枢助手",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api POST /api/assistant/sessions status=201",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api POST /api/assistant/sessions id",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api POST /api/assistant/sessions messages[0].content",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:50:58.312Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 10788
+    },
+    {
+      "id": "E01",
+      "name": "书架搜索实测行为（两本书）",
+      "type": "page",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "step fill input[type=search]=全球",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step 后应出现「全球高武」",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step fill input[type=search]=zzz不存在",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step 后应消失「全球高武」",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step fill input[type=search]=",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step 后应出现「全球高武」",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "dom WBTEST-E02",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books [0].title",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:51:09.470Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 16822
+    },
+    {
+      "id": "E02",
+      "name": "世界观维度读取与编辑态（UI）",
+      "type": "page",
+      "pass": false,
+      "checks": [
+        {
+          "layer": "L1",
+          "name": "step WBTEST-E02",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L1",
+          "name": "step .cr-wbe-edit",
+          "pass": false,
+          "detail": "步骤未命中"
+        },
+        {
+          "layer": "L1",
+          "name": "dom .se-ta",
+          "pass": false,
+          "detail": ".se-ta"
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books/a9379563-e534-4ed3-8996-78b31b1d1bb0/world status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books/a9379563-e534-4ed3-8996-78b31b1d1bb0/world dimensions",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "api GET /api/books/a9379563-e534-4ed3-8996-78b31b1d1bb0/characters status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid unmatched/ambiguous",
+          "pass": false,
+          "detail": "ambiguous-query-variant https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456; ambiguous-query-variant https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456"
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（1 条）"
+        },
+        {
+          "layer": "L4",
+          "name": "JS 错误 ≤ 0",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "404 均为录制态（无新增）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "无原站泄漏（离线守卫拦截）",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L4",
+          "name": "第三方外部依赖已拦截（记录不失败）",
+          "pass": true,
+          "detail": "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap 共1条"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:51:26.609Z",
+          "kind": "query-variant-fallback",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+          "bodyHash": null,
+          "bodyLen": 0
+        },
+        {
+          "ts": "2026-11-28T08:51:34.485Z",
+          "kind": "ambiguous-query-variant",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456",
+          "bodyHash": null,
+          "bodyLen": 0
+        },
+        {
+          "ts": "2026-11-28T08:51:46.030Z",
+          "kind": "ambiguous-query-variant",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456",
+          "bodyHash": null,
+          "bodyLen": 0
+        }
+      ],
+      "ms": 33435
+    },
+    {
+      "id": "E03",
+      "name": "角色列表与角色详情（只读）",
+      "type": "api",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L2",
+          "name": "角色列表 status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "角色详情-沈确 status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "角色详情-白芷 status=200",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "forbid 无",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（0 条）"
+        }
+      ],
+      "unmatched": [],
+      "ms": 19
+    },
+    {
+      "id": "S06",
+      "name": "并发相同签名请求 FIFO 确定性",
+      "type": "api",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L2",
+          "name": "并发6次创建会话（单版本钳位） 并发6 全部 201",
+          "pass": true,
+          "detail": "201,201,201,201,201,201"
+        },
+        {
+          "layer": "L3",
+          "name": "并发6次创建会话（单版本钳位） 并发响应确定性（单版本钳位）",
+          "pass": true,
+          "detail": "去重后 1 种响应"
+        },
+        {
+          "layer": "L3",
+          "name": "forbid 无",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（0 条）"
+        }
+      ],
+      "unmatched": [],
+      "ms": 27
+    },
+    {
+      "id": "S07",
+      "name": "未录制与歧义请求诊断",
+      "type": "api",
+      "pass": true,
+      "checks": [
+        {
+          "layer": "L2",
+          "name": "POST未录制端点 status=599",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "GET未录制端点 status=599",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L2",
+          "name": "sessions歧义body拒绝 status=599",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "期望留痕 kind: unmatched",
+          "pass": true,
+          "detail": "unmatched,ambiguous-body-variant"
+        },
+        {
+          "layer": "L3",
+          "name": "期望留痕 kind: ambiguous-body-variant",
+          "pass": true,
+          "detail": "unmatched,ambiguous-body-variant"
+        },
+        {
+          "layer": "L3",
+          "name": "forbid 无",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "layer": "L3",
+          "name": "fallback 白名单",
+          "pass": true,
+          "detail": "全部命中登记（0 条）"
+        }
+      ],
+      "unmatched": [
+        {
+          "ts": "2026-11-28T08:52:01.278Z",
+          "kind": "unmatched",
+          "method": "POST",
+          "url": "https://bishuxiezuo.cn/api/definitely-missing",
+          "bodyHash": "#5041bf1f713d",
+          "bodyLen": 7
+        },
+        {
+          "ts": "2026-11-28T08:52:01.287Z",
+          "kind": "unmatched",
+          "method": "GET",
+          "url": "https://bishuxiezuo.cn/api/definitely-missing",
+          "bodyHash": null,
+          "bodyLen": 0
+        },
+        {
+          "ts": "2026-11-28T08:52:01.295Z",
+          "kind": "ambiguous-body-variant",
+          "method": "POST",
+          "url": "https://bishuxiezuo.cn/api/assistant/sessions",
+          "bodyHash": "#5041bf1f713d",
+          "bodyLen": 7
+        }
+      ],
+      "ms": 26
+    }
+  ],
+  "unmatched": [
+    {
+      "ts": "2026-11-28T08:50:04.953Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:50:11.949Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:50:18.912Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:50:34.498Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:50:58.312Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:51:09.470Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:51:26.609Z",
+      "kind": "query-variant-fallback",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/console/console.css?v=20261127_5e81o2",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:51:34.485Z",
+      "kind": "ambiguous-query-variant",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:51:46.030Z",
+      "kind": "ambiguous-query-variant",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/api/engine-tasks/ede1a766-b7b6-48db-af5c-d851404a637e/events?after_id=1241456",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:52:01.278Z",
+      "kind": "unmatched",
+      "method": "POST",
+      "url": "https://bishuxiezuo.cn/api/definitely-missing",
+      "bodyHash": "#5041bf1f713d",
+      "bodyLen": 7
+    },
+    {
+      "ts": "2026-11-28T08:52:01.287Z",
+      "kind": "unmatched",
+      "method": "GET",
+      "url": "https://bishuxiezuo.cn/api/definitely-missing",
+      "bodyHash": null,
+      "bodyLen": 0
+    },
+    {
+      "ts": "2026-11-28T08:52:01.295Z",
+      "kind": "ambiguous-body-variant",
+      "method": "POST",
+      "url": "https://bishuxiezuo.cn/api/assistant/sessions",
+      "bodyHash": "#5041bf1f713d",
+      "bodyLen": 7
+    }
+  ]
+}

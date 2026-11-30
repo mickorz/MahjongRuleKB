@@ -22,6 +22,47 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
+import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { workspacesHtml } from "./workspaces.ts";
+
+/** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
+function workspacesEnv(kbRoot: string): WorkspacesEnv {
+  return {
+    workspacesDir: process.env.RULE_STUDIO_WORKSPACES_DIR,
+    // 桌面端由 main.mjs 传入 userData；浏览器直启时落到仓库 .rule-studio（已 gitignore）
+    userDataDir: process.env.RULE_STUDIO_USER_DATA ?? join(process.cwd(), ".rule-studio"),
+    templateDir: process.env.RULE_STUDIO_TEMPLATE,
+    currentKb: kbRoot,
+  };
+}
+
+/** POST /api/workspaces/{create,switch,import,delete}：返回 { ok, ... } 或人话错误 */
+function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, body: Record<string, unknown>): void {
+  const env = workspacesEnv(kbRoot);
+  const dir = typeof body.dir === "string" ? body.dir : "";
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  try {
+    if (pathname === "/api/workspaces/create") {
+      if (!name) return json(res, 400, { error: "bad_name", message: "请填写工作区名称" });
+      return json(res, 200, { ok: true, needsRestart: true, workspace: createWorkspace(env, name) });
+    }
+    if (pathname === "/api/workspaces/switch") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, { ...switchWorkspace(env, dir), message: "已切换，重启应用后生效" });
+    }
+    if (pathname === "/api/workspaces/import") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, { ok: true, workspace: importWorkspace(env, dir) });
+    }
+    if (pathname === "/api/workspaces/delete") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, deleteWorkspace(env, dir));
+    }
+    return json(res, 404, { error: "not_found" });
+  } catch (e) {
+    return json(res, 400, { error: "workspace_error", message: (e as Error).message });
+  }
+}
 import { READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
@@ -66,6 +107,8 @@ export type ApiRoute =
   | { kind: "font-file"; name: string }
   | { kind: "providers" }
   | { kind: "onboarding" }
+  | { kind: "workspaces" }
+  | { kind: "workspaces-page" }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -81,6 +124,8 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
+  if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
@@ -274,6 +319,11 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, settingsHtml({ localFonts, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "workspaces-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
     if (route.kind === "providers") {
       const file = loadProvidersRaw(kbRoot);
       return json(res, 200, {
@@ -284,6 +334,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "onboarding") {
       return json(res, 200, onboardingState(kbRoot));
+    }
+    if (route.kind === "workspaces") {
+      return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
     }
     if (route.kind === "refs") {
       // 全量 ID → 中文名映射，前端用它把正文里的 ID 换成名字（悬停仍可看 ID）
@@ -436,6 +489,8 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
 
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
   if (ctx.url.pathname === "/api/providers") return providersSave(res, ctx.kbRoot, body);
+  if (ctx.url.pathname.startsWith("/api/workspaces/")) return workspaceAction(res, ctx.kbRoot, ctx.url.pathname, body);
+  if (ctx.url.pathname === "/api/workspaces-create") return workspaceAction(res, ctx.kbRoot, "/api/workspaces/create", body);
   if (ctx.url.pathname === "/api/providers/test") return providersTest(res, ctx.kbRoot, body);
   if (ctx.url.pathname === "/api/onboarding") return onboardingPost(res, ctx.kbRoot, body);
 

@@ -92,6 +92,10 @@ function startServer(kb) {
         ELECTRON_RUN_AS_NODE: "1",
         PORT: String(port),
         RULE_STUDIO_KB: kb,
+        // 工作区管理（/workspaces 页）需要的目录信息
+        RULE_STUDIO_USER_DATA: app.getPath("userData"),
+        RULE_STUDIO_WORKSPACES_DIR: join(app.getPath("userData"), "workspaces"),
+        RULE_STUDIO_TEMPLATE: join(process.resourcesPath, "kb-default"),
       },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,

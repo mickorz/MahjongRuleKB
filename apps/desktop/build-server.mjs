@@ -2,7 +2,7 @@
 // 产物：out/server/index.js（CJS，node: 内置模块 external）+ 旁边的静态资源目录。
 // 服务端按 import.meta.url 相对定位 chat-widget/settings-widget/fonts，所以静态目录必须拷到 index.js 旁边。
 import { build } from "esbuild";
-import { cpSync, mkdirSync, rmSync, existsSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
