@@ -55,6 +55,7 @@ import {
 } from "../../../packages/kb-domain/src/contracts/intake.ts";
 import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
+import { intakeHtml } from "./intake.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
@@ -173,6 +174,8 @@ export type ApiRoute =
   | { kind: "workspaces-page" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
+  | { kind: "intake-page" }
+  | { kind: "variant-sources"; variant: string }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -192,10 +195,12 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
-  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[4]! };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
+  if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page" };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/sources$/.test(pathname)) return { kind: "variant-sources", variant: pathname.split("/")[3]! };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
@@ -404,6 +409,14 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "intake-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, intakeHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
+    if (route.kind === "variant-sources") {
+      return json(res, 200, { variant: route.variant, files: listSourceFiles(kbRoot, route.variant) });
+    }
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
@@ -457,7 +470,7 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       return handleProposals(res, { kbRoot, action: "list" }, {});
     }
     if (route.kind === "extraction-read") {
-      const data = readExtraction(kbRoot, "CHG-001");
+      const data = readExtraction(kbRoot);
       return data ? json(res, 200, data) : json(res, 404, { error: "no_extraction" });
     }
     if (route.kind === "gallery") {

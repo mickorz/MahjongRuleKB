@@ -3,7 +3,7 @@
 // 分层：本文件在 apps 层（允许磁盘 I/O 与网络），复用 studio-runtime 的纯函数骨架。
 // 真实模型通过现有 createChatClient / resolveChatModel 接入，不新增供应商绑定。
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -149,10 +149,33 @@ export function idPrefixOf(variant: string): string {
 /** 读回已产出的提取结果（供拷问环节使用） */
 export function readExtraction(
   kbRoot: string,
-  changeId: string,
-): { batch: ExtractionBatch; questions: InterviewQuestionDraft[] } | undefined {
-  const file = join(kbRoot, ".rule-studio", "changes", "active", changeId, "extraction", "extraction.json");
+  changeId?: string,
+): { batch: ExtractionBatch; questions: InterviewQuestionDraft[]; change_id?: string } | undefined {
+  const activeDir = join(kbRoot, ".rule-studio", "changes", "active");
+
+  // 不指定 changeId 时取最新的（按 mtime），避免页面里硬编码 CHG-001 读不到 CHG-002 的产物
+  if (!changeId) {
+    if (!existsSync(activeDir)) return undefined;
+    const candidates = readdirSync(activeDir)
+      .filter((name) => /^CHG-\d{3}$/.test(name))
+      .map((name: string) => {
+        const file = join(activeDir, name, "extraction", "extraction.json");
+        if (!existsSync(file)) return undefined;
+        return { name, file, mtime: statSync(file).mtimeMs };
+      })
+      .filter((x): x is { name: string; file: string; mtime: number } => !!x)
+      .sort((a, b) => b.mtime - a.mtime);
+    if (candidates.length === 0) return undefined;
+    const latest = candidates[0]!;
+    const data = JSON.parse(readFileSync(latest.file, "utf8")) as {
+      batch: ExtractionBatch;
+      questions: InterviewQuestionDraft[];
+    };
+    return { ...data, change_id: latest.name };
+  }
+
+  const file = join(activeDir, changeId, "extraction", "extraction.json");
   if (!existsSync(file)) return undefined;
   const data = JSON.parse(readFileSync(file, "utf8")) as { batch: ExtractionBatch; questions: InterviewQuestionDraft[] };
-  return data;
+  return { ...data, change_id: changeId };
 }
