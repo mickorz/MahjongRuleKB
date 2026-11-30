@@ -8,8 +8,7 @@ import { compileVariant } from "../../../compiler/src/compile.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
 import { documentSchema, type Document } from "../../../kb-domain/src/contracts/document.ts";
 import { DeterministicGenerator, type Generator } from "../generate/provider.ts";
-import { createLlmGeneratorFromTier } from "../generate/llm-generator.ts";
-import { DEFAULT_TIER, resolveTierModel } from "../generate/model-tiers.ts";
+import { createLlmGeneratorFromModel, resolveDefaultModelString } from "../generate/llm-generator.ts";
 import { isDocumentOutputDir, writeStageArtifact } from "../../../kb-domain/src/paths/stage-writer.ts";
 import { buildChangesFile } from "./changes-json.ts";
 import { checkVariantDiffs, type CardView } from "./diff-checks.ts";
@@ -27,7 +26,8 @@ export interface RunW2Options {
   kbRoot?: string;
   generator?: Generator;
   useLlm?: boolean;
-  tier?: string;
+  /** 模型（provider/model-id）；缺省取 providers.json 的 default */
+  model?: string;
   taskId?: string;
   /** 基座文档路径；缺省 documents/hangzhou/document.json */
   baseDocumentPath?: string;
@@ -92,15 +92,20 @@ export async function runW2(options: RunW2Options = {}): Promise<RunW2Result> {
     };
   });
 
-  const tier = options.tier ?? DEFAULT_TIER;
-  const resolved = resolveTierModel(tier, kbRoot);
-  let warning: string | undefined;
+  // 显式 --model 优先；仅走真实模型时才解析缺省（providers.json default → 兑底；没配置时报人话错误）
+  const def = options.model
+    ? { model: options.model, warnings: [] as string[] }
+    : options.useLlm
+      ? resolveDefaultModelString(kbRoot)
+      : { model: undefined, warnings: [] as string[] };
+  const modelString = def.model;
+  let warning: string | undefined = def.warnings[0];
   const generator =
     options.generator ??
     (options.useLlm
       ? (() => {
-          if (!resolved.model) throw new Error(`无法从档位 ${tier} 解析模型：${resolved.warning ?? "未知原因"}`);
-          const built = createLlmGeneratorFromTier(resolved.model);
+          if (!modelString) throw new Error(`无法确定默认模型：${def.warnings.join("；") || "请用 --model provider/model 或到设置页配置 provider"}`);
+          const built = createLlmGeneratorFromModel(modelString);
           warning = built.warning;
           return built.generator;
         })()
@@ -122,7 +127,7 @@ export async function runW2(options: RunW2Options = {}): Promise<RunW2Result> {
     content_hash: (compiled.manifest as { content_hash?: string }).content_hash ?? "0".repeat(64),
     dir: `${PATHS.variantsDir}/xiaoshan`,
     outline,
-    model: resolved.model ?? "none",
+    model: modelString ?? "none",
     prompt_version: "variant-1",
   });
 

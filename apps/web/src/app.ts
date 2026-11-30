@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { SECTION_TITLES } from "../../../packages/studio-runtime/src/pipeline/render.ts";
 import { viewerHtml } from "./viewer.ts";
+import { settingsHtml } from "./settings.ts";
 import { galleryHtml } from "./gallery.ts";
 import { addMutation, createSession } from "../../../packages/studio-runtime/src/edit/session.ts";
 import { applySession } from "../../../packages/studio-runtime/src/edit/apply-batch.ts";
@@ -20,14 +21,18 @@ import { applyDocumentProposal } from "../../../packages/studio-runtime/src/tran
 import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revisions.ts";
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
+import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
-import { loadModelTiers } from "../../../packages/studio-runtime/src/generate/model-tiers.ts";
+import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
+import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
 import { searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const variantPattern = /^[a-z][a-z0-9-]*$/;
+/** 请求体里的 model key：provider/model-id（modelId 里允许出现点号与斜杠，如 a/b/c） */
+const modelKeyPattern = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9._/-]{1,100}$/;
 
 /** 只读产物白名单：客户端只能按名字要这几份，不能拼路径 */
 const readableArtifacts = [
@@ -53,23 +58,33 @@ export type ApiRoute =
   | { kind: "revisions"; variant: string }
   | { kind: "revision-diff"; variant: string; revisionId: string }
   | { kind: "gallery" }
+  | { kind: "settings" }
   | { kind: "assistant-models" }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
+  | { kind: "settings-widget"; name: "settings-lib.js" | "settings-lib.css" }
   | { kind: "fonts-css" }
   | { kind: "font-file"; name: string }
+  | { kind: "providers" }
+  | { kind: "onboarding" }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
 const fontFilePattern = /^[A-Za-z0-9_-]+\.woff2$/;
 const fontsDir = join(dirname(fileURLToPath(import.meta.url)), "fonts");
 const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget");
+const settingsWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "settings-widget");
 
 export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/" || pathname === "/index.html") return { kind: "index" };
   if (pathname === "/gallery" || pathname === "/gallery.html") return { kind: "gallery" };
+  if (pathname === "/settings" || pathname === "/settings.html") return { kind: "settings" };
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
+  if (pathname === "/api/providers") return { kind: "providers" };
+  if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
+  if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
+  if (pathname === "/settings-widget/settings-lib.css") return { kind: "settings-widget", name: "settings-lib.css" };
   if (pathname === "/fonts.css") return { kind: "fonts-css" };
   if (pathname.startsWith("/fonts/")) {
     const name = pathname.slice("/fonts/".length);
@@ -196,6 +211,21 @@ export function hostAllowed(hostHeader: string | undefined, allowed: ReadonlyArr
   return allowed.includes(hostHeader.toLowerCase());
 }
 
+/** widget 产物响应：URL 带 mtime 版本号可长缓存；按 Accept-Encoding 压一遍（600KB+ 走 chunked 时浏览器侧容易卡住） */
+function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string, name: string): void {
+  const type = name.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8";
+  const body = readFileSync(file);
+  const useGzip = String(req.headers["accept-encoding"] ?? "").includes("gzip");
+  const payload = useGzip ? gzipSync(body) : body;
+  res.writeHead(200, {
+    "content-type": type,
+    "content-length": payload.byteLength,
+    "cache-control": "public, max-age=31536000, immutable",
+    ...(useGzip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
+  });
+  res.end(payload);
+}
+
 export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
   const kbRoot = options.kbRoot ?? ".";
   const server = createServer((req, res) => {
@@ -230,8 +260,30 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       const chatWidget = existsSync(widgetFile);
       // 产物 mtime 当版本号：重新构建后浏览器不会复用旧 bundle
       const chatWidgetVersion = chatWidget ? Math.round(statSync(widgetFile).mtimeMs) : 0;
-      text(res, 200, viewerHtml({ localFonts, chatWidget, chatWidgetVersion }), "text/html; charset=utf-8");
+      const settingsFile = join(settingsWidgetDir, "settings-lib.js");
+      const settingsWidget = existsSync(settingsFile);
+      const settingsWidgetVersion = settingsWidget ? Math.round(statSync(settingsFile).mtimeMs) : 0;
+      text(res, 200, viewerHtml({ localFonts, chatWidget, chatWidgetVersion, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
       return;
+    }
+    if (route.kind === "settings") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      const settingsFile = join(settingsWidgetDir, "settings-lib.js");
+      const settingsWidget = existsSync(settingsFile);
+      const settingsWidgetVersion = settingsWidget ? Math.round(statSync(settingsFile).mtimeMs) : 0;
+      text(res, 200, settingsHtml({ localFonts, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
+      return;
+    }
+    if (route.kind === "providers") {
+      const file = loadProvidersRaw(kbRoot);
+      return json(res, 200, {
+        version: 1,
+        ...(file?.default ? { default: file.default } : {}),
+        providers: file ? providersView(file) : [],
+      });
+    }
+    if (route.kind === "onboarding") {
+      return json(res, 200, onboardingState(kbRoot));
     }
     if (route.kind === "refs") {
       // 全量 ID → 中文名映射，前端用它把正文里的 ID 换成名字（悬停仍可看 ID）
@@ -255,7 +307,7 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       }
     }
     if (route.kind === "assistant-models") {
-      return assistantModels(res);
+      return assistantModels(res, kbRoot);
     }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -265,19 +317,13 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "chat-widget") {
       const file = join(chatWidgetDir, route.name);
       if (!existsSync(file)) return json(res, 404, { error: "chat_widget_not_built" });
-      const type = route.name.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8";
-      // 产物 URL 带 mtime 版本号（?v=），可以长缓存；同时按 Accept-Encoding 压一遍，
-      // 666KB 未压缩走 chunked 时浏览器侧容易卡住整段加载
-      const body = readFileSync(file);
-      const useGzip = String(req.headers["accept-encoding"] ?? "").includes("gzip");
-      const payload = useGzip ? gzipSync(body) : body;
-      res.writeHead(200, {
-        "content-type": type,
-        "content-length": payload.byteLength,
-        "cache-control": "public, max-age=31536000, immutable",
-        ...(useGzip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
-      });
-      res.end(payload);
+      sendWidgetFile(req, res, file, route.name);
+      return;
+    }
+    if (route.kind === "settings-widget") {
+      const file = join(settingsWidgetDir, route.name);
+      if (!existsSync(file)) return json(res, 404, { error: "settings_widget_not_built" });
+      sendWidgetFile(req, res, file, route.name);
       return;
     }
     if (route.kind === "fonts-css") {
@@ -388,6 +434,11 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     return json(res, 400, { error: "bad_body", message: (e as Error).message });
   }
 
+  // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
+  if (ctx.url.pathname === "/api/providers") return providersSave(res, ctx.kbRoot, body);
+  if (ctx.url.pathname === "/api/providers/test") return providersTest(res, ctx.kbRoot, body);
+  if (ctx.url.pathname === "/api/onboarding") return onboardingPost(res, ctx.kbRoot, body);
+
   const variant = typeof body.variant === "string" ? body.variant : "";
   if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
 
@@ -404,6 +455,87 @@ function loadDocument(kbRoot: string, variant: string) {
   const file = join(kbRoot, "documents", variant, "document.json");
   if (!existsSync(file)) return undefined;
   return documentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+}
+
+/** POST /api/providers：整写 providers.json；apiKey 留空沿用已存值；保存成功即置 onboarding completed */
+function providersSave(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+  const parsed = providersFileInputSchema.safeParse(body);
+  if (!parsed.success) {
+    return json(res, 400, {
+      error: "bad_providers",
+      issues: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`),
+    });
+  }
+  const merged = mergeProviders(loadProvidersRaw(kbRoot), parsed.data);
+  if (merged.error || !merged.file) {
+    return json(res, 400, { error: "bad_providers", message: merged.error ?? "配置不完整" });
+  }
+  saveProvidersRaw(kbRoot, merged.file);
+  // 保存过配置就算完成引导（首次保存场景）；已 skipped/completed 的状态也一并收敛为 completed
+  saveOnboarding(kbRoot, "completed");
+  console.log(`[providers] ${JSON.stringify({ ts: new Date().toISOString(), action: "save", providers: merged.file.providers.length, default: merged.file.default ?? null })}`);
+  return json(res, 200, {
+    ok: true,
+    default: merged.file.default ?? null,
+    providers: providersView(merged.file),
+  });
+}
+
+/**
+ * POST /api/providers/test：用 baseUrl + key 发一条最小请求（GET /models）。
+ * 双用途：测试连接（带 model 字段时校验到模型连通性）与模型发现（返回服务端模型清单）。
+ * apiKey 留空时用 providerId 查已存的 key（编辑场景，完整 key 不回显所以前端拿不到）。
+ * 结果不影响已存配置；临时输入的 key 不落日志。
+ */
+async function providersTest(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): Promise<void> {
+  const baseUrl = typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
+  if (!/^https?:\/\//i.test(baseUrl)) {
+    return json(res, 400, { error: "bad_base_url", message: "Base URL 必须以 http(s):// 开头" });
+  }
+  let apiKey = typeof body.apiKey === "string" ? body.apiKey : "";
+  const providerId = typeof body.providerId === "string" ? body.providerId : "";
+  if (!apiKey && providerId) {
+    apiKey = loadProvidersRaw(kbRoot)?.providers.find((p) => p.id === providerId)?.apiKey ?? "";
+  }
+  if (!apiKey) {
+    return json(res, 400, { error: "no_api_key", message: "缺少 API Key（编辑已有服务商时可留空沿用已存值）" });
+  }
+  const startedAt = Date.now();
+  try {
+    const r = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await r.text();
+    if (!r.ok) {
+      // 服务端报错可能回显 key 片段：截断并过滤 Bearer 串
+      const safe = text.slice(0, 200).replaceAll(apiKey, "****");
+      return json(res, 200, { ok: false, message: `服务端返回 ${r.status}：${safe}` });
+    }
+    let models: string[] = [];
+    try {
+      const parsed = JSON.parse(text) as { data?: Array<{ id?: string }> };
+      models = (parsed.data ?? []).map((m) => m?.id ?? "").filter((id) => id.length > 0);
+    } catch {
+      // 非 OpenAI 兼容的响应：连接成功但没有清单
+    }
+    console.log(`[providers] ${JSON.stringify({ ts: new Date().toISOString(), action: "test", ok: true, ms: Date.now() - startedAt, models: models.length })}`);
+    return json(res, 200, { ok: true, models });
+  } catch (e) {
+    console.log(`[providers] ${JSON.stringify({ ts: new Date().toISOString(), action: "test", ok: false, ms: Date.now() - startedAt })}`);
+    const message = (e as Error).name === "TimeoutError" ? "请求超时（15s）" : `网络错误：${(e as Error).message}`;
+    return json(res, 200, { ok: false, message });
+  }
+}
+
+/** POST /api/onboarding：只接受 skipped（completed 由保存 provider 自动触发，pending 不允许手动回退） */
+function onboardingPost(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+  const status = body.status;
+  if (status !== "skipped") {
+    return json(res, 400, { error: "bad_status", message: "只支持 status: skipped（完成引导请保存 provider 配置）" });
+  }
+  saveOnboarding(kbRoot, "skipped");
+  return json(res, 200, { ok: true, ...onboardingState(kbRoot) });
 }
 
 /** POST /api/proposal：只预览，不写盘 */
@@ -560,7 +692,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   const title = typeof body.title === "string" ? body.title : undefined;
   const excerpt = typeof body.excerpt === "string" ? body.excerpt.slice(0, 60000) : undefined;
-  const tier = typeof body.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(body.tier) ? body.tier : undefined;
+  const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
   const sessionId = typeof body.session_id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(body.session_id)
     ? body.session_id
     : `AS-${Date.now().toString(36)}`;
@@ -583,7 +715,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(tier));
+    client = createChatClient(resolveChatModel(model, { kbRoot }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable", message: e.message });
@@ -628,7 +760,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         variant,
         session_id: sessionId,
         model: client.model,
-        tier: (client as { tier?: string }).tier,
+        model_key: client.modelKey,
         text: result.text,
         claims: result.claims,
         grounded: result.grounded,
@@ -646,20 +778,26 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 }
 
 /**
- * GET /api/assistant/models：可选的模型档位（界面里的档位下拉用）。
- * 只暴露档位名、实际模型与可用性，不暴露 key / baseUrl。
+ * GET /api/assistant/models：provider × model 明细（界面下拉用）。
+ * 不暴露 key / baseUrl；未启用的 provider 保留并标注（前端置灰，不隐藏）。
+ * providers.json 还没配时，暴露兑底 provider（env / models.json）的单条列表；全无则给引导提示。
  */
-function assistantModels(res: ServerResponse): void {
-  const file = loadModelTiers(process.cwd());
-  const items = Object.keys(file.tiers).map((key) => {
-    try {
-      const config = resolveChatModel(key);
-      return { key, model: config.model, available: true };
-    } catch {
-      return { key, model: null, available: false };
+function assistantModels(res: ServerResponse, kbRoot: string): void {
+  const loaded = loadProvidersConfig(kbRoot);
+  if (!loaded.file) {
+    const fb = fallbackProviderConfig();
+    if (fb && fb.modelIds.length > 0) {
+      const items = fb.modelIds.map((m) => ({ key: `${fb.provider}/${m}`, label: `${fb.provider} · ${m}`, available: true }));
+      return json(res, 200, { models: items, default: items[0].key, source: "fallback" });
     }
+    return json(res, 200, { models: [], default: null, message: "尚未配置任何模型 provider，请到设置页配置" });
+  }
+  const def = defaultModelKey(loaded.file);
+  json(res, 200, {
+    models: listProviderModels(loaded.file),
+    default: def.key ?? null,
+    ...(def.warning ? { warning: def.warning } : {}),
   });
-  json(res, 200, { tiers: items, default: file.default ?? "fast" });
 }
 
 /**
@@ -681,7 +819,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   const title = typeof body.title === "string" ? body.title : undefined;
   const excerpt = typeof body.excerpt === "string" ? body.excerpt.slice(0, 60000) : undefined;
-  const tier = typeof body.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(body.tier) ? body.tier : undefined;
+  const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
   const sessionId = typeof body.session_id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(body.session_id)
     ? body.session_id
     : `AS-${Date.now().toString(36)}`;
@@ -704,7 +842,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(tier));
+    client = createChatClient(resolveChatModel(model, { kbRoot }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable" });
@@ -724,7 +862,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
 `);
   };
-  send({ type: "start", session_id: sessionId, model: client.model, tier: (client as { tier?: string }).tier });
+  send({ type: "start", session_id: sessionId, model: client.model, model_key: client.modelKey });
 
   const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
@@ -763,7 +901,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         variant,
         session_id: sessionId,
         model: client.model,
-        tier: (client as { tier?: string }).tier,
+        model_key: client.modelKey,
         text: result.text,
         claims: result.claims,
         grounded: result.grounded,

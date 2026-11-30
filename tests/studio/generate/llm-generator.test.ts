@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 
 import {
   buildUserPrompt,
-  createLlmGeneratorFromTier,
   LlmGenerator,
   resolveProviderConfig,
 } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
@@ -191,20 +190,6 @@ describe("provider 配置解析", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("由档位模型串构造生成器；模型不在清单时给 warning 但继续", () => {
-    const dir = join(tmpdir(), `prov4-${process.pid}-${Date.now()}`);
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, "models.json");
-    writeFileSync(file, JSON.stringify({ providers: { p1: { baseUrl: "https://x/v1", apiKey: "k", models: [{ id: "m1" }] } } }), "utf8");
-    const ok = createLlmGeneratorFromTier("p1/m1", { modelsFile: file, env: {} });
-    expect(ok.generator.name).toBe("llm:m1");
-    expect(ok.warning).toBeUndefined();
-
-    const warn = createLlmGeneratorFromTier("p1/unknown-model", { modelsFile: file, env: {} });
-    expect(warn.warning).toMatch(/不在 provider/);
-    expect(() => createLlmGeneratorFromTier("没有斜杠", { modelsFile: file, env: {} })).toThrow(/provider\/model/);
-    rmSync(dir, { recursive: true, force: true });
-  });
 
   it("本仓库默认档位可解析出 baseUrl 与模型清单（不打印 key）", () => {
     let meta: ReturnType<typeof resolveProviderConfig> | undefined;

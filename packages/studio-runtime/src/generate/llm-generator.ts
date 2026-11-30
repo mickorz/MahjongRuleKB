@@ -1,10 +1,17 @@
 // W1 真实模型接入：OpenAI 兼容 Chat Completions（直连 base_url + key）
-// 配置来源优先级：环境变量 > ~/.pi/agent/models.json 中的 provider 条目
+// 配置来源优先级：<kb>/.rule-studio/providers.json > 环境变量 RULE_STUDIO_LLM_* > ~/.pi/agent/models.json（只读兑底）
 // 边界：只发请求、只解析；引用校验与装配仍由 pipeline 负责。
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import {
+  defaultModelKey,
+  PROVIDERS_PATH,
+  parseProvidersFile,
+  splitModelString,
+  type ProvidersFile,
+} from "./providers.ts";
 import { parseChapterDraft } from "./provider.ts";
 import type { ChapterRequest, ChapterResponse, Generator, StructuredOutputCapability } from "./provider.ts";
 
@@ -18,6 +25,8 @@ export interface ProviderConfig {
 export interface ResolveProviderOptions {
   /** models.json 路径；缺省 ~/.pi/agent/models.json */
   modelsFile?: string;
+  /** providers.json 路径；缺省 <kbRoot>/.rule-studio/providers.json（kbRoot 缺省当前目录） */
+  providersFile?: string;
   env?: Record<string, string | undefined>;
 }
 
@@ -33,31 +42,69 @@ function modelIdsOf(models: unknown): string[] {
     .filter((id): id is string => typeof id === "string" && id.length > 0);
 }
 
+/** 读 providers.json（I/O 只在这里与 apps/web）；文件缺失或结构不符返回 warning，不抛错 */
+export function loadProvidersConfig(kbRoot = ".", providersFile?: string): { file?: ProvidersFile; warning?: string } {
+  const path = providersFile ?? join(kbRoot, PROVIDERS_PATH);
+  if (!existsSync(path)) return { warning: `未找到 ${PROVIDERS_PATH}（尚未配置任何 provider）` };
+  const parsed = parseProvidersFile(readFileSync(path, "utf8"));
+  if (!parsed) return { warning: `${PROVIDERS_PATH} 结构不符（期望 version 1 + providers 数组），已忽略` };
+  return { file: parsed };
+}
+
 /**
- * 解析 provider 配置。
+ * 解析 provider 配置，优先级：providers.json > 环境变量 > ~/.pi/agent/models.json。
  * 环境变量可整体覆盖（便于换环境）：
  *   RULE_STUDIO_LLM_BASE_URL / RULE_STUDIO_LLM_API_KEY
+ * providers.json 里该 provider 已停用（enabled: false）→ 直接报错，不静默走兑底。
  * 缺失即抛错并说明缺什么，不回退到宿主默认。
  */
 export function resolveProviderConfig(provider: string, options: ResolveProviderOptions = {}): ProviderConfig {
   const env = options.env ?? process.env;
+  const providersPath = options.providersFile ?? join(process.cwd(), PROVIDERS_PATH);
+  const providersFile = existsSync(providersPath) ? parseProvidersFile(readFileSync(providersPath, "utf8")) : undefined;
+  const providerEntry = providersFile?.providers.find((p) => p.id === provider);
+  if (providerEntry && !providerEntry.enabled) {
+    throw new Error(`provider ${provider} 已在 providers.json 中停用，如需使用请到设置页启用`);
+  }
+
   const modelsFile = options.modelsFile ?? join(homedir(), ".pi", "agent", "models.json");
   const file: RawModelsFile = existsSync(modelsFile) ? (JSON.parse(readFileSync(modelsFile, "utf8")) as RawModelsFile) : {};
   const entry = file.providers?.[provider];
 
-  const baseUrl = env.RULE_STUDIO_LLM_BASE_URL ?? entry?.baseUrl;
-  const apiKey = env.RULE_STUDIO_LLM_API_KEY ?? entry?.apiKey;
-  const modelIds = modelIdsOf(entry?.models);
+  const baseUrl = providerEntry?.baseUrl ?? env.RULE_STUDIO_LLM_BASE_URL ?? entry?.baseUrl;
+  const apiKey = providerEntry?.apiKey ?? env.RULE_STUDIO_LLM_API_KEY ?? entry?.apiKey;
+  const modelIds = providerEntry?.models ?? modelIdsOf(entry?.models);
 
   const missing: string[] = [];
   if (!baseUrl) missing.push("baseUrl");
   if (!apiKey) missing.push("apiKey");
   if (missing.length > 0) {
     throw new Error(
-      `无法解析 provider ${provider} 的 ${missing.join(" / ")}（已查 ${modelsFile} 与环境变量 RULE_STUDIO_LLM_*）`,
+      `无法解析 provider ${provider} 的 ${missing.join(" / ")}（已查 ${PROVIDERS_PATH}、${modelsFile} 与环境变量 RULE_STUDIO_LLM_*）`,
     );
   }
   return { provider, baseUrl: baseUrl!, apiKey: apiKey!, modelIds };
+}
+
+/**
+ * providers.json 缺失时的兑底：RULE_STUDIO_LLM_* 或 models.json 里第一个 baseUrl/apiKey 齐全的 provider。
+ * 返回 undefined 表示确实没配任何东西（调用方给「去设置页」的人话提示）。
+ */
+export function fallbackProviderConfig(
+  options: { modelsFile?: string; env?: Record<string, string | undefined> } = {},
+): ProviderConfig | undefined {
+  const env = options.env ?? process.env;
+  if (env.RULE_STUDIO_LLM_BASE_URL && env.RULE_STUDIO_LLM_API_KEY) {
+    return { provider: "env", baseUrl: env.RULE_STUDIO_LLM_BASE_URL, apiKey: env.RULE_STUDIO_LLM_API_KEY, modelIds: [] };
+  }
+  const modelsFile = options.modelsFile ?? join(homedir(), ".pi", "agent", "models.json");
+  const file: RawModelsFile = existsSync(modelsFile) ? (JSON.parse(readFileSync(modelsFile, "utf8")) as RawModelsFile) : {};
+  for (const [id, entry] of Object.entries(file.providers ?? {})) {
+    if (entry.baseUrl && entry.apiKey) {
+      return { provider: id, baseUrl: entry.baseUrl, apiKey: entry.apiKey, modelIds: modelIdsOf(entry.models) };
+    }
+  }
+  return undefined;
 }
 
 export interface LlmGeneratorOptions {
@@ -206,27 +253,50 @@ export class LlmGenerator implements Generator {
   }
 }
 
-/** 由档位字符串（provider/model）构造生成器；模型不在 provider 清单时告警但继续（端点可能支持更多模型） */
-export function createLlmGeneratorFromTier(
+/** 由模型串（provider/model）构造生成器；模型不在 provider 清单时告警但继续（端点可能支持更多模型） */
+export function createLlmGeneratorFromModel(
   modelString: string,
-  options: { modelsFile?: string; env?: Record<string, string | undefined>; timeoutMs?: number; maxOutputTokens?: number } = {},
+  options: { modelsFile?: string; providersFile?: string; env?: Record<string, string | undefined>; timeoutMs?: number; maxOutputTokens?: number } = {},
 ): { generator: LlmGenerator; warning?: string } {
-  const idx = modelString.indexOf("/");
-  if (idx <= 0 || idx === modelString.length - 1) {
+  const split = splitModelString(modelString);
+  if (!split) {
     throw new Error(`模型串必须形如 provider/model，实际为 ${modelString}`);
   }
-  const provider = modelString.slice(0, idx);
-  const model = modelString.slice(idx + 1);
-  const config = resolveProviderConfig(provider, { ...(options.modelsFile ? { modelsFile: options.modelsFile } : {}), ...(options.env ? { env: options.env } : {}) });
-  const warning = config.modelIds.length > 0 && !config.modelIds.includes(model) ? `模型 ${model} 不在 provider ${provider} 的 models.json 清单中` : undefined;
+  const config = resolveProviderConfig(split.provider, {
+    ...(options.modelsFile ? { modelsFile: options.modelsFile } : {}),
+    ...(options.providersFile ? { providersFile: options.providersFile } : {}),
+    ...(options.env ? { env: options.env } : {}),
+  });
+  const warning = config.modelIds.length > 0 && !config.modelIds.includes(split.modelId) ? `模型 ${split.modelId} 不在 provider ${split.provider} 的清单中` : undefined;
   return {
     generator: new LlmGenerator({
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
-      model,
+      model: split.modelId,
       ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
     }),
     ...(warning ? { warning } : {}),
   };
 }
+
+/** providers.json 的 default（缺省取第一个 enabled × 第一个 model）；providers.json 缺失时走兑底 provider 的第一个模型 */
+export function resolveDefaultModelString(
+  kbRoot = ".",
+  options: { modelsFile?: string; env?: Record<string, string | undefined> } = {},
+): { model?: string; warnings: string[] } {
+  const warnings: string[] = [];
+  const loaded = loadProvidersConfig(kbRoot);
+  if (loaded.file) {
+    const def = defaultModelKey(loaded.file);
+    if (def.warning) warnings.push(def.warning);
+    return { ...(def.key ? { model: def.key } : {}), warnings };
+  }
+  // providers.json 缺失：静默兑底是存量兼容设计，兑底成功不算告警
+  const fb = fallbackProviderConfig(options);
+  if (fb && fb.modelIds.length > 0) return { model: `${fb.provider}/${fb.modelIds[0]}`, warnings };
+  if (fb) warnings.push(`兑底 provider ${fb.provider} 没有模型清单，无法确定默认模型`);
+  else warnings.push(loaded.warning ?? "没有配置任何 provider");
+  return { warnings };
+}
+

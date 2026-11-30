@@ -1,8 +1,9 @@
-# xc-chat：参考项目聊天框的预构建封装
+# xc-chat：参考项目聊天框与设置面板的预构建封装
 
 把 `thirdparties/xc-ui-flow`（game-workbench，Apache-2.0）的会话时间线打成一份**预构建 ESM +
 CSS**，供本仓库的无构建工作台直接挂载（方案 D，见
-`dev-docs/research/2026-11-28-xc-ui-flow聊天框复刻方案.md` §5.8）。
+`dev-docs/research/2026-11-28-xc-ui-flow聊天框复刻方案.md` §5.8）；
+另含自写的「服务商与模型」设置面板（settings-lib，交互参考 xc-ui-flow，代码为本仓库自写）。
 
 ## 为什么这样做
 
@@ -13,19 +14,23 @@ CSS**，供本仓库的无构建工作台直接挂载（方案 D，见
 ## 用法
 
 ```bash
-# 前置：thirdparties/xc-ui-flow 存在，且其 node_modules 已安装
-node vendor/xc-chat/build.mjs          # 产出 server/chat-widget/chat-lib.{js,css}
+# 前置：thirdparties/xc-ui-flow 存在（junction 到本地工程），且其 node_modules 已安装
+node vendor/xc-chat/build.mjs          # 同时产出 chat-lib.{js,css} 与 settings-lib.{js,css}
 XC_CHAT_FULL_MARKDOWN=1 node vendor/xc-chat/build.mjs   # 保留完整 markdown（含表格），体积 +45KB gz
 ```
 
-服务端检测到 `server/chat-widget/chat-lib.js` 就在页面里启用 widget，否则回退内置渲染
-（`server/app.ts` 的 `chatWidget` 开关 → `server/viewer.ts` 的 `CHAT_WIDGET`）。
+服务端检测到产物文件就在页面里启用对应 widget：
+
+- `apps/web/src/chat-widget/chat-lib.js` → 首页聊天框（`server/app.ts` 的 `chatWidget` 开关）
+- `apps/web/src/settings-widget/settings-lib.js` → `/settings` 设置页（`settingsWidget` 开关）
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-`src/chat-lib.tsx` | 挂载入口：Shadow DOM + React root + `applyTurns()` |
+`src/chat-lib.tsx` | 挂载入口：Shadow DOM + React root + `applyTurns()`；含 composer 模型下拉（支持 option 置灰） |
+`src/settings-lib.tsx` | 设置面板：provider 列表/表单/启停/删除 + 测试连接 + 模型发现（调 `{baseUrl}/models`）+ 默认模型选择；自写组件，不 import 上游 renderer 代码 |
+`src/settings-subset.css` | 设置面板样式（手写，色值与 chat TOKENS 同一套纸色主题） |
 `src/stub-en.ts` | 英文文案空实现（界面全中文，省 ~25KB gz） |
 `src/stub-model-preview.tsx` | 3D 预览空实现（避免带进 model-viewer 1.2MB） |
 `src/stub-markdown.tsx` | 轻量 markdown（默认；`XC_CHAT_FULL_MARKDOWN=1` 切回完整实现） |
@@ -38,8 +43,10 @@ XC_CHAT_FULL_MARKDOWN=1 node vendor/xc-chat/build.mjs   # 保留完整 markdown�
 
 | 产物 | raw | gzip |
 |---|---|---|
-| `chat-lib.js`（轻量 markdown） | ~660KB | **~173KB** |
-| `chat-lib.css`（聊天子集） | 30KB | 6.6KB |
+| `chat-lib.js`（轻量 markdown） | ~667KB | **~176KB** |
+| `chat-lib.css`（聊天子集） | 48KB | 9KB |
+| `settings-lib.js`（设置面板，含 React） | ~320KB | ~76KB |
+| `settings-lib.css` | 5KB | 1.6KB |
 
 ## 同步上游
 
@@ -73,6 +80,13 @@ node vendor/xc-chat/build.mjs     # patch 幂等，重复执行安全
 
 ## 产物入库
 
-`server/chat-widget/` 随仓库入库（720KB），新克隆开箱可用。
-重建用 `npm run build:chat-widget`；页面用产物 mtime 当版本号，
+`apps/web/src/{chat-widget,settings-widget}/` 随仓库入库（开箱可用，重建约需 15s）。
+重建用 `node vendor/xc-chat/build.mjs`；页面用产物 mtime 当版本号，
 重建后浏览器不会命中旧缓存。
+
+## settings-lib 的数据面约定
+
+- 数据文件：`<kb>/.rule-studio/providers.json`（不入库，已 gitignore）
+- API：`GET/POST /api/providers`（POST 需 CSRF 头）、`POST /api/providers/test`（测试连接 + 模型发现）
+- apiKey 永不回显完整值（脱敏为末 4 位）；前端编辑时留空 = 服务端沿用已存 key
+- 保存成功会自动把 `<kb>/.rule-studio/onboarding.json` 置为 `completed`（首次引导完成）

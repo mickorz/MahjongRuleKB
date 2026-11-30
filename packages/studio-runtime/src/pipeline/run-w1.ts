@@ -15,8 +15,7 @@ import { planChapters } from "./plan.ts";
 import { readBaseRuleSet } from "./read-ruleset.ts";
 import { GenerationRunLog } from "./run-log.ts";
 import { DeterministicGenerator, type Generator } from "../generate/provider.ts";
-import { DEFAULT_TIER, resolveTierModel } from "../generate/model-tiers.ts";
-import { createLlmGeneratorFromTier } from "../generate/llm-generator.ts";
+import { createLlmGeneratorFromModel, resolveDefaultModelString } from "../generate/llm-generator.ts";
 import { isDocumentOutputDir, writeStageArtifact } from "../../../kb-domain/src/paths/stage-writer.ts";
 
 export interface RunW1Options {
@@ -28,8 +27,8 @@ export interface RunW1Options {
   useLlm?: boolean;
   /** 单章请求超时（毫秒），仅 useLlm 时生效 */
   timeoutMs?: number;
-  /** 模型档位；缺省 fast */
-  tier?: string;
+  /** 模型（provider/model-id）；缺省取 providers.json 的 default */
+  model?: string;
   /** G5 Gold Set 默认开启（W1 阶段强制） */
   goldset?: boolean;
   taskId?: string;
@@ -55,15 +54,20 @@ export async function runW1(options: RunW1Options = {}): Promise<RunW1Result> {
   const outline = buildHangzhouOutline(ruleset);
   const outDir = options.outDir ?? "documents/hangzhou";
   const kbRoot = options.kbRoot ?? ".";
-  const tier = options.tier ?? DEFAULT_TIER;
-  const resolved = resolveTierModel(tier, kbRoot);
-  let warning: string | undefined;
+  // 显式 --model 优先；仅走真实模型时才解析缺省（providers.json default → 兑底；没配置时报人话错误）
+  const def = options.model
+    ? { model: options.model, warnings: [] as string[] }
+    : options.useLlm
+      ? resolveDefaultModelString(kbRoot)
+      : { model: undefined, warnings: [] as string[] };
+  const modelString = def.model;
+  let warning: string | undefined = def.warnings[0];
   const generator =
     options.generator ??
     (options.useLlm
       ? (() => {
-          if (!resolved.model) throw new Error(`无法从档位 ${tier} 解析模型：${resolved.warning ?? "未知原因"}`);
-          const built = createLlmGeneratorFromTier(resolved.model, {
+          if (!modelString) throw new Error(`无法确定默认模型：${def.warnings.join("；") || "请用 --model provider/model 或到设置页配置 provider"}`);
+          const built = createLlmGeneratorFromModel(modelString, {
             ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
           });
           warning = built.warning;
@@ -78,7 +82,7 @@ export async function runW1(options: RunW1Options = {}): Promise<RunW1Result> {
     content_hash: (ruleset as { contentHash?: string }).contentHash ?? "0".repeat(64),
     dir: "packages/rulebook/specs/base/hangzhou",
     outline,
-    model: resolved.model ?? "none",
+    model: modelString ?? "none",
     prompt_version: "assemble-1",
   });
 
@@ -209,11 +213,11 @@ export function statsOf(document: {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const outFlag = process.argv.indexOf("--out");
-  const tierFlag = process.argv.indexOf("--tier");
+  const modelFlag = process.argv.indexOf("--model");
   const useLlm = process.argv.includes("--llm");
   const result = await runW1({
     ...(outFlag >= 0 ? { outDir: process.argv[outFlag + 1] } : {}),
-    ...(tierFlag >= 0 ? { tier: process.argv[tierFlag + 1] } : {}),
+    ...(modelFlag >= 0 ? { model: process.argv[modelFlag + 1] } : {}),
     ...(useLlm ? { useLlm: true } : {}),
     goldset: !process.argv.includes("--no-goldset"),
   });

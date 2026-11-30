@@ -19323,11 +19323,17 @@ function FT(t) {
             {
               className: "composer-model-select",
               value: a.model,
-              title: "模型档位",
-              "aria-label": "模型档位",
+              title: "选择模型",
+              "aria-label": "选择模型",
               onChange: (p) => o(p.target.value)
             },
-            a.models.map((p) => R.createElement("option", { key: p.key, value: p.key }, p.label))
+            a.models.map(
+              (p) => R.createElement(
+                "option",
+                { key: p.key, value: p.key, disabled: p.disabled ? !0 : void 0 },
+                p.label
+              )
+            )
           ) : null
         ),
         R.createElement(
