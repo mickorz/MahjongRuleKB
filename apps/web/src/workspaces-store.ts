@@ -220,6 +220,22 @@ function stamp(date = new Date()): string {
   return `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
 }
 
+/**
+ * 导出落盘：直接写到 outDir（调用方给「下载/RuleStudio」，自己一眼能找到；
+ * 浏览器 blob 下载在 Windows 上会留 .tmp 半成品，本地应用没必要绕那一圈）
+ */
+export function exportWorkspaceToFile(
+  dir: string,
+  outDir: string,
+  now = new Date(),
+): { path: string; fileName: string; bytes: number; fileCount: number } {
+  const { zip, fileName, fileCount } = exportWorkspace(dir, now);
+  mkdirSync(outDir, { recursive: true });
+  const path = join(outDir, fileName);
+  writeFileSync(path, zip);
+  return { path, fileName, bytes: zip.length, fileCount };
+}
+
 /** 打包当前工作区（含 workspace.json / documents / rulebook），返回 zip 与建议文件名（带时间戳） */
 export function exportWorkspace(dir: string, now = new Date()): { zip: Buffer; fileName: string; fileCount: number } {
   if (!isWorkspaceDir(dir)) throw new Error(`不是工作区（缺少 ${WORKSPACE_META}）：${dir}`);

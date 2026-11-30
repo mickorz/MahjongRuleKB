@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, deleteWorkspace, exportWorkspace, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
 import { createZip, readZip } from "../../apps/web/src/zip.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
@@ -315,5 +315,30 @@ describe("工作区导出 / 导入（zip 与文件夹）", () => {
     expect(existsSync(join(imported.dir, "documents/hangzhou/document.json"))).toBe(true);
     // 源目录仍在（复制不是移动）
     expect(existsSync(join(kb, "documents/hangzhou/document.json"))).toBe(true);
+  });
+});
+
+describe("导出落盘（exportWorkspaceToFile）", () => {
+  let root: string;
+  let kb: string;
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-exp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    kb = join(root, "kb");
+    mkdirSync(join(kb, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(kb, WORKSPACE_META), JSON.stringify({ version: 1, name: "落盘麻将", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(kb, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("写到指定目录，文件名带时间戳，内容是可读 zip", () => {
+    const outDir = join(root, "exports");
+    const result = exportWorkspaceToFile(kb, outDir, new Date("2026-11-30T09:05:06"));
+    expect(result.fileName).toBe("落盘麻将-20261130-090506.zip");
+    expect(result.path).toBe(join(outDir, result.fileName));
+    expect(existsSync(result.path)).toBe(true);
+    expect(result.fileCount).toBe(2);
+    // 落盘文件能被自己读回来
+    const entries = readZip(readFileSync(result.path));
+    expect(entries.map((e) => e.path).sort()).toEqual(["documents/hangzhou/document.json", "workspace.json"]);
   });
 });

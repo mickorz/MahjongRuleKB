@@ -3,6 +3,8 @@
 // - 只监听 127.0.0.1；Host 必须命中白名单（防 DNS rebinding）
 // - 读接口只接受 variant + 固定产物名，绝不接受客户端路径
 // - 写入接口（W3-3 起）要求 Origin 同源 + 自定义头；当前阶段只读，写请求一律 405
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -22,11 +24,16 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
-import { createWorkspace, deleteWorkspace, exportWorkspace, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
+
+/** 导出目录：优先环境变量，否则 ~/Downloads/RuleStudio（用户一眼能找到；桌面端同样适用） */
+function exportDir(): string {
+  return process.env.RULE_STUDIO_EXPORT_DIR ?? join(homedir(), "Downloads", "RuleStudio");
+}
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
 function workspacesEnv(kbRoot: string): WorkspacesEnv {
@@ -82,6 +89,20 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
     if (pathname === "/api/workspaces/import") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
       return json(res, 200, { ok: true, workspace: importWorkspace(env, dir) });
+    }
+    if (pathname === "/api/workspaces/export") {
+      const target = typeof body.dir === "string" && body.dir ? body.dir : kbRoot;
+      const result = exportWorkspaceToFile(target, exportDir());
+      console.log(`[workspaces] 导出 ${target} → ${result.path}（${result.fileCount} 文件，${(result.bytes / 1024).toFixed(1)} KB）`);
+      return json(res, 200, { ok: true, ...result });
+    }
+    if (pathname === "/api/workspaces/reveal") {
+      // 在资源管理器里定位导出文件（Windows：explorer /select,<path>）
+      const target = typeof body.path === "string" ? body.path : "";
+      if (!target || !existsSync(target)) return json(res, 404, { error: "file_not_found" });
+      if (process.platform === "win32") spawn("explorer.exe", [`/select,${target}`], { detached: true, stdio: "ignore" }).unref();
+      else spawn(process.platform === "darwin" ? "open" : "xdg-open", [process.platform === "darwin" ? "-R" : dirname(target)], { detached: true, stdio: "ignore" }).unref();
+      return json(res, 200, { ok: true });
     }
     if (pathname === "/api/workspaces/import-copy") {
       // 文件夹导入：复制进库（自包含，别人发来的目录也能收）

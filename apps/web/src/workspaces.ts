@@ -145,10 +145,12 @@ ${fontLink}
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, 3600);
   };
-  var confirmDialog = function (title, bodyHtml) {
+  var confirmDialog = function (title, bodyHtml, okText, cancelText) {
     return new Promise(function (resolve) {
       dlgTitle.textContent = title;
       dlgBody.innerHTML = bodyHtml;
+      dlgOk.textContent = okText || "确定";
+      dlgCancel.textContent = cancelText || "取消";
       dialog.showModal();
       var done = function (value) {
         dialog.close();
@@ -245,6 +247,32 @@ ${fontLink}
       .catch(function () { toast("导入失败（网络或包损坏）"); });
   });
 
+  // 导出：服务端直接存盘到 <应用数据>/exports/，再给「打开所在文件夹」
+  // （浏览器 blob 下载在 Windows 上会留 .tmp 半成品，本地应用没必要绕这一圈）
+  var exportWorkspace = function (dir) {
+    toast("正在打包…");
+    post("/api/workspaces/export", { dir: dir })
+      .then(function (r) {
+        if (!r.data.ok) return toast("导出失败：" + (r.data.message || r.data.error || r.status));
+        var info = r.data;
+        var kb = (info.bytes / 1024).toFixed(0);
+        confirmDialog(
+          "已导出",
+          "<p>文件：<b>" + info.fileName + "</b>（" + info.fileCount + " 个文件 / " + kb + " KB）</p>" +
+            '<p style="margin-top:8px;color:#5E5447;font-size:12.5px;overflow-wrap:anywhere">保存位置：' + info.path + "</p>" +
+            '<p style="margin-top:8px;color:#7B7160;font-size:12.5px">把这个 .zip 发给别人，他们在「导入压缩包」里选它就能用。</p>',
+          "打开所在文件夹",
+          "关闭",
+        ).then(function (open) {
+          if (!open) return;
+          post("/api/workspaces/reveal", { path: info.path }).then(function (res) {
+            if (!res.data.ok) toast("无法打开文件夹：" + (res.data.message || res.data.error));
+          });
+        });
+      })
+      .catch(function () { toast("导出失败（网络错误）"); });
+  };
+
   var load = function () {
     fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
       var list = data.workspaces || [];
@@ -270,9 +298,7 @@ ${fontLink}
           } else if (actName === "unregister") {
             act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
           } else if (actName === "export") {
-            // 直接触发浏览器下载（服务端返回 attachment）
-            location.href = "/api/workspaces/export?dir=" + encodeURIComponent(dir);
-            toast("正在打包下载…");
+            exportWorkspace(dir);
           }
         });
       });
