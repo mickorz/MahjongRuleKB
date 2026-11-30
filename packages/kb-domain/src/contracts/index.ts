@@ -8,3 +8,8 @@ export * from "./proposal.ts";
 export * from "./change.ts";
 export * from "./pending-question.ts";
 export * from "./rule-proposal.ts";
+export * from "./intake.ts";
+export * from "./requirement-values.ts";
+export * from "./requirement.ts";
+export * from "./coverage.ts";
+export * from "./interview.ts";

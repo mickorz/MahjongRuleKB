@@ -18,7 +18,13 @@ import {
 
 const H = "e".repeat(64);
 
-const evidence = [{ requirement_id: "REQ-001", source_id: "SRC-001", anchor: "2.3.1 暗杠 / 行 12-20" }];
+const evidence = [
+  {
+    requirement_id: "HZ-F-001",
+    source_ref: "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#1.1",
+    anchor: "2.3.1 暗杠 / 行 12-20",
+  },
+];
 
 const variantMeta = (over: Record<string, unknown> = {}) => ({
   id: "XS-R-TEST",
@@ -104,8 +110,13 @@ describe("规则提案判别联合", () => {
     expect(ruleProposalInputSchema.safeParse({ ...addRule, evidence: [] }).success).toBe(false);
   });
 
-  it("evidence 形状：requirement_id / source_id / anchor 必填", () => {
-    expect(ruleProposalInputSchema.safeParse({ ...addRule, evidence: [{ requirement_id: "REQ-1", source_id: "SRC-001", anchor: "a" }] }).success).toBe(false);
+  it("evidence 形状：requirement_id / source_ref / anchor 必填", () => {
+    expect(
+      ruleProposalInputSchema.safeParse({
+        ...addRule,
+        evidence: [{ requirement_id: "REQ-001", source_ref: "packages/rulebook/sources/x/x.md", anchor: "a" }],
+      }).success,
+    ).toBe(false);
   });
 });
 

@@ -15,6 +15,7 @@
 import { z } from "zod";
 import { variantRuleMetaSchema, type RuleType } from "../../../schema/src/rule.ts";
 import { baseConfigSchema, variantConfigSchema } from "../../../schema/src/config.ts";
+import { requirementRefPattern, sourceEvidencePattern } from "./references.ts";
 import { proposalStatusValues, rulesetIdPattern, semverSchema, sha256Schema, variantPattern } from "./common.ts";
 
 /** 提案类型：三个通道共用一套 HTTP 生命周期，底层各自实现（评审方案 B） */
@@ -82,11 +83,17 @@ export function rejectReasonForTargetPath(path: string, targetVariant: string): 
 
 export const proposalEvidenceSchema = z
   .object({
-    /** 原子需求 ID（REQ-NNN），由 Intake 阶段产生 */
-    requirement_id: z.string().regex(/^REQ-\d{3}$/, "requirement_id 形如 REQ-001"),
-    /** 源文件登记 ID（SRC-NNN） */
-    source_id: z.string().regex(/^SRC-\d{3}$/, "source_id 形如 SRC-001"),
-    /** 证据锚点的人类可读定位（标题路径 + 行号范围） */
+    /**
+     * 原子需求 ID：复用 references.ts 的 requirementRefPattern（形如 HZ-F-001）。
+     * 不自造 REQ-NNN —— 同一概念只能有一种形状（契约集成矩阵的硬要求）。
+     */
+    requirement_id: z.string().regex(requirementRefPattern, "requirement_id 形如 HZ-F-001"),
+    /**
+     * 原文证据引用：复用 references.ts 的 sourceEvidencePattern（路径 + 可选 #锚点）。
+     * 精确到文件 hash / 标题路径 / 行号的信息放在 requirement 的 evidence_anchor 里，不重复存在提案层。
+     */
+    source_ref: z.string().regex(sourceEvidencePattern, "source_ref 应形如 packages/rulebook/sources/xiaoshan/x.md#1.1"),
+    /** 人类可读定位（标题路径 + 行号范围），便于审阅时快速定位 */
     anchor: z.string().min(1),
   })
   .strict();
