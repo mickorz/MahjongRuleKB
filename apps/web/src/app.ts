@@ -222,9 +222,12 @@ export type ApiRoute =
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
 const fontFilePattern = /^[A-Za-z0-9_-]+\.woff2$/;
-const fontsDir = join(dirname(fileURLToPath(import.meta.url)), "fonts");
-const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget");
-const settingsWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "settings-widget");
+// 静态资源根：默认与本文件同级（源码运行 / esbuild 单文件 bundle 都成立）。
+// 单文件可执行（Bun compile 等）没有同级目录，用 RULE_STUDIO_STATIC_DIR 指向运行时解出的位置。
+const staticRoot = process.env.RULE_STUDIO_STATIC_DIR ?? dirname(fileURLToPath(import.meta.url));
+const fontsDir = join(staticRoot, "fonts");
+const chatWidgetDir = join(staticRoot, "chat-widget");
+const settingsWidgetDir = join(staticRoot, "settings-widget");
 
 export function resolveRoute(pathname: string): ApiRoute {
   // 首页 = 工作区（先选/看工作区，再进文档工作台）

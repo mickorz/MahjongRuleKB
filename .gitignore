@@ -52,3 +52,7 @@ apps/desktop/dist/
 
 # 外部参考项目：Windows junction 指向 E:\WorkProjects\webbuild-kb\workspace\bishuxiezuo（本地只读，不入库）
 thirdparties/bishuxiezuo
+
+# dev-examples 单文件 exe 验证产物（87MB，不入库）
+dev-examples/bun-exe-spike/*.exe
+dev-examples/bun-exe-spike/assets/
