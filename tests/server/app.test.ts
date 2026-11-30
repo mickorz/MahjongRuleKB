@@ -215,7 +215,63 @@ describe("W3-1 文档投影", () => {
     expect(projectDocument(kb, "xiaoshan")).toBeUndefined();
     rmSync(kb, { recursive: true, force: true });
   });
+
+  it("T3：保留 segments，并投影 type / groups", () => {
+    const kb = writeFixture();
+    const doc = projectDocument(kb, "xiaoshan")!;
+    const [b] = doc.blocks;
+    // 原始数据不得被分组结果替换
+    expect(b.segments).toHaveLength(3);
+    expect(b.type).toBe("paragraph");
+    expect(b.groups).toHaveLength(2);
+    expect(b.groups[0].kind).toBe("rule");
+    rmSync(kb, { recursive: true, force: true });
+  });
+
+  it("T3：groups 展开顺序与 segments 完全一致（防接入遗漏）", () => {
+    const kb = writeFixture();
+    const doc = projectDocument(kb, "xiaoshan")!;
+    for (const block of doc.blocks) {
+      expect(block.groups.flatMap((g) => g.slots.map((s) => s.segment_id))).toEqual(
+        block.segments.map((s) => s.segment_id),
+      );
+    }
+    rmSync(kb, { recursive: true, force: true });
+  });
+
+  it("T3：规则段按槽位归并，配置段归入配置面板", () => {
+    const kb = writeFixture();
+    const doc = projectDocument(kb, "xiaoshan")!;
+    const block = doc.blocks[0];
+    // 夹具追加了两段同规则 + 一段配置
+    expect(block.groups.map((g) => g.kind)).toEqual(["rule", "configPanel"]);
+    expect(block.groups[0].slots).toHaveLength(2);
+    expect(block.groups[1].slots).toHaveLength(1);
+    rmSync(kb, { recursive: true, force: true });
+  });
 });
+
+/** T3 夹具：1 段规则 + 1 段同规则槽位 + 1 段配置，覆盖归并与面板两条分支 */
+function writeFixture(): string {
+  const kb = join(tmpdir(), `kb-proj3-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  mkdirSync(join(kb, "documents/xiaoshan"), { recursive: true });
+  const base = doc("xiaoshan") as unknown as {
+    blocks: Array<{ content: Array<Record<string, unknown>> }>;
+  };
+  const first = base.blocks[0].content[0];
+  base.blocks[0].content = [
+    { ...first, segment_id: "SEG-000001", text: "定庄·触发：每场首小局开始。" },
+    { ...first, segment_id: "SEG-000002", text: "定庄·条件：四名参战玩家已在局内。" },
+    {
+      ...first,
+      segment_id: "SEG-000003",
+      text: "人数：4",
+      references: { requirement_refs: [], rule_refs: [], config_refs: ["HJ-C-RENSHU"], source_evidence_refs: [] },
+    },
+  ];
+  writeFileSync(join(kb, "documents/xiaoshan/document.json"), JSON.stringify(base), "utf8");
+  return kb;
+}
 
 describe("W3-4 写接口", () => {
   let kb: string;

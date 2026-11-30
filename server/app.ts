@@ -126,45 +126,45 @@ export interface WorkbenchOptions {
   allowedHosts?: string[];
 }
 
-import type { RawSegment, SegmentOut } from "./content-cards/types.ts";
+import type { BlockView, RawSegment, SegmentOut } from "./content-cards/types.ts";
+import { projectBlocks } from "./content-cards/projection.ts";
 
 export type { SegmentOut } from "./content-cards/types.ts";
 
-interface BlockOut {
-  block_id: string;
-  section_id: string;
-  title: string;
-  segments: SegmentOut[];
-}
+/** 对外投影：直接复用投影契约，不再维护第二份字段重复的类型 */
+export type BlockOut = BlockView;
 
 /** 读取文档并投影成前端需要的结构（只读投影，不改事实源） */
-export function projectDocument(kbRoot: string, variant: string): { ruleset_id: string; document_version: number; base_binding?: unknown; blocks: BlockOut[] } | undefined {
+export function projectDocument(kbRoot: string, variant: string): { ruleset_id: string; document_version: number; base_binding?: unknown; blocks: BlockView[] } | undefined {
   const file = join(kbRoot, "documents", variant, "document.json");
   if (!existsSync(file)) return undefined;
   const doc = JSON.parse(readFileSync(file, "utf8")) as {
     ruleset_id: string;
     document_version: number;
     base_binding?: unknown;
-    blocks: Array<{ block_id: string; section_id: string; content: RawSegment[] }>;
+    blocks: Array<{ block_id: string; section_id: string; type?: string; content: RawSegment[] }>;
   };
   return {
     ruleset_id: doc.ruleset_id,
     document_version: doc.document_version,
     ...(doc.base_binding ? { base_binding: doc.base_binding } : {}),
-    blocks: doc.blocks.map((b) => ({
-      block_id: b.block_id,
-      section_id: b.section_id,
-      title: SECTION_TITLES[b.section_id] ?? b.section_id,
-      segments: b.content.map(
-        (seg): SegmentOut => ({
-          ...seg,
-          refs_display: {
-            rules: resolveNames(kbRoot, variant, seg.references?.rule_refs ?? [], "rule"),
-            configs: resolveNames(kbRoot, variant, seg.references?.config_refs ?? [], "config"),
-          },
-        }),
-      ),
-    })),
+    blocks: projectBlocks(
+      doc.blocks.map((b) => ({
+        block_id: b.block_id,
+        section_id: b.section_id,
+        title: SECTION_TITLES[b.section_id] ?? b.section_id,
+        type: b.type,
+        segments: b.content.map(
+          (seg): SegmentOut => ({
+            ...seg,
+            refs_display: {
+              rules: resolveNames(kbRoot, variant, seg.references?.rule_refs ?? [], "rule"),
+              configs: resolveNames(kbRoot, variant, seg.references?.config_refs ?? [], "config"),
+            },
+          }),
+        ),
+      })),
+    ),
   };
 }
 
