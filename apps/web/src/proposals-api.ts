@@ -151,21 +151,27 @@ function listProposals(res: ServerResponse, kbRoot: string): void {
   jsonOut(res, 200, { proposals });
 }
 
-function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+/**
+ * 创建提案记录（纯业务，不含 HTTP）。供 /api/proposals 与需求分析的自动生成复用。
+ * 目标路径与内容一律由服务端推导，不接受调用方指定。
+ */
+export function createProposalRecord(
+  kbRoot: string,
+  body: Record<string, unknown>,
+): { ok: true; proposal: StoredProposal; preview: { path: string; content: string; bytes: number } } | { ok: false; status: number; error: string; issues?: string[] } {
   const type = body.proposal_type;
   if (type !== "rule" && type !== "config") {
-    return jsonOut(res, 400, { error: "bad_proposal_type", hint: "只支持 rule / config" });
+    return { ok: false, status: 400, error: "bad_proposal_type" };
   }
   const schema = proposalInputSchemaFor(type);
-  if (!schema) return jsonOut(res, 400, { error: "unsupported_type" });
+  if (!schema) return { ok: false, status: 400, error: "unsupported_type" };
   const parsed = schema.safeParse(body.input ?? body);
   if (!parsed.success) {
-    return jsonOut(res, 400, { error: "invalid_proposal", issues: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`) });
+    return { ok: false, status: 400, error: "invalid_proposal", issues: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`) };
   }
   const input = parsed.data as RuleProposalInput | ConfigProposalInput;
   const targetVariant = input.target_variant;
 
-  // 目标路径与内容由服务端推导，不接受 Agent 指定
   const targetPath = targetPathOf(targetVariant, input);
   const targetAbs = join(kbRoot, targetPath);
   const targetSha = existsSync(targetAbs) ? sha256(readFileSync(targetAbs)) : null;
@@ -181,9 +187,9 @@ function createProposal(res: ServerResponse, kbRoot: string, body: Record<string
   const proposal: StoredProposal = {
     id,
     proposal_type: input.proposal_type,
-    change_id: typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : null,
+    change_id: typeof body.change_id === "string" && /^CHG-d{3}$/.test(body.change_id) ? body.change_id : null,
     target_variant: targetVariant,
-    status: "ready", // 契约校验通过即 ready；人工确认后才能 approved
+    status: "ready",
     base_binding: base,
     target_path: targetPath,
     target_sha256: targetSha,
@@ -197,13 +203,15 @@ function createProposal(res: ServerResponse, kbRoot: string, body: Record<string
     input,
   };
   writeProposalAtomic(kbRoot, proposal);
+  return { ok: true, proposal, preview: { path: targetPath, content, bytes: Buffer.byteLength(content, "utf8") } };
+}
 
-  jsonOut(res, 200, {
-    ok: true,
-    proposal: { ...proposal, input: undefined },
-    // 预览：让调用方看到将要写入的文本，但不落盘
-    preview: { path: targetPath, content, bytes: Buffer.byteLength(content, "utf8") },
-  });
+function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+  const result = createProposalRecord(kbRoot, body);
+  if (!result.ok) {
+    return jsonOut(res, result.status, { error: result.error, ...(result.issues ? { issues: result.issues } : {}) });
+  }
+  jsonOut(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined }, preview: result.preview });
 }
 
 function approveProposal(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {

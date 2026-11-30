@@ -337,7 +337,7 @@ export function createIntakeTools(kbRoot: string, variant: string, options: Inta
 }
 
 /** 需求陈述与基座卡的匹配打分：名称命中权重最高，其次是正文关键词 */
-function matchScore(statement: string, record: RuleRecord): number {
+export function matchScore(statement: string, record: RuleRecord): number {
   const needle = statement.replace(/\s+/g, "");
   const name = record.meta.name;
   let score = 0;

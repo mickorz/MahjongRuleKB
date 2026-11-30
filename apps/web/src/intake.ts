@@ -90,7 +90,10 @@ export function intakeHtml(options: IntakePageOptions): string {
       <div id="analysis" style="margin-top:16px"></div>`,
     confirm: `<div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
-    proposals: `<div id="proposals"></div>`,
+    proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
+        <button class="btn gold" id="generate">按确认结论生成提案</button>
+        <span class="muted" id="generate-hint"></span>
+      </div><div id="proposals"></div>`,
   };
 
   return `<!doctype html>
@@ -477,6 +480,63 @@ ${fontLink}
         loadProposals();
       });
     };
+    // 计划：先展示「哪些会生成、哪些被跳过、为什么」
+    var loadPlan = function () {
+      api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/plan").then(function (res) {
+        var box = el("plan");
+        if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成前几步</p>'; return; }
+        var plan = res.data;
+        var items = plan.items || [];
+        var skipped = plan.skipped || [];
+        if (!items.length && !skipped.length) { box.innerHTML = '<p class="empty">没有可生成的条目</p>'; return; }
+        var rows = items.map(function (i) {
+          var why = i.blocked
+            ? '<span class="pill" style="background:#FDECEA;color:#A34A3C">待补：' + i.blocked + "</span>"
+            : '<span class="pill ok">可生成</span>';
+          return '<div class="item"><div>' + i.statement + "</div>" +
+            '<div class="path">' + i.requirement_id + (i.rule_id ? " → " + i.rule_id : "") +
+            (i.proposal_operation ? " · " + i.proposal_operation : "") + (i.base_rule_ref ? " · 基座 " + i.base_rule_ref : "") + "</div>" +
+            '<div class="row" style="margin-top:6px"><span class="muted">' + i.basis + "</span>" + why + "</div></div>";
+        }).join("");
+        var skipRows = skipped.map(function (i) {
+          return '<div class="item" style="opacity:.65"><div>' + i.statement + "</div>" +
+            '<div class="meta">' + i.requirement_id + " · " + (i.blocked || "不生成") + "</div></div>";
+        }).join("");
+        box.innerHTML =
+          '<div class="stats" style="margin-bottom:12px">' +
+            '<span class="stat"><b>' + plan.generatable + "</b>可生成</span>" +
+            '<span class="stat"><b>' + items.filter(function (i) { return i.blocked; }).length + "</b>待补正文</span>" +
+            '<span class="stat"><b>' + skipped.length + "</b>不生成</span>" +
+          "</div>" + rows +
+          (skipRows ? "<div class=\"muted\" style=\"margin:14px 0 6px\">不生成提案的条目</div>" + skipRows : "");
+        el("generate-hint").textContent = plan.generatable > 0
+          ? "将生成 " + plan.generatable + " 条提案"
+          : "当前没有可直接生成的条目";
+        var gbtn = el("generate");
+        if (gbtn) gbtn.disabled = plan.generatable === 0;
+      });
+    };
+
+    var genBtn = el("generate");
+    if (genBtn) genBtn.addEventListener("click", function () {
+      genBtn.disabled = true;
+      el("generate-hint").textContent = "生成中…";
+      api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/generate", {}).then(function (res) {
+        genBtn.disabled = false;
+        if (!res.ok) {
+          el("generate-hint").textContent = "";
+          toast("生成失败：" + (res.data.message || res.data.error || res.status));
+          return;
+        }
+        var d = res.data;
+        toast("已生成 " + d.created.length + " 条提案" + (d.failed.length ? "，" + d.failed.length + " 条失败" : ""));
+        el("generate-hint").textContent = "已生成 " + d.created.length + " 条";
+        loadPlan();
+        loadProposals();
+      });
+    });
+
+    loadPlan();
     loadProposals();
   }
 })();

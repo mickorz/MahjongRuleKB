@@ -307,10 +307,11 @@ export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQu
       header: "待澄清",
       question: `原文「${req.evidence_anchor.excerpt.slice(0, 80)}」这条需求，本玩法应如何处理？`,
       options: [
-        { label: "沿用杭州", description: `该条与基座一致，不需要改动${req.base_rule_refs.length > 0 ? `（${req.base_rule_refs[0]}）` : ""}` },
-        { label: "修改杭州", description: "本玩法改变了这条规则的条件或结果" },
+        { label: "沿用杭州", description: `该条与基座一致，不需要改动${req.base_rule_refs.length > 0 ? `（${req.base_rule_refs[0]}）` : "；若杭州无对应规则请选新增"}` },
+        { label: "修改杭州", description: "本玩法改变了基座已有规则的条件或结果" },
+        { label: "新增规则", description: "杭州没有这条规则，是本玩法独有" },
         { label: "本玩法不适用", description: "本玩法没有这个机制，需说明理由" },
-        { label: "原文写错了", description: "该条表述有误，需要补充或重写" },
+        // 契约上限 4 个选项，不列「原文写错了」：用 Other 自由输入表达
       ],
     });
   }
