@@ -337,10 +337,8 @@ ${fontLink}
     nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
       if (!name) return;
       toast("正在创建工作区（复制规则资产与文档）…");
-      act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) {
-        if (ok) setTimeout(function () { location.href = "/workbench"; }, 600);
-        else load(); // 失败也刷新，确保看到真实状态
-      });
+      // 留在列表页并刷新：新建后应立刻看到新卡片（原实现跳去工作台，看起来像"没刷新"）
+      act("/api/workspaces/create", { name: name }, "已创建并切换，点卡片进入工作台").then(load);
     });
   });
 
