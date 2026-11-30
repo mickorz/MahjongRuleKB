@@ -1,4 +1,6 @@
 // 工作台共享样式：viewer 与 /gallery 共用同一份 CSS
+import { CARD_CSS } from "./content-cards/styles.ts";
+
 export function baseStyles(): string {
   return `
   :root {
@@ -687,6 +689,7 @@ export function viewerHtml(
 <title>策划工作台</title>
 ${fontLink}
 <style>${baseStyles()}</style>
+<style>${CARD_CSS}</style>
 </head>
 <body>
 <div class="app" data-layout="two-pane">
