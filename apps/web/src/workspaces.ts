@@ -44,11 +44,12 @@ ${fontLink}
   .ws-cover.slate { background: linear-gradient(150deg, oklch(0.6 0.05 250), oklch(0.42 0.05 255)); }
   .ws-cover.terra { background: linear-gradient(150deg, oklch(0.62 0.15 38), oklch(0.5 0.13 28)); }
   .ws-cover .cover-name {
-    writing-mode: vertical-rl; color: rgba(255,255,255,.96); font-family: "Noto Serif SC", serif;
-    font-size: 24px; font-weight: 600; letter-spacing: .08em; text-shadow: 0 2px 12px rgba(0,0,0,.3);
-    max-height: 104px; max-width: 84px; line-height: 1.15;
+    /* 横排显示：占满封面宽度、居中、最多两行，超出省略 */
+    color: rgba(255,255,255,.96); font-family: "Noto Serif SC", serif;
+    font-size: 22px; font-weight: 600; letter-spacing: .04em; text-shadow: 0 2px 12px rgba(0,0,0,.3);
+    line-height: 1.25; max-width: 100%; padding: 0 18px; text-align: center;
     overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
-    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
   }
   .ws-cover .cover-current {
     position: absolute; top: 10px; left: 10px; font-size: 11px; padding: 2px 9px;
