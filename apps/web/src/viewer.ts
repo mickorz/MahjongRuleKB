@@ -760,6 +760,9 @@ ${fontLink}
 <style>
   .head-link { color: var(--gold-deep); text-decoration: none; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--gold-soft); border-radius: 999px; }
   .head-link:hover { background: var(--gold-wash); }
+  /* 模型未配置时的醒目入口（跳过引导后也能一键回设置页） */
+  .head-link--todo { background: var(--gold-deep); border-color: var(--gold-deep); color: #fff; font-weight: 500; }
+  .head-link--todo:hover { background: var(--gold-deep); }
   .ob-modal { position: fixed; inset: 0; z-index: 100002; display: grid; place-items: center; background: rgba(34,29,22,.42); }
   .ob-modal[hidden] { display: none; }
   .ob-card {
@@ -2586,6 +2589,8 @@ async function obSave() {
 }
 
 async function obSkip() {
+  // 主动跳过才持久化；确认文案告诉用户还有哪里能回去，避免误点后找不到入口
+  if (!window.confirm("暂不配置？之后可随时从顶部「配置模型」入口进入设置页。")) return;
   obEl("ob-skip").disabled = true;
   try {
     await fetch("/api/onboarding", {
@@ -2607,6 +2612,14 @@ async function maybeShowOnboarding() {
     const res = await fetch("/api/onboarding");
     if (!res.ok) return;
     const st = await res.json();
+    // 未配置时头部入口高亮为「配置模型」（跳过后也能一键回设置页）
+    if (!st.providersConfigured) {
+      const link = document.querySelector(".head-link");
+      if (link) {
+        link.textContent = "配置模型";
+        link.classList.add("head-link--todo");
+      }
+    }
     if (st.providersConfigured || st.status === "skipped") return;
     obEl("ob-modal").hidden = false;
     obEl("ob-name").focus();
