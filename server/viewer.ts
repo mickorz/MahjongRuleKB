@@ -212,21 +212,8 @@ export function baseStyles(): string {
   button.link:hover { color: var(--gold-deep); }
   button.link:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 2px; border-radius: 4px; }
 
-  /* 配置卡：label / value 两列（参考站 .cc-row） */
-  /* 配置卡：宽屏两列（参考站 .cr-optgrid 的两栏思路） */
+  /* 配置卡已换成 mg-panel + mg-config-grid（见 content-cards/styles.ts） */
   #doc-body { display: flex; flex-direction: column; }
-  .cfgcard {
-    margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 9px;
-    background: var(--card); display: flex; flex-direction: column; gap: 12px;
-  }
-  .cfg-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; align-items: start; margin: 10px 0 14px; }
-  @media (max-width: 900px) { .cfg-grid { grid-template-columns: 1fr; } }
-  .cfg-grid .cfgcard { margin: 0; }
-  .cc-row { display: flex; align-items: center; gap: 11px; font-size: 12.5px; min-height: 26px; }
-  .cc-row .cl { color: var(--ink-2); flex: none; min-width: 120px; }
-  .cc-row .cv { font-size: 12.5px; font-weight: 600; color: var(--ink); margin-left: auto; text-align: right; }
-  .cc-row .cv-note { font-size: 11.5px; color: var(--ink-3); }
-  .cc-row + .cc-row { border-top: 1px dashed var(--line-2); }
 
   /* 规则卡：头部（徽章）+ 正文（serif） */
   .seg-foot {
@@ -249,12 +236,12 @@ export function baseStyles(): string {
 
   .seg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 6px; font-family: var(--sans); }
   .seg-body { display: block; }
-  .seg-body .ref-inline, .cc-row .cv .ref-inline {
+  .seg-body .ref-inline, .mg-val .ref-inline, .mg-reader-value .ref-inline {
     font-family: inherit; color: var(--gold-deep); border-bottom: 1px dotted var(--gold-soft);
   }
   .seg-body code.ref-inline { font-family: inherit; background: none; border: none; border-bottom: 1px dotted var(--gold-soft); }
 
-  .seg-body code, .cc-row .cv code {
+  .seg-body code, .mg-val code, .mg-reader-value code {
     font-family: var(--mono);
     font-size: .92em; background: var(--paper-2); border: 1px solid var(--line-2);
     border-radius: 4px; padding: 0 4px;

@@ -141,7 +141,7 @@ describe("W3-1 HTTP 行为", () => {
     const html = await res.text();
     expect(html).toContain("卡片形态总览");
     expect(html).toContain('class="g-family"');
-    expect(html).toContain("cfgcard");
+    expect(html).toContain("mg-config-grid");
     expect(html).toContain("asst-action");
     // 共用 baseStyles：工作台的关键令牌必须出现
     expect(html).toContain("--gold-deep");
@@ -288,6 +288,26 @@ describe("T5 规则卡接线", () => {
   it("卡级只给汇总，不把整卡标成单一 modified", () => {
     expect(html).toContain(`"含 " + own.length + " 处"`);
     expect(html).not.toContain(`"修改" : "继承"`);
+  });
+});
+
+describe("T6 兜底与状态栏回归", () => {
+  const html = viewerHtml({});
+
+  it("旧配置卡样式已清除，无残留引用", () => {
+    expect(html).not.toContain(".cfgcard");
+    expect(html).not.toContain(".cfg-grid");
+    expect(html).not.toContain(".cc-row");
+  });
+
+  it("段计数取原始 segments，不受分组影响", () => {
+    expect(html).toContain("segCount += block.segments.length;");
+    expect(html).toContain("window.__segCount = segCount;");
+  });
+
+  it("未识别内容仍走旧 .seg 卡片", () => {
+    expect(html).toContain(`// solo：沿用旧 .seg 卡片，视觉与改造前一致`);
+    expect(html).toContain(`div.className = "seg" + (seg.editable ? "" : " locked");`);
   });
 });
 
