@@ -458,6 +458,22 @@ export function baseStyles(): string {
   .asst-message--error p { color: var(--terra); }
 
   .asst-tools { margin-top: 6px; font: 11px/1.5 var(--sans); color: var(--ink-3); }
+  .asst-question { border-left: 2px solid var(--theme-accent); padding-left: 10px; }
+  .asst-question__item { margin: 8px 0 12px; }
+  .asst-question__title { margin: 0 0 6px; font: 13px/1.5 var(--sans); color: var(--ink); }
+  .asst-question__options { display: flex; flex-direction: column; gap: 6px; }
+  .asst-question__option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+    padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); cursor: pointer;
+    font: inherit; color: inherit; }
+  .asst-question__option:hover { background: var(--surface-hover); }
+  .asst-question__option.is-on { border-color: var(--theme-accent); background: var(--control-selected, var(--surface-hover)); }
+  .asst-question__label { font: 12px/1.4 var(--sans); font-weight: 600; }
+  .asst-question__desc { font: 11px/1.4 var(--sans); color: var(--ink-3); }
+  .asst-question__other { width: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); font: 12px/1.4 var(--sans); color: inherit; }
+  .asst-question__discuss { margin-top: 6px; background: none; border: none; padding: 0; cursor: pointer;
+    font: 11px/1.4 var(--sans); color: var(--ink-3); text-decoration: underline; }
+  .asst-question__actions { display: flex; gap: 8px; margin-top: 4px; }
   .asst-ungrounded {
     margin-top: 4px; font: 11px/1.5 var(--sans); color: var(--terra);
     display: inline-flex; align-items: center; gap: 4px;
@@ -1006,6 +1022,8 @@ const asst = {
   model: null, // 当前选中的模型（provider/model-id）：null = 按 providers.json 的 default
   editMode: false,
   busy: false,
+  // 当前等待用户回答的提问：{ question_id, questions } | null
+  pendingQuestion: null,
   mode: "floating", // floating | docked
   width: 480,
   height: 0, // 0 = 用满高
@@ -1313,6 +1331,7 @@ function composerHandle() {
     },
   });
   loadAssistantModels();
+  loadPendingQuestion();
   return window.__xcComposerHandle;
 }
 
@@ -1417,6 +1436,11 @@ function asstRender() {
     block.appendChild(list);
     thread.appendChild(block);
     return;
+  }
+
+  // 等待回答的提问卡片（独立于消息流，回答后消失）
+  if (asst.pendingQuestion) {
+    thread.appendChild(renderPendingQuestionCard(asst.pendingQuestion));
   }
 
   for (const m of asst.messages) {
@@ -1596,6 +1620,173 @@ async function asstPropose(text) {
   }
 }
 
+/**
+ * 渲染待回答的问题卡片。
+ * 每题：选项按钮（label + description）、Other 自由输入、Skip、Discuss this…（先讨论）。
+ * 提交走 POST /api/assistant/answer，服务端恢复 Runtime。
+ */
+function renderPendingQuestionCard(pending) {
+  const card = document.createElement("article");
+  card.className = "asst-message asst-message--assistant asst-question";
+
+  const who = document.createElement("strong");
+  who.textContent = "需要你确认";
+  card.appendChild(who);
+
+  const state = { answers: {}, notes: {} };
+  const submitRows = [];
+
+  (pending.questions || []).forEach((q, qi) => {
+    const wrap = document.createElement("div");
+    wrap.className = "asst-question__item";
+
+    const title = document.createElement("p");
+    title.className = "asst-question__title";
+    title.textContent = (q.header ? "【" + q.header + "】" : "") + q.question;
+    wrap.appendChild(title);
+
+    const opts = document.createElement("div");
+    opts.className = "asst-question__options";
+    const buttons = [];
+
+    const pick = (value, kind, reason) => {
+      state.answers[qi] = { questionIndex: qi, question: q.question, kind, answer: value, ...(reason ? { reason } : {}) };
+      buttons.forEach((b) => b.classList.toggle("is-on", b.dataset.value === value && !reason));
+      if (kind !== "custom") other.value = "";
+    };
+
+    (q.options || []).forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "asst-question__option";
+      b.dataset.value = opt.label;
+      const label = document.createElement("span");
+      label.className = "asst-question__label";
+      label.textContent = opt.label;
+      b.appendChild(label);
+      if (opt.description) {
+        const desc = document.createElement("span");
+        desc.className = "asst-question__desc";
+        desc.textContent = opt.description;
+        b.appendChild(desc);
+      }
+      b.onclick = () => pick(opt.label, "option");
+      buttons.push(b);
+      opts.appendChild(b);
+    });
+    wrap.appendChild(opts);
+
+    // Other 自由输入（永远可用，与上游一致）
+    const other = document.createElement("input");
+    other.type = "text";
+    other.className = "asst-question__other";
+    other.placeholder = "或自己写答案（留空忽略）";
+    other.oninput = () => {
+      if (other.value.trim()) {
+        state.answers[qi] = { questionIndex: qi, question: q.question, kind: "custom", answer: other.value.trim() };
+        buttons.forEach((b) => b.classList.remove("is-on"));
+      } else {
+        delete state.answers[qi];
+      }
+    };
+    wrap.appendChild(other);
+
+    // Discuss this…（单题转讨论，与整卷 defer 区分）
+    const discuss = document.createElement("button");
+    discuss.type = "button";
+    discuss.className = "asst-question__discuss";
+    discuss.textContent = "先讨论这题";
+    discuss.onclick = () => {
+      state.answers[qi] = { questionIndex: qi, question: q.question, kind: "discuss", answer: null, reason: "unclear" };
+      other.value = "";
+      buttons.forEach((b) => b.classList.remove("is-on"));
+      submitAll();
+    };
+    wrap.appendChild(discuss);
+
+    card.appendChild(wrap);
+    submitRows.push(wrap);
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "asst-question__actions";
+
+  const submit = document.createElement("button");
+  submit.type = "button";
+  submit.className = "c-btn c-btn--primary";
+  submit.textContent = "提交答案";
+  submit.onclick = () => submitAll();
+
+  const skip = document.createElement("button");
+  skip.type = "button";
+  skip.className = "c-btn";
+  skip.textContent = "跳过";
+  skip.onclick = () => submitAll(true);
+
+  actions.appendChild(submit);
+  actions.appendChild(skip);
+  card.appendChild(actions);
+
+  let submitted = false;
+  async function submitAll(cancelled) {
+    if (submitted) return;
+    submitted = true;
+    submit.disabled = true;
+    skip.disabled = true;
+    try {
+      const answers = cancelled ? [] : Object.values(state.answers).sort((a, b) => a.questionIndex - b.questionIndex);
+      const res = await fetch("/api/assistant/answer", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+        body: JSON.stringify({
+          variant: currentVariant,
+          question_id: pending.question_id,
+          answers,
+          ...(cancelled ? { cancelled: true } : {}),
+          ...(asst.model ? { model: asst.model } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast("提交失败：" + (data.message || data.error || res.status));
+        submitted = false;
+        submit.disabled = false;
+        skip.disabled = false;
+        return;
+      }
+      asst.pendingQuestion = data.pending_question
+        ? { question_id: data.pending_question.questionId, questions: data.pending_question.questions }
+        : null;
+      if (data.text) {
+        asst.messages.push({ role: "assistant", at: Date.now(), content: data.text });
+      }
+      asstSave();
+      asstRender();
+    } catch (e) {
+      toast("提交失败：" + e.message);
+      submitted = false;
+      submit.disabled = false;
+      skip.disabled = false;
+    }
+  }
+
+  return card;
+}
+
+/** 页面加载时拉回未完成的提问（关浏览器后重开能继续） */
+async function loadPendingQuestion() {
+  try {
+    const res = await fetch("/api/assistant/pending");
+    if (!res.ok) return;
+    const data = await res.json();
+    const first = Array.isArray(data.pending) ? data.pending.find((p) => p.status === "pending") : undefined;
+    if (first) {
+      asst.pendingQuestion = { question_id: first.question_id, questions: first.questions };
+      asstRender();
+    }
+  } catch {}
+}
+
 /** 应用提案：复用 /api/apply（权限矩阵 + 事务 + 版本递增） */
 async function asstApplyProposal(proposal, card) {
   const btns = card.querySelectorAll("button");
@@ -1736,8 +1927,16 @@ async function asstAsk(text) {
       } else if (event.type === "text_reset") {
         // 这一轮流出来的正文其实是在铺垫工具调用，丢掉
         asst.live.text = "";
+      } else if (event.type === "pending_question") {
+        asst.pendingQuestion = { question_id: event.question_id, questions: event.questions };
       } else if (event.type === "result") {
         result = event;
+        if (event.pending_question) {
+          asst.pendingQuestion = {
+            question_id: event.pending_question.questionId ?? event.pending_question.question_id,
+            questions: event.pending_question.questions,
+          };
+        }
       } else if (event.type === "error") {
         result = { ok: false, message: event.message };
       }
@@ -1745,7 +1944,9 @@ async function asstAsk(text) {
     });
 
     assistantAt = Date.now();
-    if (result && result.ok) {
+    if (result && result.ok && asst.pendingQuestion) {
+      // 挂起等用户回答：不写正文气泡，卡片由 asstRender 单独渲染
+    } else if (result && result.ok) {
       asst.messages.push({
         role: "assistant",
         at: assistantAt,

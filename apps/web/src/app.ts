@@ -1091,6 +1091,13 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
           stale_reason: null,
           target_variant: variantPattern.test(variant) ? variant : "hangzhou",
         } as PendingQuestion);
+        // 立即推给前端展示卡片，不必等 result
+        send({
+          type: "pending_question",
+          question_id: qid,
+          tool_call_id: toolCallId,
+          questions: args.questions,
+        });
         return { questionId: qid };
       },
       preRetrieval: async () => {
