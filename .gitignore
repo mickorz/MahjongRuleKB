@@ -47,3 +47,6 @@ thirdparties/xc-ui-flow
 apps/desktop/node_modules/
 apps/desktop/out/
 apps/desktop/dist/
+
+# 外部参考项目：Windows junction 指向 E:\WorkProjects\webbuild-kb\workspace\bishuxiezuo（本地只读，不入库）
+thirdparties/bishuxiezuo
