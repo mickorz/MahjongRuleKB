@@ -6,3 +6,4 @@ export * from "./document.ts";
 export * from "./outline.ts";
 export * from "./proposal.ts";
 export * from "./change.ts";
+export * from "./pending-question.ts";
