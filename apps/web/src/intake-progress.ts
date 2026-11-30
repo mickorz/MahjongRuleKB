@@ -277,10 +277,15 @@ export function computeSteps(kbRoot: string, variant: string): StepState[] {
   return states;
 }
 
-/** 默认落地步骤：最靠后的已完成步骤的下一步；全完成时停在最后一步 */
-export function defaultStep(states: readonly StepState[]): IntakeStep {
-  const firstIncomplete = states.find((s) => !s.done);
-  return firstIncomplete ? firstIncomplete.step : INTAKE_STEPS[INTAKE_STEPS.length - 1]!;
+/**
+ * 默认落地步骤：总是第 1 步（导入资料）。
+ *
+ * 为什么不落到「最靠后的未完成步骤」：那样新建/重开时会直接跳到中间，
+ * 用户看不出前面几步做了什么、为什么被跳过了。从头走一遍更直白；
+ * 已经完成的步骤仍可从顶部 stepper 直接点进去。
+ */
+export function defaultStep(_states?: readonly StepState[]): IntakeStep {
+  return INTAKE_STEPS[0]!;
 }
 
 export function isIntakeStep(value: string): value is IntakeStep {
@@ -288,9 +293,24 @@ export function isIntakeStep(value: string): value is IntakeStep {
 }
 
 /** 访问校验：返回 ok 或原因（用于 URL 手输时的重定向） */
+/**
+ * 越权重定向的落点：最靠后的可访问步骤。
+ *
+ * 与 defaultStep 的区别：defaultStep 是「入口落地」（总第 1 步，让人从头看），
+ * 这里要「尽量靠近用户想去的步骤」——想去 confirm 但前置 analyze 未完成时，
+ * 回 analyze 比回第 1 步更合理。
+ */
+export function lastVisitableStep(states: readonly StepState[]): IntakeStep {
+  let last: IntakeStep = INTAKE_STEPS[0]!;
+  for (const s of states) {
+    if (s.visitable) last = s.step;
+  }
+  return last;
+}
+
 export function canVisit(states: readonly StepState[], step: IntakeStep): { ok: true } | { ok: false; reason: string; fallback: IntakeStep } {
   const target = states.find((s) => s.step === step);
-  const fallback = defaultStep(states);
+  const fallback = lastVisitableStep(states);
   if (!target) return { ok: false, reason: "未知步骤", fallback };
   if (target.visitable) return { ok: true };
   return { ok: false, reason: target.reason ?? "前置步骤未完成", fallback };
