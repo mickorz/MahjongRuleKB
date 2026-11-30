@@ -2023,6 +2023,114 @@ async function applyChanges() {
   toast("应用失败，见上方原因");
 }
 
+/* ---------- 内容卡片：配置面板（T4） ---------- */
+
+/** 片段徐章（只对变体自有片段显示，基座继承卡标了也是噪声） */
+function segBadges(seg) {
+  const out = [];
+  const isVariantOwn = seg.lineage === "modified" || seg.lineage === "added";
+  if (!isVariantOwn) return out;
+  if (seg.lineage === "modified") out.push("修改");
+  if (seg.lineage === "added") out.push("新增");
+  if (seg.release_blocker_refs && seg.release_blocker_refs.length) {
+    // 待裁决单独标记，渲染时加 .warn 变体（金色），与新增/修改区分
+    out.push({ text: "待裁决 " + seg.release_blocker_refs.join("、"), warn: true });
+  }
+  if (!seg.editable) out.push("数值不可改写");
+  return out;
+}
+
+const badgeText = (b) => (typeof b === "string" ? b : b.text);
+
+/** 来源摘要：显示中文名，ID 放 title 供追溯 */
+function refSummary(seg) {
+  const refs = seg.references || {};
+  const disp = seg.refs_display || { rules: [], configs: [] };
+  const bits = [];
+  const ids = [];
+  if (disp.rules.length) {
+    bits.push("依据 " + disp.rules.map((r) => r.name).join("、"));
+    ids.push(...disp.rules.map((r) => r.id));
+  }
+  if (disp.configs.length) {
+    const fromBase = seg.lineage === "default_inherited" || seg.lineage === "explicit_inherited";
+    bits.push(fromBase ? "基类固定值，不可改" : "萧山改写值");
+    ids.push(...disp.configs.map((c) => c.id));
+  }
+  return { text: bits.join(" · ") || "无引用", ids, evidence: refs.source_evidence_refs || [] };
+}
+
+/** 该项是否可编辑：只认 lineage + editable，不再按「是不是配置」排除 */
+const slotEditable = (slot) => slot.editable && (slot.lineage === "modified" || slot.lineage === "added");
+
+/**
+ * 配置面板：多个配置项合成一张 mg-panel，内部自适应网格。
+ * 每个配置项自带 data-seg-id，只编辑「值」；prefix（配置名 + 分隔符）原样保留。
+ */
+function renderConfigPanel(group) {
+  const panel = document.createElement("section");
+  panel.className = "mg-panel config-panel";
+  panel.dataset.groupKey = group.key;
+
+  const head = document.createElement("header");
+  head.className = "mg-bar";
+  const wrap = document.createElement("div");
+  wrap.className = "mg-bar-title";
+  const d = document.createElement("span");
+  d.className = "mg-bar-d slate";
+  const t = document.createElement("span");
+  t.className = "mg-bar-t";
+  t.textContent = group.title;
+  const c = document.createElement("span");
+  c.className = "mg-bar-c";
+  c.textContent = "×" + group.slots.length;
+  wrap.append(d, t, c);
+  head.appendChild(wrap);
+  panel.appendChild(head);
+
+  const grid = document.createElement("div");
+  grid.className = "mg-config-grid";
+  for (const slot of group.slots) {
+    const row = document.createElement("div");
+    row.className = "mg-row";
+    row.dataset.lineage = slot.lineage;
+
+    const key = document.createElement("span");
+    key.className = "mg-key";
+    key.textContent = slot.prefix ? slot.prefix.replace(/[：:]$/, "") : slot.raw;
+
+    const val = document.createElement("span");
+    val.className = "mg-val";
+    if (slotEditable(slot)) {
+      // 可编辑节点用纯文本：不做 ID 转中文名，否则提交会把规则 ID 写坏（4.3）
+      val.textContent = slot.text;
+      val.contentEditable = "true";
+      val.title = "点击即可直接修改这一项的值";
+      val.spellcheck = false;
+      val.dataset.segId = slot.segment_id;
+      val.onblur = () => {
+        const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
+        if (next !== slot.raw) markEdited(slot.segment_id, next, slot.raw);
+      };
+    } else {
+      renderRich(val, slot.text);
+    }
+    row.append(key, val);
+
+    const badges = segBadges(slot);
+    const refs = refSummary(slot);
+    const note = document.createElement("span");
+    note.className = "mg-row-note" + (badges.length ? " warn" : "");
+    note.textContent = badges.length ? badges.map(badgeText).join(" · ") : refs.text;
+    if (refs.ids.length) note.title = refs.ids.join("、");
+    row.appendChild(note);
+
+    grid.appendChild(row);
+  }
+  panel.appendChild(grid);
+  return panel;
+}
+
 async function loadDoc(variant) {
   const res = await fetch("/api/doc/" + variant);
   if (!res.ok) {
@@ -2065,9 +2173,7 @@ async function loadDoc(variant) {
   toc.innerHTML = "";
   let segCount = 0;
 
-  let cfgGrid = null;
   for (const block of doc.blocks) {
-    cfgGrid = null;
     const chap = document.createElement("section");
     chap.className = "chapter";
     chap.dataset.section = block.section_id;
@@ -2098,60 +2204,28 @@ async function loadDoc(variant) {
     row.onclick = () => scrollToSection(block.section_id);
     toc.appendChild(row);
 
-    for (const seg of block.segments) {
-      segCount += 1;
-      const isConfig = seg.references.config_refs.length > 0 && seg.references.rule_refs.length === 0;
+    segCount += block.segments.length;
+    for (const group of block.groups) {
+      if (group.kind === "configPanel") {
+        chap.appendChild(renderConfigPanel(group));
+        continue;
+      }
+      for (const slot of group.slots) {
+      // T4：规则槽位暂以原文渲染旧卡片，T5 换成规则卡
+      const seg = { ...slot, text: slot.raw };
       const div = document.createElement("div");
       div.dataset.lineage = seg.lineage;
 
-      // 徽章：只在变体自有片段上显示（基座继承卡本就不可编辑，标了也是噪声）
-      const isVariantOwn = seg.lineage === "modified" || seg.lineage === "added";
-      const badges = [];
-      if (isVariantOwn) {
-        if (seg.lineage === "modified") badges.push("修改");
-        if (seg.lineage === "added") badges.push("新增");
-        if (seg.release_blocker_refs && seg.release_blocker_refs.length) {
-          // 待裁决单独标记，渲染时加 .warn 变体（金色），与新增/修改区分
-          badges.push({ text: "待裁决 " + seg.release_blocker_refs.join("、"), warn: true });
-        }
-        if (!seg.editable) badges.push("数值不可改写");
-      }
+      const badges = segBadges(seg);
 
       let p;
-      if (isConfig) {
-        // 配置：拆成 label / value 两列
-        div.className = "cfgcard";
-        const row = document.createElement("div");
-        row.className = "cc-row";
-        const raw = seg.text.replace(/^s+/, "");
-        const idx = raw.search(/[：:]/);
-        const label = idx > 0 ? raw.slice(0, idx) : raw;
-        const value = idx > 0 ? raw.slice(idx + 1).trim() : "";
-        const cl = document.createElement("span");
-        cl.className = "cl";
-        cl.textContent = label;
-        row.appendChild(cl);
-        if (badges.length) {
-          const note = document.createElement("span");
-          note.className = "cv-note";
-          note.textContent = badges.map((b) => (typeof b === "string" ? b : b.text)).join(" · ");
-          row.appendChild(note);
-        }
-        const cv = document.createElement("span");
-        cv.className = "cv";
-        renderRich(cv, value);
-        row.appendChild(cv);
-        div.appendChild(row);
-        // 配置卡不再单独挂 body：p 置为 null，后续逻辑跳过
-        p = null;
-      } else {
+      {
         div.className = "seg" + (seg.editable ? "" : " locked");
         if (badges.length) {
           const head = document.createElement("div");
           head.className = "seg-head";
           for (const b of badges) {
-            const label = typeof b === "string" ? b : b.text;
-            const node = badge(label);
+            const node = badge(badgeText(b));
             if (typeof b === "object" && b.warn) node.classList.add("warn");
             head.appendChild(node);
           }
@@ -2159,9 +2233,11 @@ async function loadDoc(variant) {
         }
         p = document.createElement("span");
         p.className = "seg-body";
-        renderRich(p, seg.text);
+        // 可编辑节点一律纯文本（4.3）：renderRich 会把规则 ID 换成中文名，提交即写坏原文
+        if (slotEditable(seg)) p.textContent = seg.text;
+        else renderRich(p, seg.text);
       }
-      const editableNow = !isConfig && seg.editable && (seg.lineage === "modified" || seg.lineage === "added");
+      const editableNow = slotEditable(seg);
       if (p && editableNow) {
         p.contentEditable = "true";
         p.className = "editable";
@@ -2185,47 +2261,25 @@ async function loadDoc(variant) {
       if (p) div.appendChild(p);
 
       // 来源脚注：显示中文名而不是字段 ID；ID 放 title 供追溯
-      const refs = seg.references || {};
-      const disp = seg.refs_display || { rules: [], configs: [] };
-      const refBits = [];
-      const refIds = [];
-      if (disp.rules.length) {
-        refBits.push("依据 " + disp.rules.map((r) => r.name).join("、"));
-        refIds.push(...disp.rules.map((r) => r.id));
-      }
-      if (disp.configs.length) {
-        const fromBase = seg.lineage === "default_inherited" || seg.lineage === "explicit_inherited";
-        refBits.push(fromBase ? "基类固定值，不可改" : "萧山改写值");
-        refIds.push(...disp.configs.map((c) => c.id));
-      }
-      const evidence = refs.source_evidence_refs || [];
+      const refs = refSummary(seg);
       const foot = document.createElement("div");
       foot.className = "seg-foot";
       const summary = document.createElement("span");
       summary.className = "seg-foot-line";
-      summary.textContent = refBits.join(" · ") || "无引用";
-      if (refIds.length) summary.title = refIds.join("、");
+      summary.textContent = refs.text;
+      if (refs.ids.length) summary.title = refs.ids.join("、");
       foot.appendChild(summary);
-      if (evidence.length) {
+      if (refs.evidence.length) {
         const more = document.createElement("div");
         more.className = "seg-foot-ev";
         more.hidden = true;
-        more.textContent = "原文证据：" + evidence.join("；");
+        more.textContent = "原文证据：" + refs.evidence.join("；");
         foot.appendChild(more);
         summary.classList.add("clickable");
         summary.onclick = (ev) => { ev.stopPropagation(); more.hidden = !more.hidden; };
       }
       div.appendChild(foot);
-      if (isConfig) {
-        if (!cfgGrid) {
-          cfgGrid = document.createElement("div");
-          cfgGrid.className = "cfg-grid";
-          chap.appendChild(cfgGrid);
-        }
-        cfgGrid.appendChild(div);
-      } else {
-        cfgGrid = null;
-        chap.appendChild(div);
+      chap.appendChild(div);
       }
     }
     body.appendChild(chap);

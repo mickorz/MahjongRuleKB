@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { createWorkbenchServer, hostAllowed, projectDocument, resolveRoute } from "../../server/app.ts";
+import { viewerHtml } from "../../server/viewer.ts";
 
 const doc = (variant: string) => ({
   ruleset_id: variant === "hangzhou" ? "hangzhou-friends-4p" : "xiaoshan-friends-4p",
@@ -248,6 +249,25 @@ describe("W3-1 文档投影", () => {
     expect(block.groups[0].slots).toHaveLength(2);
     expect(block.groups[1].slots).toHaveLength(1);
     rmSync(kb, { recursive: true, force: true });
+  });
+});
+
+describe("T4 配置面板接线", () => {
+  const html = viewerHtml({});
+
+  it("客户端脚本包含配置面板分发与渲染", () => {
+    expect(html).toContain(`group.kind === "configPanel"`);
+    expect(html).toContain("function renderConfigPanel(group)");
+    expect(html).toContain("mg-config-grid");
+  });
+
+  it("编辑判定不再按「是不是配置」排除", () => {
+    expect(html).not.toContain("!isConfig &&");
+    expect(html).toContain("const slotEditable = (slot) => slot.editable &&");
+  });
+
+  it("可编辑节点用纯文本，不走 renderRich（防 ID 被写成中文名）", () => {
+    expect(html).toContain("if (slotEditable(seg)) p.textContent = seg.text;");
   });
 });
 

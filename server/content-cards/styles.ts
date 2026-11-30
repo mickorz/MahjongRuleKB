@@ -42,6 +42,18 @@ export const CARD_CSS = `
   .mg-rows.stack .mg-key { width: 118px; }
   .mg-val { flex: 1; min-width: 0; font: 13px/1.6 var(--serif); color: var(--ink); }
 
+  /* 配置面板：多配置项合成一张卡，列数按容器自适应（≤900px 强制单列） */
+  .mg-config-grid {
+    display: grid; gap: 8px 22px; margin: 2px 0 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  }
+  @media (max-width: 900px) { .mg-config-grid { grid-template-columns: 1fr; } }
+  .mg-config-grid .mg-key { width: auto; min-width: 96px; }
+  .mg-row-note { flex: none; font: 11px/1.5 var(--sans); color: var(--ink-3); }
+  .mg-row-note.warn { color: var(--gold-deep); }
+  .mg-val[contenteditable]:hover { background: var(--gold-wash); border-radius: 4px; }
+  .mg-val[contenteditable]:focus { outline: none; background: var(--gold-wash); border-radius: 4px; box-shadow: 0 0 0 2px var(--gold-soft); }
+
   /* 列表：带序号，可增删 / 编辑中 */
   .mg-list { display: flex; flex-direction: column; gap: 6px; }
   .mg-list-row {
