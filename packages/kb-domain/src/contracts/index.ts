@@ -7,3 +7,4 @@ export * from "./outline.ts";
 export * from "./proposal.ts";
 export * from "./change.ts";
 export * from "./pending-question.ts";
+export * from "./rule-proposal.ts";
