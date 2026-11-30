@@ -46,7 +46,7 @@ describe("2) 按 ref 读取（必须命中登记清单）", () => {
       readEvidence(
         {
           variant: "xiaoshan",
-          ref: "rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02",
+          ref: "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02",
         },
         { root: ROOT },
       ),
@@ -57,20 +57,20 @@ describe("2) 按 ref 读取（必须命中登记清单）", () => {
 
   it("未登记的 ref → not_found，并给出可用清单", () => {
     const res = readEvidence(
-      { variant: "xiaoshan", ref: "rulebook/sources/xiaoshan/xiaoshan-rules.md#R-NOPE" },
+      { variant: "xiaoshan", ref: "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-NOPE" },
       { root: ROOT },
     );
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.error.code).toBe("not_found");
-    expect(JSON.stringify(res.error.details)).toContain("rulebook/sources/xiaoshan");
+    expect(JSON.stringify(res.error.details)).toContain("packages/rulebook/sources/xiaoshan");
   });
 });
 
 describe("3) 参数与索引", () => {
   it("rule_id 与 ref 互斥", () => {
     const both = readEvidence(
-      { variant: "xiaoshan", rule_id: "XS-R-TUODI", ref: "rulebook/sources/xiaoshan/xiaoshan-rules.md#R-CAP" },
+      { variant: "xiaoshan", rule_id: "XS-R-TUODI", ref: "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-CAP" },
       { root: ROOT },
     );
     expect(both.ok).toBe(false);
@@ -130,8 +130,8 @@ describe("5) 路径安全（resolveSourcePath 单测）", () => {
   };
 
   it("正常仓库路径通过", () => {
-    const abs = resolveSourcePath(ROOT, "rulebook/sources/xiaoshan/xiaoshan-rules.md");
-    expect(abs.replaceAll("\\", "/")).toContain("/rulebook/sources/xiaoshan/xiaoshan-rules.md");
+    const abs = resolveSourcePath(ROOT, "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md");
+    expect(abs.replaceAll("\\", "/")).toContain("/packages/rulebook/sources/xiaoshan/xiaoshan-rules.md");
   });
 
   it("绝对路径被拒", () => {
@@ -140,18 +140,18 @@ describe("5) 路径安全（resolveSourcePath 单测）", () => {
   });
 
   it("路径穿越被拒", () => {
-    expectCode(() => resolveSourcePath(ROOT, "rulebook/sources/../../package.json"), "path_escape");
+    expectCode(() => resolveSourcePath(ROOT, "packages/rulebook/sources/../../package.json"), "path_escape");
     expectCode(() => resolveSourcePath(ROOT, "../package.json"), "path_escape");
-    expectCode(() => resolveSourcePath(ROOT, "rulebook/sources/x/../../../package.json"), "path_escape");
+    expectCode(() => resolveSourcePath(ROOT, "packages/rulebook/sources/x/../../../package.json"), "path_escape");
   });
 
   it("sources 之外被拒", () => {
     expectCode(() => resolveSourcePath(ROOT, "package.json"), "outside_sources");
-    expectCode(() => resolveSourcePath(ROOT, "rulebook/specs/base/hangzhou/manifest.yaml"), "outside_sources");
+    expectCode(() => resolveSourcePath(ROOT, "packages/rulebook/specs/base/hangzhou/manifest.yaml"), "outside_sources");
   });
 
   it("不存在的文件被拒", () => {
-    expectCode(() => resolveSourcePath(ROOT, "rulebook/sources/nope.md"), "not_a_file");
+    expectCode(() => resolveSourcePath(ROOT, "packages/rulebook/sources/nope.md"), "not_a_file");
   });
 });
 

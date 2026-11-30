@@ -11,7 +11,7 @@ export const refs = (
   requirement_refs: [],
   rule_refs: rules,
   config_refs: configs,
-  source_evidence_refs: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
+  source_evidence_refs: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
 });
 
 export const segment = (id: string, overrides: Partial<Segment> = {}): Segment => ({

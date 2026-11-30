@@ -1,7 +1,7 @@
 // Rule Copilot 查询层：公共契约（类型 + Zod Schema）
 //
 // 边界（第一批）：
-// - 只读。数据源是 LoadedRuleset（rulebook/specs/**），不是 RuleSetView，也不是 compiled/**。
+// - 只读。数据源是 LoadedRuleset（packages/rulebook/specs/**），不是 RuleSetView，也不是 compiled/**。
 // - 不改 compiler/、不改 studio/pipeline/read-ruleset.ts、不参与文档生成。
 //
 // 设计要点：
@@ -192,7 +192,7 @@ export type QueryError = z.infer<typeof queryErrorSchema>;
 export const citationSchema = z.object({
   kind: z.enum(["rule", "config", "source", "unresolved", "segment"]),
   id: z.string(),
-  /** 可点击定位的锚点，例如 "rulebook/sources/xiaoshan/xiaoshan-rules.md#L68" */
+  /** 可点击定位的锚点，例如 "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#L68" */
   locator: z.string().optional(),
 });
 export type Citation = z.infer<typeof citationSchema>;

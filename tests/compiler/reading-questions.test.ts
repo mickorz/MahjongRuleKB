@@ -32,7 +32,7 @@ describe("W1 阅读验收问题清单", () => {
   });
 
   it("rule_refs 必须指向杭州规则集中真实存在的规则或配置", () => {
-    const rs = loadRuleset("rulebook/specs/base/hangzhou", "base");
+    const rs = loadRuleset("packages/rulebook/specs/base/hangzhou", "base");
     const known = new Set<string>([
       ...rs.rules.map((r) => r.meta.id),
       ...rs.config.map((c) => c.id),
@@ -44,7 +44,7 @@ describe("W1 阅读验收问题清单", () => {
   });
 
   it("依赖未决项的题必须显式标注（否则会污染通过率）", () => {
-    const rs = loadRuleset("rulebook/specs/base/hangzhou", "base");
+    const rs = loadRuleset("packages/rulebook/specs/base/hangzhou", "base");
     const blocked = new Set(rs.rules.filter((r) => r.meta.release_blocker && r.meta.status !== "confirmed").map((r) => r.meta.id));
     for (const q of list) {
       const touchesBlocker = q.rule_refs.some((r) => blocked.has(r));

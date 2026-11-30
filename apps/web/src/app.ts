@@ -9,23 +9,23 @@ import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SECTION_TITLES } from "../packages/studio-runtime/src/pipeline/render.ts";
+import { SECTION_TITLES } from "../../../packages/studio-runtime/src/pipeline/render.ts";
 import { viewerHtml } from "./viewer.ts";
 import { galleryHtml } from "./gallery.ts";
-import { addMutation, createSession } from "../packages/studio-runtime/src/edit/session.ts";
-import { applySession } from "../packages/studio-runtime/src/edit/apply-batch.ts";
-import { checkMutation, computeBaseRevision, mutationSchema, mutationToProposalInput } from "../packages/studio-runtime/src/edit/mutation.ts";
-import { documentSchema } from "../packages/kb-domain/src/contracts/document.ts";
-import { applyDocumentProposal } from "../packages/studio-runtime/src/transaction/apply.ts";
+import { addMutation, createSession } from "../../../packages/studio-runtime/src/edit/session.ts";
+import { applySession } from "../../../packages/studio-runtime/src/edit/apply-batch.ts";
+import { checkMutation, computeBaseRevision, mutationSchema, mutationToProposalInput } from "../../../packages/studio-runtime/src/edit/mutation.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { applyDocumentProposal } from "../../../packages/studio-runtime/src/transaction/apply.ts";
 import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revisions.ts";
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
-import { READ_ONLY_TOOLS } from "../packages/studio-runtime/src/assistant/tools.ts";
-import { keywordOf, runAssistant, type ChatMessage } from "../packages/studio-runtime/src/assistant/runtime.ts";
-import { loadModelTiers } from "../packages/studio-runtime/src/generate/model-tiers.ts";
-import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../packages/studio-runtime/src/assistant/llm-client.ts";
-import { getConfig } from "../packages/studio-runtime/src/query/configs.ts";
-import { searchRules } from "../packages/studio-runtime/src/query/rules.ts";
+import { READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
+import { loadModelTiers } from "../../../packages/studio-runtime/src/generate/model-tiers.ts";
+import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import { getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
+import { searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const variantPattern = /^[a-z][a-z0-9-]*$/;
 

@@ -1,7 +1,7 @@
 // 助手改稿提案的纯函数：JSON 抽取与校验（不触发网络）
 import { describe, it, expect } from "vitest";
 
-import { extractJson, validateProposal, EditProposalError } from "../../server/assistant.ts";
+import { extractJson, validateProposal, EditProposalError } from "../../apps/web/src/assistant.ts";
 
 describe("助手改稿提案：JSON 抽取", () => {
   it("裸 JSON 直接解析", () => {

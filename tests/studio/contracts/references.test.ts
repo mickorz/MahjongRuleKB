@@ -28,8 +28,8 @@ describe("引用类型隔离", () => {
   });
 
   it("原文证据必须位于 rulebook/sources 下", () => {
-    expect(sourceEvidenceRefsSchema.safeParse(["rulebook/sources/hangzhou/x.md"]).success).toBe(true);
-    expect(sourceEvidenceRefsSchema.safeParse(["rulebook/sources/hangzhou/x.md#2.3.3"]).success).toBe(true);
+    expect(sourceEvidenceRefsSchema.safeParse(["packages/rulebook/sources/hangzhou/x.md"]).success).toBe(true);
+    expect(sourceEvidenceRefsSchema.safeParse(["packages/rulebook/sources/hangzhou/x.md#2.3.3"]).success).toBe(true);
     expect(sourceEvidenceRefsSchema.safeParse(["docs/x.md"]).success).toBe(false);
     expect(sourceEvidenceRefsSchema.safeParse(["../outside.md"]).success).toBe(false);
   });

@@ -102,7 +102,7 @@ export const READ_ONLY_TOOLS: ToolSpec[] = [
       {
         variant: str("规则集目录名"),
         rule_id: str("从这张卡的已登记证据里选"),
-        ref: str("已登记的证据引用，形如 rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"),
+        ref: str("已登记的证据引用，形如 packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"),
         index: num("rule_id 有多条证据时选第几条，默认 0"),
         max_chars: num("返回字符数上限，默认 1200"),
       },

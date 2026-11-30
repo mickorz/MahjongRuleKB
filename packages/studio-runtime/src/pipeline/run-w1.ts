@@ -76,7 +76,7 @@ export async function runW1(options: RunW1Options = {}): Promise<RunW1Result> {
     ruleset_id: ruleset.rulesetId,
     ruleset_version: ruleset.version,
     content_hash: (ruleset as { contentHash?: string }).contentHash ?? "0".repeat(64),
-    dir: "rulebook/specs/base/hangzhou",
+    dir: "packages/rulebook/specs/base/hangzhou",
     outline,
     model: resolved.model ?? "none",
     prompt_version: "assemble-1",

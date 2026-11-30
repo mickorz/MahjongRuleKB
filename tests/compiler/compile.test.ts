@@ -42,10 +42,10 @@ function loadCompiled(dir: string) {
   return { rules, config, configUi, manifest, index };
 }
 
-describe("rulebook/compiled/xiaoshan", () => {
-  const c = loadCompiled("rulebook/compiled/xiaoshan");
-  const base = loadRuleset("rulebook/specs/base/hangzhou");
-  const variant = loadRuleset("rulebook/specs/variants/xiaoshan");
+describe("packages/rulebook/compiled/xiaoshan", () => {
+  const c = loadCompiled("packages/rulebook/compiled/xiaoshan");
+  const base = loadRuleset("packages/rulebook/specs/base/hangzhou");
+  const variant = loadRuleset("packages/rulebook/specs/variants/xiaoshan");
 
   it("规则总数 = 杭州 N + 萧山 added b（inherited 不生成新卡，modified 替换不加数）", () => {
     const added = variant.rules.filter((r) => r.meta.origin === "variant" && r.meta.change_type === "added").length;
@@ -138,9 +138,9 @@ describe("rulebook/compiled/xiaoshan", () => {
   });
 });
 
-describe("rulebook/compiled/hangzhou", () => {
+describe("packages/rulebook/compiled/hangzhou", () => {
   it("pass-through：61 张卡，releasable=true", () => {
-    const c = loadCompiled("rulebook/compiled/hangzhou");
+    const c = loadCompiled("packages/rulebook/compiled/hangzhou");
     expect(c.rules.length).toBe(61);
     expect(c.manifest.releasable).toBe(true);
     expect(Object.keys(c.index.rule_aliases)).toHaveLength(0);

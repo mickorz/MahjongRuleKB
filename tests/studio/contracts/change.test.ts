@@ -52,7 +52,7 @@ describe("Change 契约", () => {
   it("archived 必须有 archive_path，非 archived 不得有", () => {
     expect(changeSchema.safeParse({ ...change, status: "archived" }).success).toBe(false);
     expect(
-      changeSchema.safeParse({ ...change, status: "archived", archive_path: "rulebook/changes/archive/2026-11-24-CHG-001" })
+      changeSchema.safeParse({ ...change, status: "archived", archive_path: "packages/rulebook/changes/archive/2026-11-24-CHG-001" })
         .success,
     ).toBe(true);
     expect(changeSchema.safeParse({ ...change, archive_path: "x" }).success).toBe(false);

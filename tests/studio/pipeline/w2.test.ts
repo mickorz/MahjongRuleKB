@@ -150,8 +150,8 @@ describe("W2-2 继承复用", () => {
   });
 
   const variantRules: VariantRule[] = [
-    { id: "XS-R-ZHUANGJIA-02", name: "连庄与换庄", body: "- **触发**：连庄时\n- **结果**：牢数+1", origin: "variant", change_type: "modified", base_rule_ref: "HJ-R-LUNZHUANG", evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
-    { id: "XS-R-TUODI", name: "拖底", body: "- **触发**：大结算\n- **结果**：净分按 200 计", origin: "variant", change_type: "added", evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
+    { id: "XS-R-ZHUANGJIA-02", name: "连庄与换庄", body: "- **触发**：连庄时\n- **结果**：牢数+1", origin: "variant", change_type: "modified", base_rule_ref: "HJ-R-LUNZHUANG", evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
+    { id: "XS-R-TUODI", name: "拖底", body: "- **触发**：大结算\n- **结果**：净分按 200 计", origin: "variant", change_type: "added", evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
   ];
 
   const baseBinding = { ruleset_version: "1.2.0", content_hash: "a".repeat(64), document_version: 0 };
@@ -275,7 +275,7 @@ describe("W2-6 三视图", () => {
 
   it("差异视图只列 modified / added，且带基座原文", async () => {
     const variantRules: VariantRule[] = [
-      { id: "XS-R-ZHUANGJIA-02", name: "连庄与换庄", body: "- **触发**：连庄\n- **结果**：牢数+1", origin: "variant", change_type: "modified", base_rule_ref: "HJ-R-LUNZHUANG", evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
+      { id: "XS-R-ZHUANGJIA-02", name: "连庄与换庄", body: "- **触发**：连庄\n- **结果**：牢数+1", origin: "variant", change_type: "modified", base_rule_ref: "HJ-R-LUNZHUANG", evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] },
     ];
     const res = await generateVariantWithProvider(
       baseDoc,
@@ -295,7 +295,7 @@ describe("W2-6 三视图", () => {
     const res = await generateVariantWithProvider(
       baseDoc,
       { rulesetId: "xiaoshan-friends-4p", version: "0.3.0", rules: [], configs: [] },
-      [{ id: "XS-R-TUODI", name: "拖底", body: "- **触发**：大结算\n- **结果**：净分按 200 计", origin: "variant", change_type: "added", evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] }],
+      [{ id: "XS-R-TUODI", name: "拖底", body: "- **触发**：大结算\n- **结果**：净分按 200 计", origin: "variant", change_type: "added", evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"], depends_on: [] }],
       outline,
       new EchoGenerator(),
       { templateVersion: outline.template_version, variant: "xiaoshan", baseBinding: { ruleset_version: "1.2.0", content_hash: "a".repeat(64), document_version: 0 } },

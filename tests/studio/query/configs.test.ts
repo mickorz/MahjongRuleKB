@@ -157,15 +157,15 @@ describe("10) 来源：路径可定位 / 标签不可定位", () => {
   });
 
   it("classifyConfigSource 对仓库路径给出可定位 ref", () => {
-    const view = classifyConfigSource("rulebook/sources/hangzhou/hangzhou-core-flow.md", ROOT);
+    const view = classifyConfigSource("packages/rulebook/sources/hangzhou/hangzhou-core-flow.md", ROOT);
     expect(view.source_resolvable).toBe(true);
-    expect(view.source_ref?.file).toBe("rulebook/sources/hangzhou/hangzhou-core-flow.md");
+    expect(view.source_ref?.file).toBe("packages/rulebook/sources/hangzhou/hangzhou-core-flow.md");
     expect(view.source_ref?.line).toBeGreaterThan(0);
   });
 
   it("空来源与不存在的路径都不抛错", () => {
     expect(classifyConfigSource(undefined, ROOT).source_resolvable).toBe(false);
-    expect(classifyConfigSource("rulebook/sources/nope.md", ROOT).source_resolvable).toBe(false);
+    expect(classifyConfigSource("packages/rulebook/sources/nope.md", ROOT).source_resolvable).toBe(false);
   });
 });
 
@@ -195,7 +195,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "  player_count: 4",
         "  room_type: friends",
         "sources:",
-        "  - rulebook/sources/fixture/x.md",
+        "  - packages/rulebook/sources/fixture/x.md",
         "",
       ].join(String.fromCharCode(10)),
       "utf8",
@@ -214,7 +214,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "name: A 规则",
         "scope: four_player_friend_room",
         "sources:",
-        "  - source: rulebook/sources/fixture/x.md",
+        "  - source: packages/rulebook/sources/fixture/x.md",
         "    section: 1",
         "---",
         "# A 规则",
@@ -236,7 +236,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "scope:",
         "  room_type: friends",
         "sources:",
-        "  - rulebook/sources/fixture/x.md",
+        "  - packages/rulebook/sources/fixture/x.md",
         "",
       ].join(String.fromCharCode(10)),
       "utf8",

@@ -3,8 +3,8 @@ import { describe, it, expect } from "vitest";
 import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 import { validateRuleset } from "../../packages/compiler/src/validate.ts";
 
-describe("rulebook/specs/base/hangzhou", () => {
-  const rs = loadRuleset("rulebook/specs/base/hangzhou");
+describe("packages/rulebook/specs/base/hangzhou", () => {
+  const rs = loadRuleset("packages/rulebook/specs/base/hangzhou");
   const errs = validateRuleset(rs);
 
   it("通过全部结构校验", () => {

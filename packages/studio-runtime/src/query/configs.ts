@@ -1,6 +1,6 @@
 // Rule Copilot 查询层：配置查询（第二批）
 //
-// 数据源同 rules.ts：compiler/validator.ts 的 loadRuleset()（rulebook/specs/**）。
+// 数据源同 rules.ts：compiler/validator.ts 的 loadRuleset()（packages/rulebook/specs/**）。
 // 关键语义：
 // - 变体配置项 change_type=inherited 时不填 value，生效值取基座对应项（base_rule_ref）；
 // - 变体未覆盖的基座配置在变体视图里同样可见（继承），并标 inherited_from；
@@ -71,7 +71,7 @@ interface SourceView {
 
 /**
  * 配置来源两种形态：
- * 1) 仓库相对路径（rulebook/sources/...）→ 可定位
+ * 1) 仓库相对路径（packages/rulebook/sources/...）→ 可定位
  * 2) 展示标签（「1.1 配置表」「推导」）→ 不可定位，原样展示
  */
 export function classifyConfigSource(source: string | undefined, root: string): SourceView {

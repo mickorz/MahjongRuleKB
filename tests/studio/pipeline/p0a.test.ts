@@ -44,7 +44,7 @@ describe("Stage 1 读取规则集", () => {
     const rs = readBaseRuleSet();
     const rule = rs.rules.find((r) => r.id === "HJ-R-LUNZHUANG")!;
     expect(rule.evidence.length).toBeGreaterThan(0);
-    for (const e of rule.evidence) expect(e.startsWith("rulebook/sources/")).toBe(true);
+    for (const e of rule.evidence) expect(e.startsWith("packages/rulebook/sources/")).toBe(true);
   });
 
   it("槽位提取可用", () => {

@@ -1,8 +1,8 @@
 // 内容分组投影单测：分组边界、槽位解析、编辑前缀保真、全局顺序不变量
 import { describe, it, expect } from "vitest";
 
-import { projectBlocks } from "../../server/content-cards/projection.ts";
-import type { BlockInput, SegmentOut } from "../../server/content-cards/types.ts";
+import { projectBlocks } from "../../apps/web/src/content-cards/projection.ts";
+import type { BlockInput, SegmentOut } from "../../apps/web/src/content-cards/types.ts";
 
 let seq = 0;
 

@@ -1,5 +1,5 @@
 // 规则/配置 ID → 中文名（供前端把 HJ-C-RENSHU 显示成「人数」）
-// 数据源：rulebook/compiled/<variant>/ 下规则卡 front matter 的 name，
+// 数据源：packages/rulebook/compiled/<variant>/ 下规则卡 front matter 的 name，
 // 以及 config.yaml 的 id/name。按 variant 缓存，进程内只扫一次。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

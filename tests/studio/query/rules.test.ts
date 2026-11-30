@@ -228,7 +228,7 @@ describe("11) 证据三态：可定位 / 章节号不可定位 / 占位符不可
     const meta = {
       id: "HJ-R-FIXTURE",
       name: "夹具",
-      sources: [{ source: "rulebook/sources/hangzhou/hangzhou-core-flow.md", section: "{{IP_abc}}" }],
+      sources: [{ source: "packages/rulebook/sources/hangzhou/hangzhou-core-flow.md", section: "{{IP_abc}}" }],
     } as unknown as RuleMeta;
     const [ev] = classifyEvidence(meta, ROOT);
     expect(ev).toBeDefined();
@@ -277,7 +277,7 @@ describe("12) 上下文与缓存指纹", () => {
         "  player_count: 4",
         "  room_type: friends",
         "sources:",
-        "  - rulebook/sources/fixture/x.md",
+        "  - packages/rulebook/sources/fixture/x.md",
         "",
       ].join("\n"),
       "utf8",
@@ -296,7 +296,7 @@ describe("12) 上下文与缓存指纹", () => {
         "name: 夹具规则",
         "scope: four_player_friend_room",
         "sources:",
-        "  - source: rulebook/sources/fixture/x.md",
+        "  - source: packages/rulebook/sources/fixture/x.md",
         "    section: 1",
         "---",
         "# 夹具规则",

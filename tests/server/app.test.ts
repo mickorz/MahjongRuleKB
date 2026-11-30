@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkbenchServer, hostAllowed, projectDocument, resolveRoute } from "../../server/app.ts";
-import { viewerHtml } from "../../server/viewer.ts";
+import { createWorkbenchServer, hostAllowed, projectDocument, resolveRoute } from "../../apps/web/src/app.ts";
+import { viewerHtml } from "../../apps/web/src/viewer.ts";
 
 const doc = (variant: string) => ({
   ruleset_id: variant === "hangzhou" ? "hangzhou-friends-4p" : "xiaoshan-friends-4p",
@@ -34,7 +34,7 @@ const doc = (variant: string) => ({
             requirement_refs: [],
             rule_refs: ["XS-R-ZHUANGJIA-02"],
             config_refs: [],
-            source_evidence_refs: ["rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"],
+            source_evidence_refs: ["packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"],
           },
           base_rule_ref: "HJ-R-LUNZHUANG",
         },
@@ -43,7 +43,7 @@ const doc = (variant: string) => ({
         requirement_refs: [],
         rule_refs: ["XS-R-ZHUANGJIA-02"],
         config_refs: [],
-        source_evidence_refs: ["rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"],
+        source_evidence_refs: ["packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#R-BANK-02"],
       },
     },
   ],

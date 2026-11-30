@@ -1,6 +1,6 @@
 // Rule Copilot 查询层：规则检索与详情（第一批）
 //
-// 数据源：compiler/validator.ts 的 loadRuleset()（读 rulebook/specs/**），
+// 数据源：compiler/validator.ts 的 loadRuleset()（读 packages/rulebook/specs/**），
 // 槽位解析：studio/pipeline/read-ruleset.ts 的 cardSlots()。
 // 两者都是只读复用，不改编译器、不改文档生成流程。
 //
@@ -54,7 +54,7 @@ export interface RuleRecord {
   /** 原样保留的 front matter（ruleMetaSchema 解析结果） */
   meta: RuleMeta;
   body: string;
-  /** 仓库相对路径，如 rulebook/specs/variants/xiaoshan/guize/xs-r-tuodi.md */
+  /** 仓库相对路径，如 packages/rulebook/specs/variants/xiaoshan/guize/xs-r-tuodi.md */
   file: string;
   slots: Array<{ slot: string; text: string }>;
 }
@@ -330,7 +330,7 @@ const SECTION_ANCHOR_PATTERN = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$/;
 const SOURCE_PREFIX = `${PATHS.sourcesDir}/`;
 
 /**
- * source 必须是 rulebook/sources/ 下的仓库相对路径；section 三种形态：
+ * source 必须是 packages/rulebook/sources/ 下的仓库相对路径；section 三种形态：
  * 1) 锚点（萧山 R-BANK-02）→ 可定位，带行号
  * 2) 标题文本 → 可定位
  * 3) 章节号 / {{IP_xxx}} 占位符 → 不可定位，只给 label

@@ -27,7 +27,7 @@ const rule = (id: string, over: Partial<VariantRule> = {}): VariantRule => ({
   name: id,
   body: "- **结果**：x",
   origin: "variant",
-  evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"],
+  evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#1.1"],
   depends_on: [],
   ...over,
 });

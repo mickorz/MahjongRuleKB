@@ -23,7 +23,7 @@ const baseInput = {
   ruleset_id: "hangzhou-friends-4p",
   ruleset_version: "1.2.0",
   content_hash: HASH,
-  dir: "rulebook/specs/base/hangzhou",
+  dir: "packages/rulebook/specs/base/hangzhou",
   outline,
   model: "stub-1",
   prompt_version: "p1",
@@ -105,12 +105,12 @@ describe("W0-5 输入锁定", () => {
   });
 
   it("杭州与萧山使用不同规则集时 input_hash 不同", () => {
-    const hz = buildInputLock({ ...baseInput, dir: "rulebook/specs/base/hangzhou" });
+    const hz = buildInputLock({ ...baseInput, dir: "packages/rulebook/specs/base/hangzhou" });
     const xs = buildInputLock({
       ...baseInput,
       ruleset_id: "xiaoshan-friends-4p",
       ruleset_version: "0.3.0",
-      dir: "rulebook/specs/variants/xiaoshan",
+      dir: "packages/rulebook/specs/variants/xiaoshan",
     });
     expect(hz.input_hash).not.toBe(xs.input_hash);
     expect(hz.config_hash).not.toBe(xs.config_hash);

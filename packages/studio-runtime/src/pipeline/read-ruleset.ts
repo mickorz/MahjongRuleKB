@@ -7,7 +7,7 @@ export interface RuleSummary {
   id: string;
   type: string;
   name: string;
-  /** 原文证据引用：rulebook/sources/...#section */
+  /** 原文证据引用：packages/rulebook/sources/...#section */
   evidence: string[];
   /** 正文（Markdown 槽位文本） */
   body: string;

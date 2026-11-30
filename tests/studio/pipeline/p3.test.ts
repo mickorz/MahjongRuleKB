@@ -94,7 +94,7 @@ describe("P3 审计哈希链", () => {
     const first = appendAudit(kb, { actor: "stage", action: "document.generate", subject: "hangzhou-friends-4p" });
     expect(first.seq).toBe(1);
     expect(first.prev_hash).toBe("0".repeat(64));
-    const second = appendAudit(kb, { actor: "transaction", action: "proposal.apply", subject: "PR-001", targets: ["rulebook/specs/base/hangzhou/guize/x.md"] });
+    const second = appendAudit(kb, { actor: "transaction", action: "proposal.apply", subject: "PR-001", targets: ["packages/rulebook/specs/base/hangzhou/guize/x.md"] });
     expect(second.seq).toBe(2);
     expect(second.prev_hash).toBe(first.hash);
     expect(verifyAudit(kb).ok).toBe(true);
@@ -146,7 +146,7 @@ describe("P3 基座升级回归", () => {
   });
 
   it("基座版本与变体锁不一致时报告问题", () => {
-    const r = checkBaseUpgrade("rulebook/specs/base/hangzhou", ["xiaoshan"]);
+    const r = checkBaseUpgrade("packages/rulebook/specs/base/hangzhou", ["xiaoshan"]);
     const tampered = { ...r.variants[0], locked_base_version: "0.0.1", version_ok: false };
     expect(tampered.version_ok).toBe(false);
   });

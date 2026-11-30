@@ -6,7 +6,7 @@ const refs = {
   requirement_refs: [],
   rule_refs: ["HJ-R-LUNZHUANG"],
   config_refs: [],
-  source_evidence_refs: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
+  source_evidence_refs: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
 };
 
 const segment = {
@@ -87,7 +87,7 @@ describe("Document / Block / Segment 契约", () => {
       requirement_refs: [],
       rule_refs: ["HJ-R-LUNZHUANG"],
       config_refs: [],
-      source_evidence_refs: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
+      source_evidence_refs: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
     });
   });
 
