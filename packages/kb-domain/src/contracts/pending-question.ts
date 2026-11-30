@@ -313,6 +313,20 @@ export function isLeaseExpired(lease: ResumeLease | null | undefined, nowIso: st
   return Date.parse(lease.lease_until) <= Date.parse(nowIso);
 }
 
+/**
+ * 终态写入（completed / cancelled / stale）是否被接受。
+ *
+ * 关键：终态不能带租约（Schema 约束），但清空租约本身不能成为绕开 fencing 的后门。
+ * 若当前状态正被某个 Worker 持约（status=resuming 且有 lease），
+ * 终态写入必须出示 >= 当前 token 的凭据；否则旧 Worker 晚完成会覆盖新 Worker 的结果。
+ *
+ * 用 >=（而非 >）：Worker 结束自己的租约是合法的。
+ */
+export function acceptsTerminalWrite(current: PendingQuestion, presentedToken: number | undefined): boolean {
+  if (!current.lease) return true; // 无人持租约，任何状态推进只看 revision
+  return presentedToken != null && presentedToken >= current.lease.lease_token;
+}
+
 /** 启动时应当自动重新排队的条目：answered 全部 + 租约过期的 resuming */
 export function needsResume(question: PendingQuestion, nowIso: string): boolean {
   if (question.status === "answered") return true;

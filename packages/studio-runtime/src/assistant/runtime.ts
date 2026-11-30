@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 
 import { collectIds, groundAnswer, type CheckedClaim } from "./grounding.ts";
 import { findTool, toolDefinitionsForModel, type ToolSpec } from "./tools.ts";
+import { ASK_USER_QUESTION_TOOL_NAME, validateQuestionnaire } from "./ask-user/core.ts";
+import type { AskUserQuestionArgs } from "../../../kb-domain/src/contracts/pending-question.ts";
 import type { ToolResult } from "../query/types.ts";
 
 export const DEFAULT_MAX_TOOL_CALLS = 8;
@@ -82,6 +84,25 @@ export interface RuntimeOptions {
   preRetrieval?: (question: string) => Promise<Array<{ tool: string; result: ToolResult<unknown> }>>;
   /** 强制走预检索（不支持 tool_calls 的模型） */
   forcePreRetrieval?: boolean;
+  /**
+   * 提问回调：模型调用 ask_user_question 时触发，由调用方负责持久化并返回 pending 信息。
+   * Runtime 不直接碰 pending 存储（分层：I/O 与会话状态由 apps/web 管理）。
+   * 不给回调时，ask 调用被当作不可用工具拒绝（保持旧行为）。
+   */
+  onAskUserQuestion?: (input: AskQuestionHookInput) => AskQuestionHookResult;
+}
+
+/** 传给 onAskUserQuestion 的快照：messages 已含 assistant tool_calls 消息 */
+export interface AskQuestionHookInput {
+  toolCallId: string;
+  args: AskUserQuestionArgs;
+  /** 完整对话历史（含刚写入的 assistant tool_calls），恢复时原样回放 */
+  messages: ChatMessage[];
+}
+
+/** 回调返回：question_id 用于前端回填答案 */
+export interface AskQuestionHookResult {
+  questionId: string;
 }
 
 export interface RuntimeToolCallLog {
@@ -103,6 +124,15 @@ export interface RuntimeResult {
   budgetExceeded: boolean;
   /** 模型名（由 client 回填，可选） */
   model?: string;
+  /**
+   * 提问挂起：模型要求用户回答，本轮结束。
+   * 调用方拿到后通过 SSE 推给前端，等 POST /api/assistant/answer 再恢复。
+   */
+  pendingQuestion?: {
+    questionId: string;
+    toolCallId: string;
+    questions: AskUserQuestionArgs["questions"];
+  };
 }
 
 const DEFAULT_SYSTEM = [
@@ -201,6 +231,7 @@ export async function runAssistant(
   let rounds = 0;
   let mode: RuntimeResult["mode"] = "tool_calls";
   let content = "";
+  let pendingQuestion: RuntimeResult["pendingQuestion"];
 
   const question = [...input.messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
@@ -283,6 +314,83 @@ export async function runAssistant(
       const calls = response.tool_calls ?? [];
       if (calls.length === 0) {
         content = response.content ?? "";
+        break;
+      }
+
+      // 提问拦截（Batch 0-A 契约）：必须在写入 assistant 消息之前判定，否则会留下孤儿 tool_call
+      const askCalls = calls.filter((call) => call.function?.name === ASK_USER_QUESTION_TOOL_NAME);
+      if (askCalls.length > 0) {
+        if (!options.onAskUserQuestion) {
+          // 无回调（或调用方未启用）：当作不可用工具，告知模型改走其它路径
+          messages.push({ role: "assistant", content: response.content, tool_calls: calls });
+          for (const call of calls) {
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.function?.name ?? "",
+              content: JSON.stringify({ ok: false, error: { code: "tool_unavailable", message: "当前环境不支持提问" } }),
+            });
+          }
+          continue;
+        }
+
+        // 唯一工具约束：同轮含其它工具则整批拒绝，不写 assistant 消息（避免孤儿 tool_call）
+        if (calls.length > 1) {
+          const names = calls.map((call) => call.function?.name ?? "");
+          emit({ type: "tool_end", name: ASK_USER_QUESTION_TOOL_NAME, ok: false, code: "ask_must_be_alone", ms: 0, citations: [] });
+          messages.push({
+            role: "user",
+            content:
+              `（系统）你在同一轮里同时调用了 ${names.join(", ")}。` +
+              "ask_user_question 必须是本轮唯一的工具调用：" +
+              "请只调用 ask_user_question，把问题一次问完；其它工具等用户回答后再调用。",
+          });
+          continue;
+        }
+
+        const call = askCalls[0]!;
+        let parsedArgs: unknown;
+        try {
+          parsedArgs = JSON.parse(call.function?.arguments ?? "{}");
+        } catch (error) {
+          messages.push({ role: "assistant", content: response.content, tool_calls: calls });
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: ASK_USER_QUESTION_TOOL_NAME,
+            content: JSON.stringify({ ok: false, error: { code: "invalid_params", message: `参数不是合法 JSON：${(error as Error).message}` } }),
+          });
+          continue;
+        }
+
+        const validation = validateQuestionnaire(parsedArgs as AskUserQuestionArgs);
+        if (!validation.ok) {
+          messages.push({ role: "assistant", content: response.content, tool_calls: calls });
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: ASK_USER_QUESTION_TOOL_NAME,
+            content: JSON.stringify({ ok: false, error: { code: "invalid_params", message: validation.message } }),
+          });
+          continue;
+        }
+
+        // 正常路径：先写 assistant 消息（快照必须包含它），再交回调用方持久化
+        messages.push({ role: "assistant", content: response.content, tool_calls: calls });
+        const hookResult = options.onAskUserQuestion({
+          toolCallId: call.id,
+          args: parsedArgs as AskUserQuestionArgs,
+          messages: messages.map((m) => ({ ...m })),
+        });
+        emit({ type: "tool_start", name: ASK_USER_QUESTION_TOOL_NAME, args: parsedArgs });
+        emit({ type: "tool_end", name: ASK_USER_QUESTION_TOOL_NAME, ok: true, ms: 0, citations: [] });
+        pendingQuestion = {
+          questionId: hookResult.questionId,
+          toolCallId: call.id,
+          questions: (parsedArgs as AskUserQuestionArgs).questions,
+        };
+        // 本轮结束：不继续其它工具，也不再请求模型
+        rounds += 1;
         break;
       }
 
@@ -382,6 +490,22 @@ export async function runAssistant(
         break;
       }
     }
+  }
+
+  // 提问挂起：本轮不产出正文，也不做收口（模型正在等人回答）
+  if (pendingQuestion) {
+    emit({ type: "final", text: "" });
+    return {
+      text: "",
+      claims: [],
+      grounded: true,
+      mode,
+      rounds,
+      toolCalls,
+      injectedIds: [...injected].sort(),
+      budgetExceeded,
+      pendingQuestion,
+    };
   }
 
   // 轮数上限也可能导致还没拿到正文：显式收口，避免空回答
