@@ -621,7 +621,8 @@ export function getRule(rawInput: unknown, options: QueryOptions = {}): ToolResu
   const snapshot = snapshotResult.data;
   const root = repoRoot(options);
 
-  const wrongSet = snapshot.context.kind === "variant" ? id.startsWith("HJ-") : id.startsWith("XS-");
+  // variant 不接受基座前缀；base 只接受基座前缀
+  const wrongSet = snapshot.context.kind === "variant" ? id.startsWith("HJ-") : !id.startsWith("HJ-");
   if (wrongSet) {
     const target = snapshot.context.kind === "variant" ? baseVariant : "对应的变体规则集";
     return {

@@ -24,6 +24,7 @@ import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistan
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { createIntakeTools } from "./intake-tools.ts";
+import { handleProposals } from "./proposals-api.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
 import {
   appendAnswerRecord,
@@ -89,6 +90,7 @@ export type ApiRoute =
   | { kind: "settings" }
   | { kind: "assistant-models" }
   | { kind: "assistant-pending" }
+  | { kind: "proposals-list" }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
   | { kind: "settings-widget"; name: "settings-lib.js" | "settings-lib.css" }
   | { kind: "fonts-css" }
@@ -111,6 +113,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
+  if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
@@ -342,6 +345,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "assistant-pending") {
       return assistantPendingList(res, kbRoot);
     }
+    if (route.kind === "proposals-list") {
+      return handleProposals(res, { kbRoot, action: "list" }, {});
+    }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, galleryHtml({ localFonts }), "text/html; charset=utf-8");
@@ -458,6 +464,24 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     if (originHost.toLowerCase() !== (req.headers.host ?? "").toLowerCase()) {
       return json(res, 403, { error: "cross_origin_denied" });
     }
+  }
+
+  // 规则/配置提案：自带 target_variant，在 variant 校验前分流
+  const proposalMatch = /^\/api\/proposals(?:\/(PR-\d{3})\/(approve|apply))?$/.exec(ctx.url.pathname);
+  if (proposalMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    const id = proposalMatch[1];
+    const verb = proposalMatch[2];
+    return handleProposals(
+      res,
+      { kbRoot: ctx.kbRoot, action: id ? (verb as "approve" | "apply") : "create", ...(id ? { proposalId: id } : {}) },
+      body,
+    );
   }
 
   // 变体资料导入：raw body（不是 JSON），必须在 readBody 之前分流

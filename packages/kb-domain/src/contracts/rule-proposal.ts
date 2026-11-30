@@ -175,8 +175,9 @@ export const ruleProposalInputSchema = z
   .superRefine((input, ctx) => {
     // operation 与 meta.change_type 必须一致（meta 内已有 change_type，两处不能打架）
     if (input.operation === "inherit") {
-      if (!input.rule_id.startsWith("XS-")) {
-        ctx.addIssue({ code: "custom", path: ["rule_id"], message: "变体卡 ID 必须以 XS- 开头" });
+      // 变体卡不得用基座前缀（HJ）
+      if (input.rule_id.startsWith("HJ-")) {
+        ctx.addIssue({ code: "custom", path: ["rule_id"], message: "变体卡 ID 不得使用基座前缀 HJ-" });
       }
       return;
     }
@@ -259,8 +260,8 @@ export const configProposalInputSchema = z
         ctx.addIssue({ code: "custom", path: ["item", "base_rule_ref"], message: "item.base_rule_ref 必须与外层一致" });
       }
     }
-    if (!input.config_id.startsWith("XS-")) {
-      ctx.addIssue({ code: "custom", path: ["config_id"], message: "变体配置 ID 必须以 XS- 开头" });
+    if (input.config_id.startsWith("HJ-")) {
+      ctx.addIssue({ code: "custom", path: ["config_id"], message: "变体配置 ID 不得使用基座前缀 HJ-" });
     }
   });
 export type ConfigProposalInput = z.infer<typeof configProposalInputSchema>;

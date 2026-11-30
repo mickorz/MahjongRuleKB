@@ -35,7 +35,11 @@ export const ruleStatuses = ["confirmed", "inferred", "unresolved", "disputed"] 
 export const changeTypes = ["inherited", "modified", "added"] as const;
 
 /** 规则 ID 格式：HJ-R-BANK-02 / XS-R-ZHUANGJIA-02；配置 ID：HJ-C-DIFEN。depends_on 可引用配置项 */
-export const ruleIdPattern = /^(HJ|XS)-[CRFKNMTPVIA]-[A-Z0-9]+(-[A-Z0-9]+)*$/;
+/** 基座规则集 ID 前缀（杭州）；其他两字母前缀留给变体（XS 萧山 / TL 桐庐 / CA 淳安 …） */
+export const BASE_RULE_ID_PREFIX = "HJ";
+
+/** 规则 ID 格式：HJ-R-BANK-02（基座）/ XS-R-ZHUANGJIA-02、TL-R-CAISHEN（变体）。前缀为任意两字母大写 */
+export const ruleIdPattern = /^[A-Z]{2}-[CRFKNMTPVIA]-[A-Z0-9]+(-[A-Z0-9]+)*$/;
 
 const sourceSchema = z.object({
   source: z.string().min(1),
@@ -43,7 +47,7 @@ const sourceSchema = z.object({
 });
 
 const commonFields = {
-  id: z.string().regex(ruleIdPattern, "规则 ID 格式应为 HJ-R-XXX 或 XS-R-XXX"),
+  id: z.string().regex(ruleIdPattern, "规则 ID 格式应为 HJ-R-XXX（基座）或 XX-R-XXX（变体）"),
   type: z.enum(ruleTypes),
   name: z.string().min(1),
   scope: z.literal("four_player_friend_room"),
@@ -93,8 +97,9 @@ export const variantRuleMetaSchema = z
         ctx.addIssue({ code: "custom", path: ["base_rule_ref"], message: `${v.change_type} 卡必须有 base_rule_ref` });
       }
     }
-    if (!v.id.startsWith("XS-")) {
-      ctx.addIssue({ code: "custom", path: ["id"], message: "variant 卡 ID 必须以 XS- 开头" });
+    // 变体卡不得用基座前缀（HJ 保留给杭州）；其余两字母前缀依变体而定
+    if (v.id.startsWith("HJ-")) {
+      ctx.addIssue({ code: "custom", path: ["id"], message: "variant 卡 ID 不得使用基座前缀 HJ-" });
     }
   });
 

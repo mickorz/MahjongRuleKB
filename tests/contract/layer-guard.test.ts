@@ -40,6 +40,8 @@ const STUDIO_IO_ALLOWLIST = new Set([
   "packages/studio-runtime/src/query/compare.ts",
   "packages/studio-runtime/src/query/sources.ts",
   "packages/studio-runtime/src/transaction/apply.ts",
+  // 规则/配置提案的原子提交：与 apply.ts 同类事务执行，目标文件是规则卡与 config.yaml
+  "packages/studio-runtime/src/transaction/apply-rule.ts",
 ]);
 
 function walk(dir: string): string[] {

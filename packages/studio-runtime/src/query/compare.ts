@@ -267,7 +267,7 @@ export function compareRules(
         if (input.scope.side === "base" && !id.startsWith("HJ-")) {
           return fail("invalid_params", `side=base 不接受配置 ID ${id}`, "基座配置形如 HJ-C-*");
         }
-        if (input.scope.side === "variant" && !id.startsWith("XS-")) {
+        if (input.scope.side === "variant" && id.startsWith("HJ-")) {
           return fail("invalid_params", `side=variant 不接受配置 ID ${id}`, "变体配置形如 XS-C-*");
         }
         const canonical = resolveConfigCanonical(variant, id, root);
@@ -296,7 +296,7 @@ export function compareRules(
         continue;
       }
 
-      if (!id.startsWith("XS-")) return fail("invalid_params", `side=variant 不接受 ${id}`, "变体规则形如 XS-R-*");
+      if (id.startsWith("HJ-")) return fail("invalid_params", `side=variant 不接受 ${id}`, "变体规则不得用基座前缀 HJ-");
       const vRecord = variant.rules.get(id);
       if (!vRecord) return fail("not_found", `${input.variant} 中不存在 ${id}`, "先用 search_rules 确认 ID");
       pairs.push(pairByVariantId(base, vRecord));

@@ -152,7 +152,7 @@ describe("6) side 与 ID 前缀必须一致", () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.error.code).toBe("invalid_params");
-    expect(String(res.error.hint)).toContain("XS-");
+    expect(String(res.error.hint)).toContain("HJ-");
   });
 
   it("side=base 传 XS- → invalid_params", () => {
