@@ -809,6 +809,7 @@ BF_ULTRA</textarea>
   .ob-btn-gold:hover { background: var(--gold-deep); }
   @media (max-width: 560px) { .ob-grid { grid-template-columns: 1fr; } .ob-grid label { text-align: left; } }
 </style>
+<input type="file" id="asst-intake-file" accept=".md,text/markdown" hidden>
 <aside class="asst-drawer asst-drawer--floating" id="asst-drawer" hidden role="dialog" aria-modal="false" aria-labelledby="asst-title">
   <div class="asst-resize asst-resize--left" id="asst-resize-left" title="拖动调整宽度"></div>
   <div class="asst-resize asst-resize--se" id="asst-resize-se" title="拖动调整大小"></div>
@@ -818,6 +819,9 @@ BF_ULTRA</textarea>
       <p>基于当前玩法的规则文档回答；只能读，不会改动任何内容。</p>
     </div>
     <div class="asst-heading-actions">
+      <button class="asst-icon-button" id="asst-intake" type="button" title="导入变体资料（Markdown）" aria-label="导入变体资料">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+      </button>
       <button class="asst-icon-button" id="asst-mode" title="切换停靠 / 浮动" aria-label="切换停靠或浮动">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg>
       </button>
@@ -2851,6 +2855,47 @@ asstBindDrag();
 asstBindResize();
 
 el("asst-mode").onclick = (ev) => { ev.stopPropagation(); asstToggleMode(); };
+
+/** 导入变体资料：选 .md 文件 → POST /api/variant/<variant>/intake?filename=... */
+el("asst-intake").onclick = (ev) => {
+  ev.stopPropagation();
+  el("asst-intake-file").click();
+};
+el("asst-intake-file").onchange = async (ev) => {
+  const input = ev.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.value = ""; // 允许重复选同一文件
+  if (!/.md$/i.test(file.name)) {
+    toast("只接受 .md 文件");
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast("文件超过 5MB 上限");
+    return;
+  }
+  try {
+    const res = await fetch(
+      "/api/variant/" + encodeURIComponent(currentVariant) + "/intake?filename=" + encodeURIComponent(file.name),
+      { method: "POST", headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1" }, body: file },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast("导入失败：" + (data.message || data.error || res.status));
+      return;
+    }
+    toast("已导入 " + (data.source?.path || file.name) + "（" + data.change_id + "）");
+    asst.messages.push({
+      role: "assistant",
+      at: Date.now(),
+      content: "已登记变体资料：" + data.source.path + "。可以让我基于这份资料做差异分析与提问。",
+    });
+    asstSave();
+    asstRender();
+  } catch (e) {
+    toast("导入失败：" + e.message);
+  }
+};
 el("asst-edit-mode").onclick = () => {
   asst.editMode = !asst.editMode;
   el("asst-edit-mode").setAttribute("aria-pressed", String(asst.editMode));
