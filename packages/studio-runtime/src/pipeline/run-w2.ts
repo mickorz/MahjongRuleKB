@@ -60,10 +60,10 @@ export async function runW2(options: RunW2Options = {}): Promise<RunW2Result> {
   }
   const baseDocument = documentSchema.parse(JSON.parse(readFileSync(baseDocumentPath, "utf8")));
 
-  const baseRuleset = readBaseRuleSet();
+  const baseRuleset = readBaseRuleSet(join(kbRoot, PATHS.baseDir));
   const outline = buildHangzhouOutline(baseRuleset);
-  const base = loadRuleset(PATHS.baseDir, "base");
-  const variant = loadRuleset(`${PATHS.variantsDir}/xiaoshan`, "variant");
+  const base = loadRuleset(join(kbRoot, PATHS.baseDir), "base");
+  const variant = loadRuleset(join(kbRoot, PATHS.variantsDir, "xiaoshan"), "variant");
   const compiled = compileVariant(base, variant);
   const vm = compiled.manifest as { ruleset_id: string; version: string; base: { ruleset_id: string; version: string; content_hash?: string } };
 
@@ -258,8 +258,14 @@ export async function runW2(options: RunW2Options = {}): Promise<RunW2Result> {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const outFlag = process.argv.indexOf("--out");
+  const envWorkspace = process.env.RULE_STUDIO_WORKSPACE;
+  const cliKbRoot = envWorkspace && existsSync(join(envWorkspace, "workspace.json"))
+    ? envWorkspace
+    : process.cwd();
   const result = await runW2({
-    ...(outFlag >= 0 ? { outDir: process.argv[outFlag + 1] } : {}),
+    kbRoot: cliKbRoot,
+    outDir: join(cliKbRoot, "documents/xiaoshan"),
+    ...(outFlag >= 0 ? { outDir: join(cliKbRoot, process.argv[outFlag + 1]) } : {}),
     ...(process.argv.includes("--llm") ? { useLlm: true } : {}),
   });
   console.log(`[W2] 继承片段：${result.inheritedSegments}，生成片段：${result.generatedSegments}`);

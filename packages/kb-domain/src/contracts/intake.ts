@@ -35,8 +35,8 @@ export const sourceRecordSchema = z
     source_record_id: z.string().regex(sourceRecordIdPattern, "source_record_id 形如 SRC-000001"),
     change_id: z.string().regex(/^CHG-\d{3}$/),
     target_variant: z.string().regex(variantPattern),
-    /** 相对仓库根的路径：packages/rulebook/sources/<variant>/<change>-<name>.md */
-    path: z.string().regex(/^packages\/rulebook\/sources\/[a-z][a-z0-9-]*\/CHG-\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*\.md$/),
+    /** 相对仓库根的路径：rulebook/sources/<variant>/<change>-<name>.md */
+    path: z.string().regex(/^rulebook\/sources\/[a-z][a-z0-9-]*\/CHG-\d{3}-[A-Za-z0-9][A-Za-z0-9._-]*\.md$/),
     /** 用户上传时的原始文件名（仅展示与审计，不参与路径） */
     original_filename: z.string().min(1).max(255),
     /** 内容指纹：重复上传判重、证据锚点引用 */
@@ -62,7 +62,7 @@ export function sanitizeSourceFileName(originalFilename: string, changeId: strin
 
 /** 目标路径推导：纯函数 */
 export function sourceRecordPath(targetVariant: string, originalFilename: string, changeId: string): string {
-  return `packages/rulebook/sources/${targetVariant}/${sanitizeSourceFileName(originalFilename, changeId)}`;
+  return `rulebook/sources/${targetVariant}/${sanitizeSourceFileName(originalFilename, changeId)}`;
 }
 
 /**

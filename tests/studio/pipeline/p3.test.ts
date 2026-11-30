@@ -1,6 +1,6 @@
 // P3 测试：G5 Gold Set 门禁、审计哈希链、基座升级回归
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -12,8 +12,9 @@ import { checkGoldSet, loadGoldSet } from "../../../packages/studio-runtime/src/
 import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { runP0B } from "../../../packages/studio-runtime/src/pipeline/run-p0b.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 const outline = buildHangzhouOutline(ruleset);
 const { document } = generateDocument(ruleset, outline, {
   templateVersion: outline.template_version,
@@ -137,7 +138,7 @@ describe("P3 审计哈希链", () => {
 
 describe("P3 基座升级回归", () => {
   it("当前杭州 → 萧山 一致，无悬空 base_rule_ref", () => {
-    const r = checkBaseUpgrade();
+    const r = checkBaseUpgrade(ws.baseDir(), ws.variantsDir(), ["xiaoshan"]);
     expect(r.ok, r.problems.join("；")).toBe(true);
     expect(r.base.ruleset_id).toBe("hangzhou-friends-4p");
     expect(r.variants.length).toBe(1);
@@ -146,7 +147,7 @@ describe("P3 基座升级回归", () => {
   });
 
   it("基座版本与变体锁不一致时报告问题", () => {
-    const r = checkBaseUpgrade("packages/rulebook/specs/base/hangzhou", ["xiaoshan"]);
+    const r = checkBaseUpgrade(ws.baseDir(), ws.variantsDir(), ["xiaoshan"]);
     const tampered = { ...r.variants[0], locked_base_version: "0.0.1", version_ok: false };
     expect(tampered.version_ok).toBe(false);
   });
@@ -156,9 +157,9 @@ describe("P3 入口接线", () => {
   it("runP0B 默认不跑 G5，显式开启才核对", () => {
     const dir = join(tmpdir(), `p3-${process.pid}-${Date.now()}`);
     try {
-      const off = runP0B({ outDir: join(dir, "a") });
+      const off = runP0B({ outDir: join(dir, "a"), kbRoot: ws.root() });
       expect(off.goldset.enabled).toBe(false);
-      const on = runP0B({ outDir: join(dir, "b"), goldset: true });
+      const on = runP0B({ outDir: join(dir, "b"), goldset: true, kbRoot: ws.root() });
       expect(on.goldset.enabled).toBe(true);
       expect(on.goldset.checked).toBe(12);
       expect(on.goldset.ok).toBe(true);
@@ -171,6 +172,8 @@ describe("P3 入口接线", () => {
   it("给定 kbRoot 时生成会写入审计链", () => {
     const kb = join(tmpdir(), `p3-kb-${process.pid}-${Date.now()}`);
     const out = join(tmpdir(), `p3-out-${process.pid}-${Date.now()}`);
+    // kbRoot 需是完整工作区（runP0B 读 rulebook/specs）：从开发工作区拷规则资产
+    cpSync(join(ws.root(), "rulebook"), join(kb, "rulebook"), { recursive: true });
     try {
       const r = runP0B({ outDir: out, kbRoot: kb });
       const entries = readAudit(kb);
@@ -182,5 +185,5 @@ describe("P3 入口接线", () => {
       rmSync(kb, { recursive: true, force: true });
       rmSync(out, { recursive: true, force: true });
     }
-  });
+  }, 20000);
 });

@@ -1,0 +1,240 @@
+// 工作区管理（workspaces-store + /api/workspaces）测试
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { Server } from "node:http";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+
+import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
+import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
+
+/** 搭一个模板工作区（两张卡 + documents + workspace.json） */
+function makeTemplate(dir: string): void {
+  const compiledVariant = join(dir, "rulebook/compiled/hangzhou");
+  mkdirSync(join(compiledVariant, "guize"), { recursive: true });
+  mkdirSync(join(dir, "documents/hangzhou"), { recursive: true });
+  writeFileSync(join(compiledVariant, "manifest.yaml"), "ruleset_id: hangzhou-friends-4p\nversion: 1.2.0\n", "utf8");
+  writeFileSync(join(compiledVariant, "config.yaml"), "- id: HJ-C-A\n  name: A\n  value: 1\n", "utf8");
+  writeFileSync(
+    join(compiledVariant, "guize/hj-r-a.md"),
+    "---\nid: HJ-R-A\norigin: base\ntype: judgment\nname: A 卡\n---\n正文",
+    "utf8",
+  );
+  writeFileSync(join(dir, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+  writeFileSync(
+    join(dir, WORKSPACE_META),
+    JSON.stringify({ version: 1, name: "模板工作区", createdAt: "2026-11-30T00:00:00Z", variants: ["hangzhou"] }, null, 2),
+    "utf8",
+  );
+}
+
+describe("路由", () => {
+  it("workspaces 路由", () => {
+    expect(resolveRoute("/api/workspaces")).toEqual({ kind: "workspaces" });
+    expect(resolveRoute("/workspaces")).toEqual({ kind: "workspaces-page" });
+    expect(resolveRoute("/api/doc/hangzhou")).toEqual({ kind: "document", variant: "hangzhou" });
+  });
+});
+
+describe("workspaces-store", () => {
+  let root: string;
+  let template: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-mgr-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    template = join(root, "template");
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(currentKb, { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou"] }), "utf8");
+    makeTemplate(template);
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = () => ({ workspacesDir: lib, userDataDir: userData, templateDir: template, currentKb });
+
+  it("create：从模板拷贝、改名、登记并设为当前", () => {
+    const created = createWorkspace(env(), "新玩法库");
+    expect(created.managed).toBe(true);
+    expect(created.current).toBe(true);
+    expect(created.name).toBe("新玩法库");
+    const meta = JSON.parse(readFileSync(join(created.dir, WORKSPACE_META), "utf8"));
+    expect(meta.name).toBe("新玩法库");
+    // 模板内容确实拷贝
+    expect(existsSync(join(created.dir, "rulebook/compiled/hangzhou/manifest.yaml"))).toBe(true);
+    // config 记录当前与登记
+    const config = JSON.parse(readFileSync(join(userData, "config.json"), "utf8"));
+    expect(config.kbDir).toBe(created.dir);
+    expect(config.workspaces[created.dir].name).toBe("新玩法库");
+    // 列表出现（current 表示「当前正在服务的」，切换需重启才生效）
+    const list = listWorkspaces(env());
+    const listed = list.find((w) => w.dir === created.dir);
+    expect(listed).toBeDefined();
+    expect(listed!.name).toBe("新玩法库");
+    expect(list.some((w) => w.dir === currentKb && w.current)).toBe(true);
+  });
+
+  it("import：只登记不拷贝", () => {
+    const external = join(root, "external-kb");
+    mkdirSync(external, { recursive: true });
+    writeFileSync(join(external, WORKSPACE_META), JSON.stringify({ version: 1, name: "外部库", variants: ["xiaoshan"] }), "utf8");
+    const imported = importWorkspace(env(), external);
+    expect(imported.managed).toBe(false);
+    expect(imported.name).toBe("外部库");
+    // 未拷贝（external 位置不变、库里没有副本）
+    expect(existsSync(join(lib, "external-kb"))).toBe(false);
+    expect(listWorkspaces(env()).some((w) => w.dir === external && !w.managed)).toBe(true);
+  });
+
+  it("switch：写 kbDir 且自动登记", () => {
+    const created = createWorkspace(env(), "另一个");
+    switchWorkspace(env(), currentKb); // 切回
+    const r = switchWorkspace(env(), created.dir);
+    expect(r).toEqual({ ok: true, needsRestart: false });
+    const config = JSON.parse(readFileSync(join(userData, "config.json"), "utf8"));
+    expect(config.kbDir).toBe(created.dir);
+  });
+
+  it("delete：当前工作区不可删；外部只解除登记；库内副本真删", () => {
+    const created = createWorkspace(env(), "待删除");
+    // 把 created 当作「当前服务中的」来验证保护（真实场景：重启后 kbRoot 就是它）
+    expect(() => deleteWorkspace({ ...env(), currentKb: created.dir }, created.dir)).toThrow(/当前使用中/);
+
+    const external = join(root, "ext");
+    mkdirSync(external, { recursive: true });
+    writeFileSync(join(external, WORKSPACE_META), "{}", "utf8");
+    importWorkspace(env(), external);
+    deleteWorkspace(env(), external);
+    expect(existsSync(external)).toBe(true); // 外部文件保留
+    expect(listWorkspaces(env()).some((w) => w.dir === external)).toBe(false); // 登记解除
+
+    const fresh = createWorkspace(env(), "另一个待删除");
+    deleteWorkspace(env(), fresh.dir);
+    expect(existsSync(fresh.dir)).toBe(false);
+  });
+
+  it("listWorkspaces：非工作区目录不进列表；按当前优先排序", () => {
+    mkdirSync(join(lib, "not-a-workspace"), { recursive: true });
+    const created = createWorkspace(env(), "甲");
+    const list = listWorkspaces(env());
+    expect(list[0].current).toBe(true);
+    expect(list.filter((w) => w.dir.includes("not-a-workspace")).length).toBe(0);
+    expect(created.dir.startsWith(lib)).toBe(true);
+  });
+});
+
+describe("HTTP API /api/workspaces", () => {
+  let server: Server;
+  let root: string;
+  let template: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+  let base: string;
+
+  beforeEach(async () => {
+    root = join(tmpdir(), `ws-api-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    template = join(root, "template");
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(join(currentKb, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(currentKb, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+    makeTemplate(template);
+    // 隔离进程环境：workspacesEnv 从这三个变量推导目录
+    process.env.RULE_STUDIO_USER_DATA = userData;
+    process.env.RULE_STUDIO_WORKSPACES_DIR = lib;
+    process.env.RULE_STUDIO_TEMPLATE = template;
+    // 显式启用热切换（与 apps/web/src/index.ts 入口一致）
+    server = createWorkbenchServer({ kbRoot: currentKb, kbResolver: readConfigKbDir });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const port = (server.address() as { port: number }).port;
+    base = `http://127.0.0.1:${port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    delete process.env.RULE_STUDIO_USER_DATA;
+    delete process.env.RULE_STUDIO_WORKSPACES_DIR;
+    delete process.env.RULE_STUDIO_TEMPLATE;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const CSRF = { "content-type": "application/json", "x-rule-studio": "1" } as const;
+
+  it("GET 列表 + POST create + switch", async () => {
+    const list1 = await (await fetch(`${base}/api/workspaces`)).json();
+    expect(list1.current).toBe(currentKb);
+    expect((list1.workspaces as Array<{ current: boolean }>).some((w) => w.current)).toBe(true);
+
+    // create：从模板建库内副本
+    const created = await fetch(`${base}/api/workspaces/create`, { method: "POST", headers: CSRF, body: JSON.stringify({ name: "新建工作区" }) });
+    expect(created.status).toBe(200);
+    const createdData = await created.json();
+    expect(createdData.workspace.name).toBe("新建工作区");
+    expect(createdData.workspace.managed).toBe(true);
+    expect(existsSync(join(createdData.workspace.dir, WORKSPACE_META))).toBe(true);
+    // 名字为空 → 400
+    const badName = await fetch(`${base}/api/workspaces/create`, { method: "POST", headers: CSRF, body: JSON.stringify({ name: "  " }) });
+    expect(badName.status).toBe(400);
+
+    // switch 到模板（模板是有效工作区）
+    const sw = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: template }) });
+    expect(sw.status).toBe(200);
+    const swData = await sw.json();
+    expect(swData.needsRestart).toBe(false);
+    const list2 = await (await fetch(`${base}/api/workspaces`)).json();
+    expect((list2.workspaces as Array<{ dir: string }>).some((w) => w.dir === template)).toBe(true);
+  });
+
+  it("热切换：切换后同一服务进程立即从新工作区读数据（无需重启）", async () => {
+    // 先看当前工作区的文档
+    const before = await (await fetch(`${base}/api/doc/hangzhou`)).json();
+    expect(before.blocks.length).toBe(0); // 当前工作区 document.json 是空 blocks
+
+    // 造一个结构不同的工作区（2 个 block），并切换过去
+    const other = join(root, "other-kb");
+    mkdirSync(join(other, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(other, WORKSPACE_META), JSON.stringify({ version: 1, name: "另一个库", variants: ["hangzhou"] }), "utf8");
+    const seg = (id: string) => ({
+      segment_id: id, text: `段 ${id}`, editable: true, lineage: "base",
+      decision_status: "confirmed", diff_status: "not_applicable", release_blocker_refs: [],
+      references: { requirement_refs: [], rule_refs: [], config_refs: [], source_evidence_refs: [] },
+    });
+    const block = (id: string) => ({
+      block_id: id, logical_block_id: `LBL-${id}`, section_id: "opening", type: "paragraph",
+      document_version: 1, content: [seg(`SEG-${id}`)],
+      references: { requirement_refs: [], rule_refs: [], config_refs: [], source_evidence_refs: [] },
+    });
+    writeFileSync(
+      join(other, "documents/hangzhou/document.json"),
+      JSON.stringify({ ruleset_id: "hangzhou-friends-4p", target_variant: "hangzhou", template_version: "1.0.0", ruleset_version: "1.2.0", document_version: 1, blocks: [block("DOC-A"), block("DOC-B")], segment_lineage: [] }),
+      "utf8",
+    );
+
+    const sw = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: other }) });
+    expect(sw.status).toBe(200);
+    expect((await sw.json()).needsRestart).toBe(false);
+
+    // 同一进程、同一端口，立刻读到新工作区（2 个 block）
+    const after = await (await fetch(`${base}/api/doc/hangzhou`)).json();
+    expect(after.blocks.length).toBe(2);
+    // 列表里的 current 也跟着变
+    const list = await (await fetch(`${base}/api/workspaces`)).json();
+    expect(list.current).toBe(resolve(other));
+  });
+
+  it("POST 无 CSRF 头拒绝；非法目录 400", async () => {
+    const noCsrf = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dir: template }) });
+    expect(noCsrf.status).toBe(403);
+    const badDir = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: join(root, "不存在") }) });
+    expect(badDir.status).toBe(400);
+  });
+});

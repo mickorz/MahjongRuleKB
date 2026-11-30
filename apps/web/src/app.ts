@@ -53,6 +53,76 @@ import {
   rejectUploadReason,
   sanitizeSourceFileName,
 } from "../../../packages/kb-domain/src/contracts/intake.ts";
+import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { workspacesHtml } from "./workspaces.ts";
+import { snapshotsHtml } from "./snapshots.ts";
+import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
+import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
+
+/** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
+function workspacesEnv(kbRoot: string): WorkspacesEnv {
+  return {
+    workspacesDir: process.env.RULE_STUDIO_WORKSPACES_DIR,
+    // 桌面端由 main.mjs 传入 userData；浏览器直启时落到仓库 .rule-studio（已 gitignore）
+    userDataDir: resolveUserDataDir(),
+    templateDir: process.env.RULE_STUDIO_TEMPLATE,
+    currentKb: kbRoot,
+  };
+}
+
+/** POST /api/snapshots/{create,restore,diff}：版本快照（恢复前自动存 before-restore） */
+function snapshotAction(res: ServerResponse, kbRoot: string, pathname: string, body: Record<string, unknown>): void {
+  const id = typeof body.id === "string" ? body.id : "";
+  try {
+    if (pathname === "/api/snapshots/create") {
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      if (!label) return json(res, 400, { error: "bad_label", message: "请填写快照标签" });
+      return json(res, 200, { ok: true, snapshot: createSnapshot(kbRoot, { label, kind: "manual" }) });
+    }
+    if (pathname === "/api/snapshots/diff") {
+      if (!id) return json(res, 400, { error: "bad_id" });
+      const result = diffAgainstCurrent(kbRoot, id);
+      if (!result) return json(res, 404, { error: "snapshot_not_found" });
+      return json(res, 200, { ok: true, ...result });
+    }
+    if (pathname === "/api/snapshots/restore") {
+      if (!id) return json(res, 400, { error: "bad_id" });
+      if (!readSnapshot(kbRoot, id)) return json(res, 404, { error: "snapshot_not_found" });
+      return json(res, 200, restoreSnapshot(kbRoot, id));
+    }
+    return json(res, 404, { error: "not_found" });
+  } catch (e) {
+    return json(res, 400, { error: "snapshot_error", message: (e as Error).message });
+  }
+}
+
+/** POST /api/workspaces/{create,switch,import,delete}：返回 { ok, ... } 或人话错误 */
+function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, body: Record<string, unknown>): void {
+  const env = workspacesEnv(kbRoot);
+  const dir = typeof body.dir === "string" ? body.dir : "";
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  try {
+    if (pathname === "/api/workspaces/create") {
+      if (!name) return json(res, 400, { error: "bad_name", message: "请填写工作区名称" });
+      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name) });
+    }
+    if (pathname === "/api/workspaces/switch") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, { ...switchWorkspace(env, dir), message: "已切换工作区" });
+    }
+    if (pathname === "/api/workspaces/import") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, { ok: true, workspace: importWorkspace(env, dir) });
+    }
+    if (pathname === "/api/workspaces/delete") {
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      return json(res, 200, deleteWorkspace(env, dir));
+    }
+    return json(res, 404, { error: "not_found" });
+  } catch (e) {
+    return json(res, 400, { error: "workspace_error", message: (e as Error).message });
+  }
+}
 import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
@@ -99,6 +169,10 @@ export type ApiRoute =
   | { kind: "font-file"; name: string }
   | { kind: "providers" }
   | { kind: "onboarding" }
+  | { kind: "workspaces" }
+  | { kind: "workspaces-page" }
+  | { kind: "snapshots" }
+  | { kind: "snapshots-page" }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -108,7 +182,9 @@ const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget
 const settingsWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "settings-widget");
 
 export function resolveRoute(pathname: string): ApiRoute {
-  if (pathname === "/" || pathname === "/index.html") return { kind: "index" };
+  // 首页 = 工作区（先选/看工作区，再进文档工作台）
+  if (pathname === "/" || pathname === "/index.html") return { kind: "workspaces-page" };
+  if (pathname === "/workbench" || pathname === "/workbench.html") return { kind: "index" };
   if (pathname === "/gallery" || pathname === "/gallery.html") return { kind: "gallery" };
   if (pathname === "/settings" || pathname === "/settings.html") return { kind: "settings" };
   if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
@@ -117,6 +193,10 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[4]! };
+  if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/snapshots") return { kind: "snapshots" };
+  if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
+  if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/settings-widget/settings-lib.js") return { kind: "settings-widget", name: "settings-lib.js" };
@@ -173,6 +253,12 @@ export function resolveRoute(pathname: string): ApiRoute {
 
 export interface WorkbenchOptions {
   kbRoot?: string;
+  /**
+   * 每请求解析当前工作区根（热切换）：返回有效工作区目录时覆盖 kbRoot。
+   * 缺省不解析（kbRoot 固定）——测试与嵌入式调用不受用户全局 config 影响；
+   * 入口（apps/web/src/index.ts）显式传 readConfigKbDir 才启用热切换。
+   */
+  kbResolver?: () => string | undefined;
   /** 允许的 Host（含端口）；缺省按实际端口生成 */
   allowedHosts?: string[];
 }
@@ -263,8 +349,11 @@ function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string,
 }
 
 export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
-  const kbRoot = options.kbRoot ?? ".";
+  const defaultKbRoot = options.kbRoot ?? ".";
+  const resolveKb = options.kbResolver ?? (() => undefined);
   const server = createServer((req, res) => {
+    // 每请求解析：工作区热切换后无需重启服务
+    const kbRoot = resolveKb() ?? defaultKbRoot;
     const port = (server.address() as { port: number } | null)?.port ?? 0;
     const allowed = (options.allowedHosts ?? [`127.0.0.1:${port}`, `localhost:${port}`]).map((h) => h.toLowerCase());
 
@@ -310,6 +399,16 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, settingsHtml({ localFonts, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "snapshots-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
+    if (route.kind === "workspaces-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
     if (route.kind === "providers") {
       const file = loadProvidersRaw(kbRoot);
       return json(res, 200, {
@@ -320,6 +419,12 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "onboarding") {
       return json(res, 200, onboardingState(kbRoot));
+    }
+    if (route.kind === "workspaces") {
+      return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
+    }
+    if (route.kind === "snapshots") {
+      return json(res, 200, { scope: [...SNAPSHOT_SCOPE], snapshots: listSnapshots(kbRoot) });
     }
     if (route.kind === "refs") {
       // 全量 ID → 中文名映射，前端用它把正文里的 ID 换成名字（悬停仍可看 ID）
@@ -518,6 +623,9 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
 
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
   if (ctx.url.pathname === "/api/providers") return providersSave(res, ctx.kbRoot, body);
+  if (ctx.url.pathname.startsWith("/api/workspaces/")) return workspaceAction(res, ctx.kbRoot, ctx.url.pathname, body);
+  if (ctx.url.pathname.startsWith("/api/snapshots/")) return snapshotAction(res, ctx.kbRoot, ctx.url.pathname, body);
+  if (ctx.url.pathname === "/api/workspaces-create") return workspaceAction(res, ctx.kbRoot, "/api/workspaces/create", body);
   if (ctx.url.pathname === "/api/providers/test") return providersTest(res, ctx.kbRoot, body);
   if (ctx.url.pathname === "/api/onboarding") return onboardingPost(res, ctx.kbRoot, body);
 
@@ -984,7 +1092,7 @@ async function variantIntake(
   const changeId = `CHG-${String(changeSeq).padStart(3, "0")}`;
 
   const safeName = sanitizeSourceFileName(rawName, changeId);
-  const targetDir = join(kbRoot, "packages", "rulebook", "sources", variant);
+  const targetDir = join(kbRoot, "rulebook", "sources", variant);
   const targetPath = join(targetDir, safeName);
 
   // 目录逃逸检查：解析后的 targetPath 必须落在 sources/<variant>/ 下
@@ -1035,7 +1143,7 @@ async function variantIntake(
     const full = join(targetDir, name);
     try {
       const hash = createHash("sha256").update(readFileSync(full)).digest("hex");
-      existing.push({ source_record_id: name.replace(/^CHG-\d{3}-/, "SRC-"), path: `packages/rulebook/sources/${variant}/${name}`, sha256: hash });
+      existing.push({ source_record_id: name.replace(/^CHG-\d{3}-/, "SRC-"), path: `rulebook/sources/${variant}/${name}`, sha256: hash });
     } catch {
       // 读不了就跳过，不影响新文件写入
     }
@@ -1056,7 +1164,7 @@ async function variantIntake(
     source_record_id: `SRC-${String(changeSeq).padStart(6, "0")}`,
     change_id: changeId,
     target_variant: variant,
-    path: `packages/rulebook/sources/${variant}/${safeName}`,
+    path: `rulebook/sources/${variant}/${safeName}`,
     original_filename: rawName,
     sha256,
     bytes: total,
@@ -1079,7 +1187,7 @@ async function variantIntake(
  * 两套不混用，避免模型在原始文档阶段假装已有变体快照。
  */
 function toolsForVariant(kbRoot: string, variant: string) {
-  const specsDir = join(kbRoot, "packages", "rulebook", "specs", "variants", variant);
+  const specsDir = join(kbRoot, "rulebook", "specs", "variants", variant);
   const hasCards = existsSync(specsDir) && readdirSync(specsDir, { withFileTypes: true }).some((d) => d.isDirectory());
   return hasCards ? [...READ_ONLY_TOOLS, ASK_TOOL_SPEC] : [...createIntakeTools(kbRoot, variant), ASK_TOOL_SPEC];
 }

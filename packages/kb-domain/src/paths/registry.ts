@@ -4,7 +4,7 @@
 import { posix } from "node:path";
 
 /** 知识库内的三个根：规则资产、文档产物、运行时数据 */
-export const ROOT_RULEBOOK = "packages/rulebook";
+export const ROOT_RULEBOOK = "rulebook";
 export const ROOT_DOCUMENTS = "documents";
 export const ROOT_RUNTIME = ".rule-studio";
 
@@ -165,7 +165,7 @@ export function workflowDir(taskId: string): string {
   if (!/^[A-Za-z0-9_-]+$/.test(taskId)) throw new PathPolicyError(`工作流 taskId 不合法：${taskId}`, "unknown_file");
   return `${ROOT_RUNTIME}/workflow/${taskId}`;
 }
-/** 归档包：packages/rulebook/changes/archive/<date>-<changeId>/ */
+/** 归档包：rulebook/changes/archive/<date>-<changeId>/ */
 export function archiveDir(date: string, changeId: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new PathPolicyError(`归档日期不合法：${date}`, "unknown_file");
   if (!/^CHG-\d{3}$/.test(changeId)) throw new PathPolicyError(`Change ID 不合法：${changeId}`, "unknown_file");
@@ -173,11 +173,11 @@ export function archiveDir(date: string, changeId: string): string {
 }
 
 /**
- * 迁移期兼容：规则卡正文里的证据路径仍写作 `rulebook/sources/...`（旧仓库布局），
- * 实际文件已迁到 `packages/rulebook/sources/...`。统一在入口升级，其余代码只认新前缀。
+ * 迁移期兼容：旧仓库布局的证据路径写作 `packages/rulebook/sources/...`，
+ * 统一在入口升级为工作区布局 `rulebook/sources/...`（2026-11-30 物理分离），其余代码只认新前缀。
  */
 export function upgradeLegacyAssetPath(rel: string): string {
-  if (rel.startsWith("rulebook/")) return `${ROOT_RULEBOOK}/${rel.slice("rulebook/".length)}`;
+  if (rel.startsWith("packages/rulebook/")) return rel.slice("packages/".length);
   return rel;
 }
 
@@ -185,16 +185,16 @@ export function upgradeLegacyAssetPath(rel: string): string {
 export function rulebookSpecPath(rel: string): string {
   const normalized = normalizeRelative(rel);
   if (!normalized.startsWith(`${ROOT_RULEBOOK}/specs/`)) {
-    throw new PathPolicyError(`规则资产写入只允许 packages/rulebook/specs/ 下：${rel}`, "actor_denied");
+    throw new PathPolicyError(`规则资产写入只允许 rulebook/specs/ 下：${rel}`, "actor_denied");
   }
   return normalized;
 }
 
-/** 原文证据路径：只读，且必须在 packages/rulebook/sources/ 下 */
+/** 原文证据路径：只读，且必须在 rulebook/sources/ 下 */
 export function sourceEvidencePath(rel: string): string {
   const normalized = normalizeRelative(rel);
   if (!normalized.startsWith(`${ROOT_RULEBOOK}/sources/`)) {
-    throw new PathPolicyError(`原文证据只允许 packages/rulebook/sources/ 下：${rel}`, "traversal");
+    throw new PathPolicyError(`原文证据只允许 rulebook/sources/ 下：${rel}`, "traversal");
   }
   return normalized;
 }

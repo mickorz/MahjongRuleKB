@@ -1,6 +1,7 @@
 // W0-5：输入版本锁定测试
 // 重点：同一批输入必须得到同一个 input_hash；任一输入变化必须被拦下并指名。
 import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { PATHS } from "../../../packages/compiler/src/paths.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,15 +16,16 @@ import {
 } from "../../../packages/studio-runtime/src/pipeline/lock.ts";
 import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { ws } from "../../helpers/workspace.ts";
 
 const HASH = "b".repeat(64);
-const outline = buildHangzhouOutline(readBaseRuleSet());
+const outline = buildHangzhouOutline(readBaseRuleSet(ws.baseDir()));
 
 const baseInput = {
   ruleset_id: "hangzhou-friends-4p",
   ruleset_version: "1.2.0",
   content_hash: HASH,
-  dir: "packages/rulebook/specs/base/hangzhou",
+  dir: PATHS.baseDir,
   outline,
   model: "stub-1",
   prompt_version: "p1",
@@ -105,12 +107,12 @@ describe("W0-5 输入锁定", () => {
   });
 
   it("杭州与萧山使用不同规则集时 input_hash 不同", () => {
-    const hz = buildInputLock({ ...baseInput, dir: "packages/rulebook/specs/base/hangzhou" });
+    const hz = buildInputLock({ ...baseInput, dir: ws.baseDir() });
     const xs = buildInputLock({
       ...baseInput,
       ruleset_id: "xiaoshan-friends-4p",
       ruleset_version: "0.3.0",
-      dir: "packages/rulebook/specs/variants/xiaoshan",
+      dir: ws.variantSpec("xiaoshan"),
     });
     expect(hz.input_hash).not.toBe(xs.input_hash);
     expect(hz.config_hash).not.toBe(xs.config_hash);

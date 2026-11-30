@@ -21,7 +21,7 @@ const H = "e".repeat(64);
 const evidence = [
   {
     requirement_id: "HZ-F-001",
-    source_ref: "packages/rulebook/sources/xiaoshan/xiaoshan-rules.md#1.1",
+    source_ref: "rulebook/sources/xiaoshan/xiaoshan-rules.md#1.1",
     anchor: "2.3.1 暗杠 / 行 12-20",
   },
 ];
@@ -114,7 +114,7 @@ describe("规则提案判别联合", () => {
     expect(
       ruleProposalInputSchema.safeParse({
         ...addRule,
-        evidence: [{ requirement_id: "REQ-001", source_ref: "packages/rulebook/sources/x/x.md", anchor: "a" }],
+        evidence: [{ requirement_id: "REQ-001", source_ref: "rulebook/sources/x/x.md", anchor: "a" }],
       }).success,
     ).toBe(false);
   });
@@ -175,13 +175,13 @@ describe("统一分发入口", () => {
 
 describe("路径推导与白名单", () => {
   it("规则卡路径按类型目录", () => {
-    expect(ruleCardPath("xiaoshan", "XS-R-ANGANG")).toBe("packages/rulebook/specs/variants/xiaoshan/guize/xs-r-angang.md");
-    expect(ruleCardPath("xiaoshan", "XS-K-SHIFENG")).toBe("packages/rulebook/specs/variants/xiaoshan/biaoge/xs-k-shifeng.md");
-    expect(ruleCardPath("xiaoshan", "XS-V-DAJIESUAN")).toBe("packages/rulebook/specs/variants/xiaoshan/jiemian/xs-v-dajiesuan.md");
+    expect(ruleCardPath("xiaoshan", "XS-R-ANGANG")).toBe("rulebook/specs/variants/xiaoshan/guize/xs-r-angang.md");
+    expect(ruleCardPath("xiaoshan", "XS-K-SHIFENG")).toBe("rulebook/specs/variants/xiaoshan/biaoge/xs-k-shifeng.md");
+    expect(ruleCardPath("xiaoshan", "XS-V-DAJIESUAN")).toBe("rulebook/specs/variants/xiaoshan/jiemian/xs-v-dajiesuan.md");
   });
 
   it("配置固定落一个 config.yaml", () => {
-    expect(configFilePath("xiaoshan")).toBe("packages/rulebook/specs/variants/xiaoshan/config.yaml");
+    expect(configFilePath("xiaoshan")).toBe("rulebook/specs/variants/xiaoshan/config.yaml");
   });
 
   it("目录映射覆盖全部 10 种规则类型", () => {
@@ -190,17 +190,17 @@ describe("路径推导与白名单", () => {
   });
 
   it("允许写本变体目录", () => {
-    expect(rejectReasonForTargetPath("packages/rulebook/specs/variants/xiaoshan/guize/x.md", "xiaoshan")).toBeUndefined();
+    expect(rejectReasonForTargetPath("rulebook/specs/variants/xiaoshan/guize/x.md", "xiaoshan")).toBeUndefined();
   });
 
   it("禁止写基座、编译产物、其它变体", () => {
-    expect(rejectReasonForTargetPath("packages/rulebook/specs/base/hangzhou/guize/x.md", "xiaoshan")).toBeTruthy();
-    expect(rejectReasonForTargetPath("packages/rulebook/compiled/xiaoshan/x.md", "xiaoshan")).toBeTruthy();
-    expect(rejectReasonForTargetPath("packages/rulebook/specs/variants/tonglu/x.md", "xiaoshan")).toBeTruthy();
+    expect(rejectReasonForTargetPath("rulebook/specs/base/hangzhou/guize/x.md", "xiaoshan")).toBeTruthy();
+    expect(rejectReasonForTargetPath("rulebook/compiled/xiaoshan/x.md", "xiaoshan")).toBeTruthy();
+    expect(rejectReasonForTargetPath("rulebook/specs/variants/tonglu/x.md", "xiaoshan")).toBeTruthy();
   });
 
   it("禁止路径逃逸", () => {
-    expect(rejectReasonForTargetPath("packages/rulebook/specs/variants/xiaoshan/../../base/x.md", "xiaoshan")).toBeTruthy();
+    expect(rejectReasonForTargetPath("rulebook/specs/variants/xiaoshan/../../base/x.md", "xiaoshan")).toBeTruthy();
   });
 });
 
@@ -226,7 +226,7 @@ describe("审批边界", () => {
       change_id: "CHG-001",
       target_variant: "xiaoshan",
       base_binding: { ruleset_id: "hangzhou-friends-4p", version: "1.0.0", content_hash: H },
-      target_path: "packages/rulebook/specs/variants/xiaoshan/guize/xs-r-test.md",
+      target_path: "rulebook/specs/variants/xiaoshan/guize/xs-r-test.md",
       created_at: "2026-11-30T10:00:00.000Z",
       updated_at: "2026-11-30T10:00:00.000Z",
       input: addRule,

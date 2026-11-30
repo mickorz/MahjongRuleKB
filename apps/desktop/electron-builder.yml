@@ -1,0 +1,37 @@
+# 规则知识库工作台桌面端（Windows NSIS）
+# 结构参考 PiBot apps/desktop 的 electron-builder.yml（Apache-2.0，REF-011），参数按本应用裁剪。
+appId: app.mahjongrule.studio
+productName: 规则知识库工作台
+artifactName: RuleStudio-${version}-${os}-${arch}.${ext}
+directories:
+  buildResources: build
+  output: dist
+files:
+  - main.mjs
+  - package.json
+extraResources:
+  # 内嵌工作台服务（esbuild 单文件 bundle + 静态目录）
+  - from: out/server
+    to: server
+  # 内嵌知识库（documents + packages/rulebook/{compiled,specs}，两玩法工作区）
+  - from: out/kb-default
+    to: kb-default
+asar: true
+npmRebuild: false
+win:
+  target: nsis
+  # 未签名：跳过签名（与 PiBot 的 identity: "-" 同理）
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 规则知识库工作台
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+    - en_US

@@ -1,6 +1,6 @@
 // P1：变体全文（共用章节模板 + 三维标记 + 待裁决）；通用入口支持任意变体
 // 复用 compiler 的 compileVariant 得到有效规则集，不重写继承逻辑。
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { listVariantNames, loadRuleset, variantExists } from "../../../../apps/cli/src/load-ruleset.ts";
 import { compileVariant } from "../../../compiler/src/compile.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
@@ -208,17 +208,23 @@ export function generateVariantDocument(
 /**
  * 读取并编译任意变体（通用入口）。
  * M1：把原先写死 xiaoshan 的入口泛化，后续接入桐庐/淳安/绍兴不需要改本文件。
+ * root：工作区根；所有相对路径以它为基准（合并 mickorz/chat 的工作区支持）。
  */
 export function compileVariantFromWorkspace(options: {
   variant: string;
   baseDir?: string;
   variantsDir?: string;
+  /** 工作区根，缺省 "."（当前目录） */
+  root?: string;
 }) {
   const variant = options.variant;
   if (!variant) throw new Error("compileVariantFromWorkspace 需要 variant 名");
-  const baseDir = options.baseDir ?? PATHS.baseDir;
-  const variantsDir = options.variantsDir ?? PATHS.variantsDir;
-  const variantDir = `${variantsDir}/${variant}`;
+  const root = options.root ?? ".";
+  // 绝对路径直接用（测试常传临时目录），不能被 root 二次拼接
+  const anchor = (p: string): string => (isAbsolute(p) ? p : join(root, p));
+  const baseDir = anchor(options.baseDir ?? PATHS.baseDir);
+  const variantsDir = anchor(options.variantsDir ?? PATHS.variantsDir);
+  const variantDir = join(variantsDir, variant);
   if (!variantExists(variantDir)) {
     const known = listVariantNames(variantsDir);
     throw new Error(
@@ -232,9 +238,9 @@ export function compileVariantFromWorkspace(options: {
   return { base, variant: loaded, compiled };
 }
 
-/** 读取并编译萧山变体（兼容薄壳，内部调通用入口） */
-export function compileXiaoshan() {
-  return compileVariantFromWorkspace({ variant: "xiaoshan" });
+/** 读取并编译萧山变体（兼容薄壳）；root 为工作区根（缺省当前目录） */
+export function compileXiaoshan(root = ".") {
+  return compileVariantFromWorkspace({ variant: "xiaoshan", root });
 }
 
 /** 变体全文使用的章节模板：与杭州共用（section_id 一致） */

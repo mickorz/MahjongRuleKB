@@ -28,7 +28,7 @@ const sourceRecord: SourceRecord = {
   source_record_id: "SRC-000001",
   change_id: "CHG-001",
   target_variant: "tonglu",
-  path: "packages/rulebook/sources/tonglu/CHG-001-tonglu-rules.md",
+  path: "rulebook/sources/tonglu/CHG-001-tonglu-rules.md",
   original_filename: "桐庐规则 v1.md",
   sha256: H,
   bytes: 12345,
@@ -44,12 +44,12 @@ describe("源文件登记", () => {
   });
 
   it("路径必须带 CHG 前缀（不原地覆盖的落地形式）", () => {
-    const bad = { ...sourceRecord, path: "packages/rulebook/sources/tonglu/tonglu-rules.md" };
+    const bad = { ...sourceRecord, path: "rulebook/sources/tonglu/tonglu-rules.md" };
     expect(sourceRecordSchema.safeParse(bad).success).toBe(false);
   });
 
   it("路径不得逃逸到其它变体", () => {
-    const bad = { ...sourceRecord, path: "packages/rulebook/sources/xiaoshan/CHG-001-x.md" };
+    const bad = { ...sourceRecord, path: "rulebook/sources/xiaoshan/CHG-001-x.md" };
     // 形状合法（路径模式不绑定 variant 值），variant 一致性由业务层校验；此处确认形状层不误杀
     expect(sourceRecordSchema.safeParse(bad).success).toBe(true);
   });
@@ -82,7 +82,7 @@ describe("文件名安全化", () => {
   });
 
   it("路径推导带变体与 Change 前缀", () => {
-    expect(sourceRecordPath("tonglu", "rules.md", "CHG-001")).toBe("packages/rulebook/sources/tonglu/CHG-001-rules.md");
+    expect(sourceRecordPath("tonglu", "rules.md", "CHG-001")).toBe("rulebook/sources/tonglu/CHG-001-rules.md");
   });
 });
 

@@ -21,7 +21,7 @@ const ruleInput = (over: Record<string, unknown> = {}): Record<string, unknown> 
   evidence: [
     {
       requirement_id: "TL-F-001",
-      source_ref: "packages/rulebook/sources/tonglu/CHG-001-rules.md#财神",
+      source_ref: "rulebook/sources/tonglu/CHG-001-rules.md#财神",
       anchor: "2.3 财神 / L10-14",
     },
   ],
@@ -34,7 +34,7 @@ const ruleInput = (over: Record<string, unknown> = {}): Record<string, unknown> 
       scope: "four_player_friend_room",
       status: "confirmed",
       release_blocker: false,
-      sources: [{ source: "packages/rulebook/sources/tonglu/CHG-001-rules.md", section: "财神" }],
+      sources: [{ source: "rulebook/sources/tonglu/CHG-001-rules.md", section: "财神" }],
       depends_on: [],
       change_type: "added",
       compares_to: [],
@@ -62,7 +62,7 @@ describe("提案内容生成（纯函数）", () => {
       base_rule_ref: "HJ-R-ANGANG",
       target_variant: "tonglu",
       rationale: "沿用",
-      evidence: [{ requirement_id: "TL-F-002", source_ref: "packages/rulebook/sources/x/y.md", anchor: "a" }],
+      evidence: [{ requirement_id: "TL-F-002", source_ref: "rulebook/sources/x/y.md", anchor: "a" }],
       not_applicable_slots: [],
     } as unknown as RuleProposalInput);
     expect(text).toContain("change_type: inherited");
@@ -78,7 +78,7 @@ describe("提案内容生成（纯函数）", () => {
       config_id: "TL-C-DIFEN",
       target_variant: "tonglu",
       rationale: "r",
-      evidence: [{ requirement_id: "TL-F-001", source_ref: "packages/rulebook/sources/x/y.md", anchor: "a" }],
+      evidence: [{ requirement_id: "TL-F-001", source_ref: "rulebook/sources/x/y.md", anchor: "a" }],
       item: {
         id: "TL-C-DIFEN",
         origin: "variant",
@@ -96,7 +96,7 @@ describe("提案内容生成（纯函数）", () => {
 
   it("目标路径：规则按类型目录、配置固定 config.yaml", () => {
     expect(targetPathOf("tonglu", ruleInput() as unknown as RuleProposalInput)).toBe(
-      "packages/rulebook/specs/variants/tonglu/guize/tl-r-caishen.md",
+      "rulebook/specs/variants/tonglu/guize/tl-r-caishen.md",
     );
     expect(
       targetPathOf("tonglu", {
@@ -104,7 +104,7 @@ describe("提案内容生成（纯函数）", () => {
         operation: "add",
         config_id: "TL-C-X",
       } as unknown as ConfigProposalInput),
-    ).toBe("packages/rulebook/specs/variants/tonglu/config.yaml");
+    ).toBe("rulebook/specs/variants/tonglu/config.yaml");
   });
 });
 
@@ -116,7 +116,7 @@ describe("提案 API", () => {
   beforeEach(async () => {
     kb = join(tmpdir(), `kb-prop-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     // 造一个最小杭州基座（manifest 即可）
-    const baseDir = join(kb, "packages/rulebook/specs/base/hangzhou");
+    const baseDir = join(kb, "rulebook/specs/base/hangzhou");
     mkdirSync(baseDir, { recursive: true });
     writeFileSync(
       join(baseDir, "manifest.yaml"),
@@ -199,8 +199,8 @@ describe("提案 API", () => {
 
   it("目标文件在创建后被改 → 409 target_changed", async () => {
     // 先建一个已存在的目标文件，让 target_sha256 有值
-    const targetRel = "packages/rulebook/specs/variants/tonglu/guize/tl-r-caishen.md";
-    mkdirSync(join(kb, "packages/rulebook/specs/variants/tonglu/guize"), { recursive: true });
+    const targetRel = "rulebook/specs/variants/tonglu/guize/tl-r-caishen.md";
+    mkdirSync(join(kb, "rulebook/specs/variants/tonglu/guize"), { recursive: true });
     writeFileSync(join(kb, targetRel), "旧内容", "utf8");
 
     const created = (await (await post("/api/proposals", ruleInput())).json()) as { proposal: { id: string } };
@@ -222,7 +222,7 @@ describe("提案 API", () => {
 
     // 基座升级
     writeFileSync(
-      join(kb, "packages/rulebook/specs/base/hangzhou/manifest.yaml"),
+      join(kb, "rulebook/specs/base/hangzhou/manifest.yaml"),
       "ruleset_id: hangzhou-friends-4p\nversion: 1.1.0\ncontent_hash: " + "b".repeat(64) + "\n",
       "utf8",
     );

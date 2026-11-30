@@ -31,7 +31,7 @@ export interface ValidationError {
 /**
  * 按目录位置推断规则集类型。
  * 过渡期兼容用：仅当调用方没有显式传 kind 时才走这里。
- * 目录迁移到 packages/rulebook/specs/{base,variants} 后应逐步改为全部显式传入。
+ * 目录迁移到工作区 rulebook/specs/{base,variants} 后应逐步改为全部显式传入。
  */
 export function inferRulesetKind(dir: string): RuleSetKind {
   const norm = dir.replaceAll("\\", "/");

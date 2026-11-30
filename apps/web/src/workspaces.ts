@@ -1,0 +1,282 @@
+// /workspaces 页：知识库工作区管理（书架式卡片，参考 bishuxiezuo 书架交互，REF：thirdparties/bishuxiezuo）
+// 零构建 vanilla：本文件只产出 HTML 外壳与内嵌脚本，卡片数据来自 /api/workspaces
+export function workspacesHtml(options: { localFonts?: boolean } = {}): string {
+  const fontLink = options.localFonts
+    ? '<link rel="stylesheet" href="/fonts.css" />'
+    : '<link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" />';
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="cache-control" content="no-store" />
+<title>策划PRD工作区 - 规则知识库工作台</title>
+${fontLink}
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #FEFCF8; color: #221D16; min-height: 100vh; font-family: "Noto Sans SC", -apple-system, "Segoe UI", sans-serif; }
+  .ws-topbar { display: flex; align-items: center; gap: 14px; padding: 14px 40px; border-bottom: 1px solid rgba(34,29,22,.10); }
+  .ws-topbar a { color: #8C6C22; text-decoration: none; font-size: 13px; }
+  .ws-topbar a:hover { text-decoration: underline; }
+  .ws-brand { font-weight: 600; font-size: 14px; }
+  .ws-brand-en { color: #938979; font-size: 11px; letter-spacing: .14em; }
+  .ws-body { max-width: 1200px; margin: 0 auto; padding: 40px 56px 80px; }
+  .ws-kicker { font-size: 13px; color: #A8842E; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 10px; }
+  .ws-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 32px; }
+  .ws-head h1 { font-family: "Noto Serif SC", serif; font-size: 36px; font-weight: 600; letter-spacing: -.01em; }
+  .ws-sub { color: #5E5447; font-size: 15px; margin-top: 10px; }
+  .ws-new {
+    padding: 12px 20px; font-size: 14px; border: none; border-radius: 8px; cursor: pointer;
+    background: #221D16; color: #FEFCF8; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .ws-new:hover { background: #3A332B; }
+  .ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
+  .ws-card {
+    background: #fff; border: 1px solid rgba(34,29,22,.10); border-radius: 9px; overflow: hidden;
+    display: flex; flex-direction: column; cursor: pointer; user-select: none;
+    transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+  }
+  .ws-card:hover { transform: translateY(-4px); box-shadow: 0 22px 50px -32px rgba(34,29,22,.5); border-color: rgba(168,132,46,.4); }
+  .ws-cover {
+    height: 150px; position: relative; display: grid; place-items: center;
+    background: linear-gradient(150deg, oklch(0.72 0.13 72), oklch(0.58 0.14 45));
+  }
+  .ws-cover.slate { background: linear-gradient(150deg, oklch(0.6 0.05 250), oklch(0.42 0.05 255)); }
+  .ws-cover.terra { background: linear-gradient(150deg, oklch(0.62 0.15 38), oklch(0.5 0.13 28)); }
+  .ws-cover .cover-name {
+    /* 横排显示：占满封面宽度、居中、最多两行，超出省略 */
+    color: rgba(255,255,255,.96); font-family: "Noto Serif SC", serif;
+    font-size: 22px; font-weight: 600; letter-spacing: .04em; text-shadow: 0 2px 12px rgba(0,0,0,.3);
+    line-height: 1.25; max-width: 100%; padding: 0 18px; text-align: center;
+    overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
+  }
+  .ws-cover .cover-current {
+    position: absolute; top: 10px; left: 10px; font-size: 11px; padding: 2px 9px;
+    background: rgba(254,252,248,.92); border-radius: 999px; color: #221D16;
+  }
+  .ws-cover .cover-actions {
+    position: absolute; bottom: 10px; left: 10px; right: 10px; display: flex; gap: 6px;
+    opacity: 0; transform: translateY(4px); transition: opacity .2s, transform .2s;
+  }
+  .ws-card:hover .cover-actions, .ws-card:focus-within .cover-actions { opacity: 1; transform: none; }
+  .cover-actions button {
+    flex: 1; padding: 5px 0; border: none; border-radius: 6px; cursor: pointer;
+    background: rgba(254,252,248,.92); color: #221D16; font-size: 12px;
+  }
+  .cover-actions button:hover { background: #fff; }
+  .cover-actions button.danger { color: #A34A3C; }
+  .ws-card-body { padding: 16px 18px; flex: 1; }
+  .ws-card-body .badges { display: flex; gap: 6px; margin-bottom: 9px; flex-wrap: wrap; }
+  .badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(34,29,22,.18); color: #5E5447; }
+  .badge.gold { border-color: #A8842E; color: #8C6C22; }
+  .ws-card-body .dir { font-size: 12px; color: #7B7160; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  .ws-card-new {
+    border: 1.5px dashed rgba(34,29,22,.25); border-radius: 9px; min-height: 260px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    color: #7B7160; cursor: pointer; transition: border-color .2s, color .2s;
+  }
+  .ws-card-new:hover { border-color: #A8842E; color: #8C6C22; }
+  .ws-card-new .circle { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 22px; }
+  .ws-card-new .t { font-size: 14px; font-weight: 500; }
+  .ws-card-new .d { font-size: 12px; max-width: 180px; text-align: center; }
+  .ws-toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100vw - 32px); text-align: center; z-index: 100;
+    background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px;
+  }
+  .ws-empty { padding: 40px; text-align: center; color: #7B7160; border: 1px dashed rgba(34,29,22,.25); border-radius: 9px; }
+  dialog.ws-dialog { border: none; border-radius: 12px; padding: 24px; background: #FEFCF8; color: #221D16; min-width: 340px; }
+  dialog.ws-dialog::backdrop { background: rgba(34,29,22,.42); }
+  dialog.ws-dialog h3 { margin: 0 0 14px; font-size: 16px; }
+  dialog.ws-dialog input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid rgba(168,132,46,.4); border-radius: 7px; font-size: 13px; margin-top: 4px; }
+  dialog.ws-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  dialog.ws-dialog button { padding: 6px 14px; border-radius: 7px; border: 1px solid rgba(34,29,22,.18); background: #fff; cursor: pointer; font-size: 13px; }
+  dialog.ws-dialog button.gold { background: #A8842E; border-color: #A8842E; color: #fff; }
+</style>
+</head>
+<body>
+<header class="ws-topbar">
+  <a href="/workbench">进入工作台 →</a>
+  <span class="ws-brand">规则知识库</span>
+  <span class="ws-brand-en">RULE STUDIO</span>
+</header>
+<div class="ws-body">
+  <div class="ws-kicker">WORKSPACES</div>
+  <div class="ws-head">
+    <div>
+      <h1>策划PRD工作区</h1>
+      <p class="ws-sub" id="ws-sub">加载中…</p>
+    </div>
+    <button class="ws-new" id="ws-new">＋ 新建工作区</button>
+  </div>
+  <div class="ws-grid" id="ws-grid"></div>
+  <p class="ws-empty" id="ws-empty" hidden>还没有工作区。点右上角「新建工作区」从内置模板开始，或选虚线卡「导入本地目录」。</p>
+</div>
+<dialog class="ws-dialog" id="ws-dialog">
+  <h3 id="dlg-title"></h3>
+  <div id="dlg-body"></div>
+  <div class="actions">
+    <button id="dlg-cancel">取消</button>
+    <button id="dlg-ok" class="gold">确定</button>
+  </div>
+</dialog>
+<script>
+(function () {
+  "use strict";
+  var grid = document.getElementById("ws-grid");
+  var empty = document.getElementById("ws-empty");
+  var sub = document.getElementById("ws-sub");
+  var dialog = document.getElementById("ws-dialog");
+  var dlgTitle = document.getElementById("dlg-title");
+  var dlgBody = document.getElementById("dlg-body");
+  var dlgOk = document.getElementById("dlg-ok");
+  var dlgCancel = document.getElementById("dlg-cancel");
+  var post = function (url, body) {
+    return fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-rule-studio": "1" }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().then(function (data) { return { status: r.status, data: data }; }); });
+  };
+  var tint = function (i) { return ["", "slate", "terra"][i % 3]; };
+  var toast = function (text) {
+    var t = document.createElement("div");
+    t.className = "ws-toast";
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 3600);
+  };
+  var confirmDialog = function (title, bodyHtml) {
+    return new Promise(function (resolve) {
+      dlgTitle.textContent = title;
+      dlgBody.innerHTML = bodyHtml;
+      dialog.showModal();
+      var done = function (value) {
+        dialog.close();
+        dlgOk.onclick = dlgCancel.onclick = null;
+        resolve(value);
+      };
+      dlgOk.onclick = function () { done(true); };
+      dlgCancel.onclick = function () { done(false); };
+    });
+  };
+  var nameDialog = function (title, placeholder, defaultValue) {
+    return new Promise(function (resolve) {
+      dlgTitle.textContent = title;
+      dlgBody.innerHTML = '<label>名称<input id="dlg-name" placeholder="' + placeholder + '" value="' + (defaultValue || "") + '"></label>';
+      dialog.showModal();
+      var input = document.getElementById("dlg-name");
+      input.focus();
+      input.select(); // 预填值直接全选，输入即覆盖
+      var done = function (value) {
+        dialog.close();
+        dlgOk.onclick = dlgCancel.onclick = null;
+        resolve(value ? (input.value.trim() || null) : null);
+      };
+      dlgOk.onclick = function () { done(true); };
+      dlgCancel.onclick = function () { done(false); };
+    });
+  };
+  var dirDialog = function (title) {
+    return new Promise(function (resolve) {
+      dlgTitle.textContent = title;
+      dlgBody.innerHTML = '<label>工作区目录的绝对路径<input id="dlg-dir" placeholder="E:\\\\KBWorkspaces\\\\my-kb"></label>';
+      dialog.showModal();
+      var input = document.getElementById("dlg-dir");
+      input.focus();
+      var done = function (value) {
+        dialog.close();
+        dlgOk.onclick = dlgCancel.onclick = null;
+        resolve(value ? (input.value.trim().replace(/^"|"$/g, "") || null) : null);
+      };
+      dlgOk.onclick = function () { done(true); };
+      dlgCancel.onclick = function () { done(false); };
+    });
+  };
+
+  var act = function (url, body, doneMsg) {
+    return post(url, body).then(function (r) {
+      if (!r.data.ok) { toast("操作失败：" + (r.data.message || r.data.error || r.status)); return false; }
+      toast(doneMsg); // 热切换：立即生效（服务端每请求解析工作区）
+      return true;
+    });
+  };
+
+  var cardHtml = function (w, i) {
+    var coverName = w.name || w.dir;
+    var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
+    var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
+    var actions = w.managed
+      ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
+      : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
+    return '<div class="ws-card" tabindex="0" data-dir="' + w.dir + '">' +
+      '<div class="ws-cover ' + tint(i) + '">' +
+        (w.current ? '<span class="cover-current">● 当前</span>' : "") +
+        '<span class="cover-name">' + coverName + "</span>" +
+        '<div class="cover-actions">' +
+          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions +
+        "</div>" +
+      "</div>" +
+      '<div class="ws-card-body">' +
+        '<div class="badges">' + managedBadge + variants + "</div>" +
+        '<div class="dir">' + w.dir + "</div>" +
+      "</div>" +
+    "</div>";
+  };
+  var cardIndex = 0;
+
+  var load = function () {
+    fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
+      var list = data.workspaces || [];
+      cardIndex = 0;
+      grid.innerHTML = list.map(cardHtml).join("") +
+        '<div class="ws-card-new" id="card-import"><div class="circle">＋</div><div class="t">导入本地目录</div><div class="d">登记一个已有工作区的路径</div></div>';
+      empty.hidden = list.length > 0;
+      var current = list.filter(function (w) { return w.current; })[0];
+      sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
+      // 卡片事件
+      grid.querySelectorAll("[data-act]").forEach(function (btn) {
+        btn.addEventListener("click", function (event) {
+          event.stopPropagation();
+          var dir = btn.getAttribute("data-dir");
+          var actName = btn.getAttribute("data-act");
+          if (actName === "switch") {
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+          } else if (actName === "delete") {
+            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据，且无法恢复。确定删除吗？").then(function (yes) {
+              if (yes) act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
+            });
+          } else if (actName === "unregister") {
+            act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
+          }
+        });
+      });
+      grid.querySelectorAll(".ws-card:not(.ws-card-new)").forEach(function (card) {
+        card.addEventListener("click", function () {
+          var dir = card.getAttribute("data-dir");
+          var w = list.filter(function (x) { return x.dir === dir; })[0];
+          if (w && !w.current) {
+            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+          }
+        });
+      });
+      var importCard = document.getElementById("card-import");
+      if (importCard) importCard.addEventListener("click", function () {
+        dirDialog("导入本地工作区").then(function (dir) {
+          if (dir) act("/api/workspaces/import", { dir: dir }, "已导入").then(load);
+        });
+      });
+    }).catch(function () { toast("加载工作区列表失败"); });
+  };
+
+  document.getElementById("ws-new").addEventListener("click", function () {
+    // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
+    nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
+      if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>`;
+}

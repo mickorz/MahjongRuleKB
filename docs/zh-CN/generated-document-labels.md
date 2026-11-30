@@ -1,5 +1,8 @@
 # 生成文档的标记说明
 
+> **工作区说明**（2026-11-30 起）：规则资产与文档产物在**工作区**目录，不在本仓库。
+> 本文里的 `rulebook/...`、`documents/...` 路径都相对工作区根，需先 `export RULE_STUDIO_WORKSPACE=<工作区目录>`。
+
 ## 概述
 
 `documents/<变体>/需求全文.md` 是 Rule Studio 从规则卡自动生成的需求全文。正文里会出现若干方括号标记，例如：
@@ -103,7 +106,7 @@ note: 人工抽检，确认改写与新增均成立
 
 表示这条规则在 `unresolved.yaml` 里还挂着未决项，且该项 `release_blocker: true`。
 
-编号规则是 `XS-U-###`（未决项 ID），**不是规则卡 ID**。要看具体争什么，去 `packages/rulebook/specs/variants/xiaoshan/unresolved.yaml` 查同 ID 条目：
+编号规则是 `XS-U-###`（未决项 ID），**不是规则卡 ID**。要看具体争什么，去 `rulebook/specs/variants/xiaoshan/unresolved.yaml` 查同 ID 条目：
 
 ```yaml
 - id: XS-U-003
@@ -168,6 +171,6 @@ note: 人工抽检，确认改写与新增均成立
 
 - 生成命令：仓库根 `packages/studio-runtime/src/pipeline/run-p0b.ts`（杭州）、`run-p1.ts`（萧山）
 - 数据契约：`packages/kb-domain/src/contracts/document.ts`
-- 未决清单：`packages/rulebook/specs/variants/xiaoshan/unresolved.yaml`
+- 未决清单：`rulebook/specs/variants/xiaoshan/unresolved.yaml`
 - 规则卡格式：`AGENTS.md`「规则卡格式」一节
 - 设计依据：`dev-docs/design/2026-11-24-需求全文生成与变体差异标注.md`

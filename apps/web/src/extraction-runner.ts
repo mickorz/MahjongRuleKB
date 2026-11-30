@@ -23,7 +23,7 @@ export interface ExtractionRunInput {
   variant: string;
   changeId: string;
   sourceRecordId: string;
-  /** 源文件相对路径（packages/rulebook/sources/...） */
+  /** 源文件相对路径（rulebook/sources/...） */
   sourcePath: string;
   /** 变体 ID 前缀（如 TL），用于生成 requirement_id */
   idPrefix: string;

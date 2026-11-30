@@ -11,15 +11,22 @@ import { readBaseRuleSet } from "./read-ruleset.ts";
 import { loadDiffReview } from "./diff-review.ts";
 import { isDocumentOutputDir, writeStageArtifact } from "../../../kb-domain/src/paths/stage-writer.ts";
 import { join as joinPath } from "node:path";
+import { PATHS } from "../../../compiler/src/paths.ts";
 
 export interface RunP1Options {
   /** 变体名；缺省 xiaoshan（保留旧行为） */
   variant?: string;
   /** 产出目录；缺省 documents/<variant> */
   outDir?: string;
+  /** 工作区根；缺省当前目录（合并 mickorz/chat 的工作区支持） */
+  kbRoot?: string;
 }
 
-export function runP1(options: RunP1Options | string = {}): {
+export function runP1(
+  options: RunP1Options | string = {},
+  /** 兼容 mickorz/chat 的双参数调用：runP1(outDir, { kbRoot }) */
+  extra?: { kbRoot?: string },
+): {
   documentPath: string;
   markdownPath: string;
   changesPath: string;
@@ -30,13 +37,18 @@ export function runP1(options: RunP1Options | string = {}): {
   confirmedDiff: number;
   variant: string;
 } {
-  // 兼容旧调用：runP1("documents/xiaoshan") 按字符串传产出目录
-  const opts: RunP1Options = typeof options === "string" ? { outDir: options } : options;
+  // 兼容两种调用：runP1("documents/xiaoshan") 与 runP1(outDir, { kbRoot })
+  const base: RunP1Options = typeof options === "string" ? { outDir: options } : { ...options };
+  const opts: RunP1Options = extra?.kbRoot ? { ...base, kbRoot: extra.kbRoot } : base;
   const variantName = opts.variant ?? "xiaoshan";
+  const kbRoot = opts.kbRoot;
   const outDir = opts.outDir ?? `documents/${variantName}`;
-  const baseRuleset = readBaseRuleSet();
+  const baseRuleset = readBaseRuleSet(kbRoot ? join(kbRoot, PATHS.baseDir) : PATHS.baseDir);
   const outline = sharedOutline(baseRuleset);
-  const { compiled, variant } = compileVariantFromWorkspace({ variant: variantName });
+  const { compiled, variant } = compileVariantFromWorkspace({
+    variant: variantName,
+    ...(kbRoot ? { root: kbRoot } : {}),
+  });
   const vm = compiled.manifest as { ruleset_id: string; version: string; base: { ruleset_id: string; version: string } };
 
   // 人工差异审核结果（文件不存在时等于一条都没确认）

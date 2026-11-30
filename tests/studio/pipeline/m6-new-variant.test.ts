@@ -11,10 +11,14 @@ import { tmpdir } from "node:os";
 import { compileVariantFromWorkspace } from "../../../packages/studio-runtime/src/pipeline/generate-variant.ts";
 import { validateRuleset } from "../../../packages/compiler/src/validate.ts";
 import { loadRuleset } from "../../../apps/cli/src/load-ruleset.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-/** 基座版本从真实 manifest 读，避免硬编码随基座升级失效 */
+const wsRoot = devWorkspaceRoot();
+
+/** 基座版本从真实 manifest 读（工作区内），避免硬编码随基座升级失效 */
 const BASE_VERSION = (() => {
-  const text = readFileSync("packages/rulebook/specs/base/hangzhou/manifest.yaml", "utf8");
+  if (!wsRoot) return "1.0.0";
+  const text = readFileSync(join(wsRoot, "rulebook/specs/base/hangzhou/manifest.yaml"), "utf8");
   return /^version:\s*(\S+)/m.exec(text)?.[1] ?? "1.0.0";
 })();
 
@@ -53,7 +57,7 @@ function scaffoldVariant(dir: string, variant: string, prefix: string): void {
       "change_type: modified",
       "base_rule_ref: HJ-R-CAISHEN",
       "sources:",
-      `  - source: packages/rulebook/sources/${variant}/CHG-001-rules.md`,
+      `  - source: rulebook/sources/${variant}/CHG-001-rules.md`,
       '    section: "财神"',
       "depends_on: []",
       "compares_to: []",
@@ -75,7 +79,7 @@ function scaffoldVariant(dir: string, variant: string, prefix: string): void {
   );
 }
 
-describe("M6：新变体接入（通用流程，非萧山专用）", () => {
+describe.skipIf(!wsRoot)("M6：新变体接入（通用流程，非萧山专用）", () => {
   let root: string;
   let variantsDir: string;
 
@@ -91,7 +95,7 @@ describe("M6：新变体接入（通用流程，非萧山专用）", () => {
   it("全新变体（TL 前缀）可通过通用入口编译", () => {
     const { compiled } = compileVariantFromWorkspace({
       variant: "tonglu",
-      baseDir: "packages/rulebook/specs/base/hangzhou",
+      baseDir: join(wsRoot ?? "", "rulebook/specs/base/hangzhou"),
       variantsDir,
     });
     // 基座 61 条 + 新增 1 条 modified 替换（总数不变）
@@ -107,7 +111,7 @@ describe("M6：新变体接入（通用流程，非萧山专用）", () => {
 
   it("新变体通过 validate 校验（引用闭合、槽位完整）", () => {
     const variant = loadRuleset(join(variantsDir, "tonglu"), "variant");
-    const base = loadRuleset("packages/rulebook/specs/base/hangzhou", "base");
+    const base = loadRuleset(join(wsRoot ?? "", "rulebook/specs/base/hangzhou"), "base");
     const errors = validateRuleset(variant, base);
     expect(errors, JSON.stringify(errors.slice(0, 5))).toEqual([]);
   });
@@ -121,7 +125,7 @@ describe("M6：新变体接入（通用流程，非萧山专用）", () => {
     scaffoldVariant(join(variantsDir, "chunan"), "chunan", "CA");
     const { compiled } = compileVariantFromWorkspace({
       variant: "chunan",
-      baseDir: "packages/rulebook/specs/base/hangzhou",
+      baseDir: join(wsRoot ?? "", "rulebook/specs/base/hangzhou"),
       variantsDir,
     });
     expect(compiled.rules.some((r) => r.meta.id === "CA-R-CAISHEN")).toBe(true);
@@ -135,7 +139,7 @@ describe("M6：新变体接入（通用流程，非萧山专用）", () => {
     expect(() =>
       compileVariantFromWorkspace({
         variant: "tonglu",
-        baseDir: "packages/rulebook/specs/base/hangzhou",
+        baseDir: join(wsRoot ?? "", "rulebook/specs/base/hangzhou"),
         variantsDir,
       }),
     ).toThrow(/base\.version|锁定/);
@@ -145,7 +149,7 @@ describe("M6：新变体接入（通用流程，非萧山专用）", () => {
     expect(() =>
       compileVariantFromWorkspace({
         variant: "nonexist",
-        baseDir: "packages/rulebook/specs/base/hangzhou",
+        baseDir: join(wsRoot ?? "", "rulebook/specs/base/hangzhou"),
         variantsDir,
       }),
     ).toThrow(/tonglu/);

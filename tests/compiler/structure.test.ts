@@ -10,13 +10,14 @@ import { requiredSlotsFor } from "../../packages/schema/src/slot-definitions.ts"
 import { configListSchema } from "../../packages/schema/src/config.ts";
 import type { RuleType } from "../../packages/schema/src/rule.ts";
 import { unresolvedEntrySchema } from "../../packages/schema/src/unresolved.ts";
+import { ws } from "../helpers/workspace.ts";
 
-const base = loadRuleset("packages/rulebook/specs/base/hangzhou");
-const variant = loadRuleset("packages/rulebook/specs/variants/xiaoshan");
+const base = loadRuleset(ws.baseDir());
+const variant = loadRuleset(ws.variantSpec("xiaoshan"));
 
 describe("config.yaml", () => {
   it("杭州配置可解析、ID 唯一且每项有 value", () => {
-    const list = configListSchema.parse(parse(readFileSync("packages/rulebook/specs/base/hangzhou/config.yaml", "utf8")));
+    const list = configListSchema.parse(parse(readFileSync(ws.baseDir() + "/config.yaml", "utf8")));
     expect(new Set(list.map((c) => c.id)).size).toBe(list.length);
     for (const c of list) expect(c.value, c.id).toBeDefined();
   });
@@ -59,7 +60,7 @@ describe("正文槽位", () => {
 });
 
 describe("发布门槛", () => {
-  const manifest = parse(readFileSync("packages/rulebook/compiled/xiaoshan/manifest.yaml", "utf8")) as { releasable: boolean; blockers: string[] };
+  const manifest = parse(readFileSync(ws.compiledVariant("xiaoshan") + "/manifest.yaml", "utf8")) as { releasable: boolean; blockers: string[] };
 
   it("存在未决 blocker 时 releasable 为 false", () => {
     const hasBlocker = [...variant.rules, ...variant.config].some((x) => "release_blocker" in x && (x as { release_blocker: boolean }).release_blocker && (x as { status: string }).status !== "confirmed");
@@ -68,12 +69,12 @@ describe("发布门槛", () => {
   });
 
   it("blockers 与编译产物中的未决实体一致", () => {
-    const compiledConfig = parse(readFileSync("packages/rulebook/compiled/xiaoshan/config.yaml", "utf8")) as Array<{ id: string; status?: string; release_blocker?: boolean }>;
-    const compiledRuleIds = readdirSync("packages/rulebook/compiled/xiaoshan", { recursive: true })
+    const compiledConfig = parse(readFileSync(ws.compiledVariant("xiaoshan") + "/config.yaml", "utf8")) as Array<{ id: string; status?: string; release_blocker?: boolean }>;
+    const compiledRuleIds = readdirSync(ws.compiledVariant("xiaoshan"), { recursive: true })
       .map(String)
       .filter((f) => f.endsWith(".md") && !f.includes("compile-report"))
       .map((f) => {
-        const text = readFileSync(join("packages/rulebook/compiled/xiaoshan", f), "utf8");
+        const text = readFileSync(join(ws.compiledVariant("xiaoshan"), f), "utf8");
         const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
         return parse(m![1]) as { id: string; status?: string; release_blocker?: boolean };
       });
@@ -111,7 +112,7 @@ describe("发布门槛", () => {
 });
 
 describe("编译后引用闭合", () => {
-  const dirs = ["packages/rulebook/compiled/hangzhou", "packages/rulebook/compiled/xiaoshan"];
+  const dirs = [ws.compiledVariant("hangzhou"), ws.compiledVariant("xiaoshan")];
 
   function loadCompiled(dir: string) {
     const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith(".md") && !f.includes("compile-report"));

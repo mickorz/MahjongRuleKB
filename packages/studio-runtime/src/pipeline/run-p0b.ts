@@ -30,7 +30,7 @@ export function runP0B(options: RunP0BOptions | string = {}): {
 } {
   const opts: RunP0BOptions = typeof options === "string" ? { outDir: options } : options;
   const outDir = opts.outDir ?? "documents/hangzhou";
-  const ruleset = readBaseRuleSet();
+  const ruleset = readBaseRuleSet(opts.kbRoot ? join(opts.kbRoot, PATHS.baseDir) : PATHS.baseDir);
   const outline = buildHangzhouOutline(ruleset);
   const { document, unassigned } = generateDocument(ruleset, outline, {
     templateVersion: outline.template_version,

@@ -42,7 +42,7 @@ describe("变体资料上传", () => {
     const data = (await res.json()) as { ok: boolean; change_id: string; source: { path: string; sha256: string } };
     expect(data.ok).toBe(true);
     expect(data.change_id).toBe("CHG-001");
-    expect(data.source.path).toMatch(/^packages\/rulebook\/sources\/tonglu\/CHG-001-.+\.md$/);
+    expect(data.source.path).toMatch(/^rulebook\/sources\/tonglu\/CHG-001-.+\.md$/);
     expect(data.source.sha256).toHaveLength(64);
 
     // 文件真实存在且内容一致
@@ -108,7 +108,7 @@ describe("变体资料上传", () => {
     expect(existsSync(join(kb, d2.source.path))).toBe(true);
     expect(readFileSync(join(kb, d1.source.path), "utf8")).toContain("第一版");
     expect(readFileSync(join(kb, d2.source.path), "utf8")).toContain("第二版");
-    expect(readdirSync(join(kb, "packages/rulebook/sources/tonglu"))).toHaveLength(2);
+    expect(readdirSync(join(kb, "rulebook/sources/tonglu"))).toHaveLength(2);
   });
 
   it("缺 CSRF 头被拒（403）", async () => {

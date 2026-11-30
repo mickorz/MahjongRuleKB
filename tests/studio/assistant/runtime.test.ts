@@ -23,8 +23,11 @@ import {
   type ToolSpec,
 } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时本文件整体跳过
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 
 afterEach(() => clearSnapshotCache());
 
@@ -56,7 +59,7 @@ const scripted = (responses: ChatResponse[]): ChatClient & { calls: number } => 
 const answerWithClaims = (refs: string[]) =>
   `结论如下。\n\`\`\`json\n${json({ claims: [{ text: "拖底阈值 −200", refs, kind: "rule" }] })}\n\`\`\``;
 
-describe("1) 工具注册表", () => {
+describe.skipIf(!hasWorkspace)("1) 工具注册表", () => {
   it("六个只读工具，且都有 JSON Schema 与单工具上限", () => {
     expect(READ_ONLY_TOOLS.map((t) => t.name).sort()).toEqual(
       ["compare_rules", "get_config", "get_rule", "list_unresolved", "read_evidence", "search_rules"].sort(),
@@ -98,7 +101,7 @@ describe("1) 工具注册表", () => {
   });
 });
 
-describe("2) 工具调用循环", () => {
+describe.skipIf(!hasWorkspace)("2) 工具调用循环", () => {
   it("调用一次工具后作答，refs 命中注入集合 → grounded", () => {
     const client = scripted([
       { tool_calls: [{ id: "c1", function: { name: "echo", arguments: "{}" } }] },
@@ -146,7 +149,7 @@ describe("2) 工具调用循环", () => {
   });
 });
 
-describe("3) 预算：全局次数 / 单工具次数 / 轮数", () => {
+describe.skipIf(!hasWorkspace)("3) 预算：全局次数 / 单工具次数 / 轮数", () => {
   it("全局 6 次：超预算返回 tool_budget_exceeded 并收口", async () => {
     const client = scripted([
       {
@@ -236,7 +239,7 @@ describe("3) 预算：全局次数 / 单工具次数 / 轮数", () => {
   });
 });
 
-describe("4) 超时", () => {
+describe.skipIf(!hasWorkspace)("4) 超时", () => {
   it("工具超过 timeoutMs → tool_timeout，不阻塞循环", async () => {
     const slow: ToolSpec = {
       name: "slow",
@@ -258,7 +261,7 @@ describe("4) 超时", () => {
   });
 });
 
-describe("5) 无 tool_calls 能力的降级（预检索）", () => {
+describe.skipIf(!hasWorkspace)("5) 无 tool_calls 能力的降级（预检索）", () => {
   it("模型报不支持 tools → 走预检索，把检索结果注入再答", async () => {
     const client: ChatClient = {
       async chat({ messages }) {
@@ -300,7 +303,7 @@ describe("5) 无 tool_calls 能力的降级（预检索）", () => {
   });
 });
 
-describe("6) grounding：逐条校验", () => {
+describe.skipIf(!hasWorkspace)("6) grounding：逐条校验", () => {
   it("解析 ```json 围栏里的 claims，并从正文里去掉代码块", () => {
     const parsed = parseClaims(answerWithClaims(["XS-R-TUODI"]));
     expect(parsed.parsed).toBe(true);
@@ -341,7 +344,7 @@ describe("6) grounding：逐条校验", () => {
   });
 });
 
-describe("7) 审计", () => {
+describe.skipIf(!hasWorkspace)("7) 审计", () => {
   it("每次工具调用写一条，带参数、状态、耗时与引用", async () => {
     const entries: AuditEntry[] = [];
     const client = scripted([
@@ -361,14 +364,14 @@ describe("7) 审计", () => {
   });
 });
 
-describe("8) 降级检索关键词", () => {
+describe.skipIf(!hasWorkspace)("8) 降级检索关键词", () => {
   it("keywordOf 去掉疑问词并取有效片段", () => {
     expect(keywordOf("杭州和萧山的财神有什么区别？")).toBe("杭州");
     expect(keywordOf("拖底阈值是多少")).toBe("拖底阈值");
   });
 });
 
-describe("9) 流式进度事件", () => {
+describe.skipIf(!hasWorkspace)("9) 流式进度事件", () => {
   it("按顺序给出 round → tool_start → tool_end → final", async () => {
     const events: Array<{ type: string; name?: string; ok?: boolean; text?: string }> = [];
     const client = scripted([
@@ -414,7 +417,7 @@ describe("9) 流式进度事件", () => {
   });
 });
 
-describe("10) 流式正文", () => {
+describe.skipIf(!hasWorkspace)("10) 流式正文", () => {
   it("chatStream 的正文逐字进事件，工具轮的正文被 text_reset 丢弃", async () => {
     const events: Array<{ type: string; text?: string }> = [];
     const streamClient: ChatClient = {

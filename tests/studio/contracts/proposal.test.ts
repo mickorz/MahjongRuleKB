@@ -9,7 +9,7 @@ const baseInput = {
   op: "replace-text",
   target: { block_id: "DOC-HJ-000001", segment_id: "SEG-000001" },
   rationale: "把连庄条件写清楚",
-  evidence: ["packages/rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
+  evidence: ["rulebook/sources/hangzhou/hangzhou-core-flow.md#2.3.2.4"],
   after_text: "胡牌者担任下一小局庄家；流局由原庄连庄。",
 };
 

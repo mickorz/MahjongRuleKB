@@ -8,6 +8,8 @@ import type { VariantRuleMeta } from "../../../packages/schema/src/rule.ts";
 import type { UnresolvedEntry } from "../../../packages/schema/src/unresolved.ts";
 import { compileBase, compileVariant, dirFor, type CompileResult } from "../../../packages/compiler/src/compile.ts";
 import { DEFAULT_PATHS, type CompilePaths } from "../../../packages/compiler/src/paths.ts";
+import { resolveWorkspaceRoot } from "./workspace-root.ts";
+import { createSnapshot } from "./snapshot-store.ts";
 import { validateRuleset } from "../../../packages/compiler/src/validate.ts";
 import { loadRuleset } from "./load-ruleset.ts";
 
@@ -99,4 +101,16 @@ export function main(paths: CompilePaths = DEFAULT_PATHS) {
 }
 
 // 直接运行时执行（argv[1] 是本文件路径）；被测试 import 时不跑主流程
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolveWorkspaceRoot();
+  // 编译前自动留还原点：specs 被误改、编译报错时能回到上一次可用状态
+  try {
+    const snap = createSnapshot(root, { label: "编译前自动快照", kind: "before-compile" });
+    console.log(`[compile] 已留还原点 ${snap.id}（${snap.fileCount} 文件）`);
+  } catch (e) {
+    console.warn(`[compile] 自动快照失败（不阻塞编译）：${(e as Error).message}`);
+  }
+  const rel = (dir: string) => dir; // DEFAULT_PATHS 已是工作区相对路径
+  void rel;
+  main({ baseDir: join(root, DEFAULT_PATHS.baseDir), variantsDir: join(root, DEFAULT_PATHS.variantsDir), compiledDir: join(root, DEFAULT_PATHS.compiledDir) });
+}

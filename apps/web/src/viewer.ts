@@ -711,6 +711,8 @@ ${fontLink}
     <div class="head-right">
       <span class="doc-name" id="doc-name"></span>
       <span class="doc-ver" id="doc-ver"></span>
+      <a class="head-link" href="/" title="策划PRD工作区">工作区</a>
+      <a class="head-link" href="/snapshots" title="版本快照">快照</a>
       <a class="head-link" href="/settings" title="服务商与模型">设置</a>
     </div>
   </header>

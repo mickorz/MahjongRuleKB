@@ -14,6 +14,15 @@
 - 与路线无关、必须保留的设计（不要因换路线而推翻）：提案与门禁 G1-G4、事务状态机（先取写锁再校验 Hash、新建文件回滚、`recovery_failed` 不自动重试）、Agent 工具白名单、G5 Gold Set 门禁默认关闭且只由用户触发
 - 产品需求与评审结论仍然有效：`dev-docs/design/2026-11-24-RuleStudio需求文档.md`、两轮评审原文、`dev-docs/design/2026-11-24-RuleStudio技术路线对比.md`
 
+### 工作区物理分离（2026-11-30）
+
+`documents/` 与 `packages/rulebook/` 已从代码仓库移出，改为自包含**工作区**目录（`workspace.json` + `documents/` + `rulebook/` + `.rule-studio/`）。代码仓库只留程序（apps/packages/tests）。
+
+- 当前工作区：`E:\KBWorkspaces\mahjong`（由旧仓库布局迁移，`node apps/cli/src/init-workspace.ts --from <旧仓库> --to <工作区>`）
+- 所有读写数据的命令/服务都需要 `RULE_STUDIO_WORKSPACE` 指向工作区；未设置时 CLI 给初始化指引，读真实数据的测试自动跳过（vitest.config.ts 条件排除）
+- 路径契约唯一定义：`packages/compiler/src/paths.ts`（相对工作区根）；证据路径旧前缀 `packages/rulebook/` 在入口由 `upgradeLegacyAssetPath` 升级为 `rulebook/`
+- 设计：`dev-docs/design/2026-11-30-工作区物理分离设计.md`
+
 ## 开发文档目录：`dev-docs/`
 
 `dev-docs/` 是本仓库专门保存开发过程文档的目录（随仓库入库，正常提交推送）。

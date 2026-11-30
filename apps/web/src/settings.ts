@@ -33,7 +33,7 @@ ${fontLink}
 </head>
 <body>
 <header class="settings-page-head">
-  <a href="/">← 返回工作台</a>
+  <a href="/workbench">← 返回工作台</a>
   <span class="crumb">设置 / 服务商与模型</span>
 </header>
 <div id="settings-root"></div>

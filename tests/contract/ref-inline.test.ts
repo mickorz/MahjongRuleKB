@@ -9,8 +9,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { nameIndex } from "../../apps/web/src/ref-names.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
+import { devWorkspaceRoot } from "../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时跳过
+// 数据（documents/compiled）在工作区；代码（viewer.ts）在仓库根
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const REPO_ROOT = process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 const INLINE_ID = /(?:HJ|XS)-[A-Z0-9]+(?:-[A-Z0-9]+)*/g;
 
 interface Miss {
@@ -41,7 +47,7 @@ function untranslated(ids: Iterable<string>, variant: string): string[] {
   return miss;
 }
 
-describe("内联 ID 数据层：名字表必须覆盖所有内联引用", () => {
+describe.skipIf(!hasWorkspace)("内联 ID 数据层：名字表必须覆盖所有内联引用", () => {
   it("documents/*/document.json 片段文本里的内联 ID 全部可翻名", () => {
     const docsDir = join(ROOT, "documents");
     if (!existsSync(docsDir)) return;
@@ -63,7 +69,7 @@ describe("内联 ID 数据层：名字表必须覆盖所有内联引用", () => 
   });
 
   it("compiled/*/ 规则卡正文里的内联 ID 全部可翻名（排除 compile-report.md）", () => {
-    const compiledDir = join(ROOT, "packages", "rulebook", "compiled");
+    const compiledDir = join(ROOT, PATHS.compiledDir);
     if (!existsSync(compiledDir)) return;
     const misses: Miss[] = [];
     for (const entry of readdirSync(compiledDir, { withFileTypes: true })) {
@@ -79,8 +85,8 @@ describe("内联 ID 数据层：名字表必须覆盖所有内联引用", () => 
   });
 });
 
-describe("内联 ID 渲染层：viewer.ts 不得绕过翻名直写文档文本", () => {
-  const viewerSrc = readFileSync(join(ROOT, "apps", "web", "src", "viewer.ts"), "utf8");
+describe.skipIf(!hasWorkspace)("内联 ID 渲染层：viewer.ts 不得绕过翻名直写文档文本", () => {
+  const viewerSrc = readFileSync(join(REPO_ROOT, "apps", "web", "src", "viewer.ts"), "utf8");
 
   it("不允许 textContent = slot.text / seg.text 直写（必须走 renderRich 或 mountEditableRich）", () => {
     const direct = viewerSrc.match(/\.textContent\s*=\s*(?:slot|seg)\.text\b/g);

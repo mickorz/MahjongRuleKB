@@ -91,7 +91,7 @@ function nextProposalId(kbRoot: string): string {
 
 /** 读当前基座快照（杭州） */
 function readBaseBinding(kbRoot: string): BaseBinding {
-  const manifestFile = join(kbRoot, "packages", "rulebook", "specs", "base", "hangzhou", "manifest.yaml");
+  const manifestFile = join(kbRoot, "rulebook", "specs", "base", "hangzhou", "manifest.yaml");
   if (!existsSync(manifestFile)) return { ruleset_id: "unknown", version: "0.0.0", content_hash: "0".repeat(64) };
   const text = readFileSync(manifestFile, "utf8");
   const rulesetId = /ruleset_id:\s*(\S+)/.exec(text)?.[1] ?? "unknown";

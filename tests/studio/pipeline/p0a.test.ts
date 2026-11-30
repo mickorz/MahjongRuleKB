@@ -10,6 +10,7 @@ import { checkCoverage, renderDocument } from "../../../packages/studio-runtime/
 import { generateDocument } from "../../../packages/studio-runtime/src/pipeline/generate.ts";
 import { readBaseRuleSet, slotText } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { runP0A } from "../../../packages/studio-runtime/src/pipeline/run-p0a.ts";
+import { ws } from "../../helpers/workspace.ts";
 
 const outline = documentOutlineSchema.parse({
   template_version: "1.0.0",
@@ -33,7 +34,7 @@ const outline = documentOutlineSchema.parse({
 
 describe("Stage 1 读取规则集", () => {
   it("读取到杭州规则集与配置，版本来自 manifest", () => {
-    const rs = readBaseRuleSet();
+    const rs = readBaseRuleSet(ws.baseDir());
     expect(rs.rulesetId).toBe("hangzhou-friends-4p");
     expect(rs.rules.length).toBe(61);
     expect(rs.configs.length).toBe(25);
@@ -41,14 +42,14 @@ describe("Stage 1 读取规则集", () => {
   });
 
   it("规则卡带原文证据，且指向 rulebook/sources", () => {
-    const rs = readBaseRuleSet();
+    const rs = readBaseRuleSet(ws.baseDir());
     const rule = rs.rules.find((r) => r.id === "HJ-R-LUNZHUANG")!;
     expect(rule.evidence.length).toBeGreaterThan(0);
-    for (const e of rule.evidence) expect(e.startsWith("packages/rulebook/sources/")).toBe(true);
+    for (const e of rule.evidence) expect(e.startsWith("rulebook/sources/")).toBe(true);
   });
 
   it("槽位提取可用", () => {
-    const rs = readBaseRuleSet();
+    const rs = readBaseRuleSet(ws.baseDir());
     const rule = rs.rules.find((r) => r.id === "HJ-F-ZHUANGXIAN-BEILV")!;
     const text = slotText(rule.body, "公式");
     expect(text).toBeTruthy();
@@ -56,7 +57,7 @@ describe("Stage 1 读取规则集", () => {
 });
 
 describe("Stage 3 生成 Document Block", () => {
-  const rs = readBaseRuleSet();
+  const rs = readBaseRuleSet(ws.baseDir());
   const { document, unassigned } = generateDocument(rs, outline, {
     templateVersion: "1.0.0",
     variant: "hangzhou",
@@ -109,7 +110,7 @@ describe("Stage 3 生成 Document Block", () => {
 });
 
 describe("Stage 5 覆盖门禁", () => {
-  const rs = readBaseRuleSet();
+  const rs = readBaseRuleSet(ws.baseDir());
   const { document } = generateDocument(rs, outline, { templateVersion: "1.0.0", variant: "hangzhou" });
 
   it("本阶段声明的规则与配置全部落位", () => {
@@ -130,7 +131,7 @@ describe("Stage 5 覆盖门禁", () => {
 });
 
 describe("Stage 6 渲染", () => {
-  const rs = readBaseRuleSet();
+  const rs = readBaseRuleSet(ws.baseDir());
   const { document } = generateDocument(rs, outline, { templateVersion: "1.0.0", variant: "hangzhou" });
   const md = renderDocument(document, outline);
 
@@ -151,7 +152,7 @@ describe("runP0A 端到端", () => {
   it("写出 document.json 与 需求全文.md，且文档合法", () => {
     const out = mkdtempSync(join(tmpdir(), "p0a-"));
     try {
-      const result = runP0A(out);
+      const result = runP0A(out, { kbRoot: ws.root() });
       expect(result.report.ok).toBe(true);
       const doc = JSON.parse(readFileSync(join(out, "document.json"), "utf8"));
       expect(documentSchema.safeParse(doc).success).toBe(true);

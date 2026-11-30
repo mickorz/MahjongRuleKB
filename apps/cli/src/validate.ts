@@ -1,9 +1,10 @@
 // 规则集结构校验入口。
 // 用法：node apps/cli/src/validate.ts [规则集目录] [--kind base|variant]
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_BASE_DIR } from "../../../packages/compiler/src/paths.ts";
+import { resolveWorkspaceRoot } from "./workspace-root.ts";
 import { inferRulesetKind, type RuleSetKind } from "../../../packages/compiler/src/types.ts";
 import { validateRuleset } from "../../../packages/compiler/src/validate.ts";
 import { loadRuleset } from "./load-ruleset.ts";
@@ -17,8 +18,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`--kind 只能是 base 或 variant，收到：${explicitKind}`);
     process.exit(2);
   }
-  const target = args.find((a, i) => !a.startsWith("--") && i !== (kindFlag >= 0 ? kindFlag + 1 : -1)) ?? DEFAULT_BASE_DIR;
-  const kind = explicitKind ?? inferRulesetKind(target);
+  const root = resolveWorkspaceRoot();
+  const targetRel = args.find((a, i) => !a.startsWith("--") && i !== (kindFlag >= 0 ? kindFlag + 1 : -1)) ?? DEFAULT_BASE_DIR;
+  const target = join(root, targetRel);
+  const kind = explicitKind ?? inferRulesetKind(targetRel);
   const rs = loadRuleset(target, kind);
   const base = kind === "variant" ? loadRuleset(DEFAULT_BASE_DIR, "base") : undefined;
   const errs = validateRuleset(rs, base, { fileExists: existsSync });

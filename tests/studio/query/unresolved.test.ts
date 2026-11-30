@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { listUnresolved, unresolvedIdsForCard } from "../../../packages/studio-runtime/src/query/unresolved.ts";
 import { buildSnapshot, clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时本文件整体跳过
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 
 const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
   if (!result.ok) throw new Error(`期望成功，实际失败：${JSON.stringify(result)}`);
@@ -13,7 +16,7 @@ const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
 
 afterEach(() => clearSnapshotCache());
 
-describe("1) 默认返回全部未决项", () => {
+describe.skipIf(!hasWorkspace)("1) 默认返回全部未决项", () => {
   it("萧山 17 条，其中 3 条阻塞，releasable=false", () => {
     const data = okData<{ total: number; blockers: number; releasable: boolean }>(
       listUnresolved({ variant: "xiaoshan" }, { root: ROOT }),
@@ -24,7 +27,7 @@ describe("1) 默认返回全部未决项", () => {
   });
 });
 
-describe("2) only_blockers 收敛到阻塞项", () => {
+describe.skipIf(!hasWorkspace)("2) only_blockers 收敛到阻塞项", () => {
   it("只剩 XS-U-001/002/003", () => {
     const data = okData<{ total: number; items: Array<{ id: string; release_blocker: boolean }> }>(
       listUnresolved({ variant: "xiaoshan", only_blockers: true }, { root: ROOT }),
@@ -43,7 +46,7 @@ describe("2) only_blockers 收敛到阻塞项", () => {
   });
 });
 
-describe("3) card_ref 精确过滤", () => {
+describe.skipIf(!hasWorkspace)("3) card_ref 精确过滤", () => {
   it("XS-C-CAISHEN 只有 XS-U-001，并带出卡名", () => {
     const data = okData<{ total: number; items: Array<Record<string, any>> }>(
       listUnresolved({ variant: "xiaoshan", card_ref: "XS-C-CAISHEN" }, { root: ROOT }),
@@ -69,7 +72,7 @@ describe("3) card_ref 精确过滤", () => {
   });
 });
 
-describe("4) status 过滤", () => {
+describe.skipIf(!hasWorkspace)("4) status 过滤", () => {
   it("disputed 只命中 XS-U-001", () => {
     const data = okData<{ items: Array<{ id: string; status: string }> }>(
       listUnresolved({ variant: "xiaoshan", status: "disputed" }, { root: ROOT }),
@@ -86,7 +89,7 @@ describe("4) status 过滤", () => {
   });
 });
 
-describe("5) 参数与规则集校验", () => {
+describe.skipIf(!hasWorkspace)("5) 参数与规则集校验", () => {
   it("card_ref 格式非法 → invalid_params", () => {
     const res = listUnresolved({ variant: "xiaoshan", card_ref: "XS-CAISHEN" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -102,7 +105,7 @@ describe("5) 参数与规则集校验", () => {
   });
 });
 
-describe("6) 与 search_rules 的 unresolved_refs 同源", () => {
+describe.skipIf(!hasWorkspace)("6) 与 search_rules 的 unresolved_refs 同源", () => {
   it("XS-C-CAISHEN 在两边都能拿到 XS-U-001", () => {
     const snap = buildSnapshot("xiaoshan", { root: ROOT });
     const snapshot = okData<{ snapshot: never }>(snap) as unknown as never;
@@ -121,7 +124,7 @@ describe("6) 与 search_rules 的 unresolved_refs 同源", () => {
   });
 });
 
-describe("7) 基座视图：当前没有未决项", () => {
+describe.skipIf(!hasWorkspace)("7) 基座视图：当前没有未决项", () => {
   it("hangzhou 返回 0 条且 releasable=true", () => {
     const data = okData<{ total: number; releasable: boolean; blockers: number }>(
       listUnresolved({ variant: "hangzhou" }, { root: ROOT }),

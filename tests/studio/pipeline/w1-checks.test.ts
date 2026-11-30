@@ -8,8 +8,9 @@ import { applyMachineStatus, checkCoherence, checkFacts, checkStructure } from "
 import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { block, documentFixture, segment } from "../fixtures.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 const outline = buildHangzhouOutline(ruleset);
 
 describe("W1-3 章节规划", () => {

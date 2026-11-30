@@ -193,7 +193,7 @@ export function renderRuleCard(input: RuleProposalInput): string {
       release_blocker: false,
       change_type: "inherited",
       base_rule_ref: input.base_rule_ref,
-      sources: [{ source: "packages/rulebook/sources/", section: "待补" }],
+      sources: [{ source: "rulebook/sources/", section: "待补" }],
       depends_on: [],
       compares_to: [],
       not_applicable_slots: input.not_applicable_slots ?? [],
@@ -304,7 +304,7 @@ export function targetPathOf(targetVariant: string, input: RuleProposalInput | C
   if ("proposal_type" in input && input.proposal_type === "rule") {
     return ruleCardPath(targetVariant, input.rule_id);
   }
-  return `packages/rulebook/specs/variants/${targetVariant}/config.yaml`;
+  return `rulebook/specs/variants/${targetVariant}/config.yaml`;
 }
 
 /** 提案内容：规则卡 Markdown 或 config.yaml 全量文本（后者需传入既有内容） */

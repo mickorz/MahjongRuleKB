@@ -1,5 +1,6 @@
 // W1-1：provider 抽象测试
 // 重点：能力分级都要能解析；解析失败必须重试且有上限；耗尽必须抛错而不是给半成品。
+import { join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 
 import { chapterDraftSchema } from "../../../packages/kb-domain/src/contracts/chapter-draft.ts";
@@ -13,10 +14,14 @@ import {
   type Generator,
 } from "../../../packages/studio-runtime/src/generate/provider.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { PATHS } from "../../../packages/compiler/src/paths.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
-const openingRules = ruleset.rules.filter((r) => ["HJ-R-DINGZHUANG", "HJ-R-LUNZHUANG"].includes(r.id));
-const openingConfigs = ruleset.configs.filter((c) => c.id === "HJ-C-RENSHU");
+const ws = devWorkspaceRoot();
+// 模块级读取仅在设置了工作区时执行（skipIf 已跳过用例，顶层不能炸）
+const ruleset = ws ? readBaseRuleSet(join(ws, PATHS.baseDir)) : undefined;
+const openingRules = ws ? ruleset!.rules.filter((r) => ["HJ-R-DINGZHUANG", "HJ-R-LUNZHUANG"].includes(r.id)) : [];
+const openingConfigs = ws ? ruleset!.configs.filter((c) => c.id === "HJ-C-RENSHU") : [];
 
 const request: ChapterRequest = {
   section_id: "opening",
@@ -53,7 +58,8 @@ class FakeGenerator implements Generator {
   }
 }
 
-describe("W1-1 解析：三种能力都能拿到结构化草稿", () => {
+const wsGuard = describe.skipIf(!ws);
+wsGuard("W1-1 解析：三种能力都能拿到结构化草稿", () => {
   it("native / json_mode：纯 JSON", () => {
     expect(parseChapterDraft(JSON.stringify(goodDraft)).draft).toBeDefined();
   });
@@ -109,7 +115,7 @@ describe("W1-1 重试与失败冒泡", () => {
   });
 });
 
-describe("W1-1 DeterministicGenerator", () => {
+describe.skipIf(!ws)("W1-1 DeterministicGenerator", () => {
   it("能把规则与配置展开成合法草稿，且每条 claim 引用真实 ID", async () => {
     const gen = new DeterministicGenerator();
     expect(gen.capabilities.structured_output).toBe("text_only");
@@ -125,8 +131,8 @@ describe("W1-1 DeterministicGenerator", () => {
     const gen = new DeterministicGenerator();
     const res = await gen.generateChapter(request);
     const known = new Set([
-      ...ruleset.rules.map((r) => r.id),
-      ...ruleset.configs.map((c) => c.id),
+      ...ruleset!.rules.map((r) => r.id),
+      ...ruleset!.configs.map((c) => c.id),
     ]);
     const refs = res.draft!.paragraphs.flatMap((p) => p.claims.flatMap((c) => [...c.rule_refs, ...c.config_refs]));
     for (const r of refs) expect(known.has(r), r).toBe(true);

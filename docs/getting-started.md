@@ -1,5 +1,8 @@
 # Getting Started
 
+> **Workspace note** (since 2026-11-30): rule assets and documents live in a **workspace** directory, not in this repo.
+> Paths like `rulebook/...` and `documents/...` below are relative to the workspace root; set `RULE_STUDIO_WORKSPACE` first.
+
 ## Prerequisites
 
 - Git 2.30+ (to clone the repository)
@@ -17,8 +20,8 @@ cd MahjongRuleKB
 
 After cloning, the repository root should contain:
 
-- `packages/rulebook/sources/hangzhou/hangzhou-core-flow.md` (base rules, Hangzhou PRD, read-only)
-- `packages/rulebook/sources/xiaoshan/xiaoshan-rules.md` (differential derivative example, 47 rule cards, read-only)
+- `rulebook/sources/hangzhou/hangzhou-core-flow.md` (base rules, Hangzhou PRD, read-only)
+- `rulebook/sources/xiaoshan/xiaoshan-rules.md` (differential derivative example, 47 rule cards, read-only)
 - `dev-docs/design/需求分析.md` (analysis and corrected roadmap)
 
 ## First Run

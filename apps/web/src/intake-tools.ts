@@ -27,14 +27,14 @@ const num = (description: string): Record<string, unknown> => ({ type: "number",
 
 /** 读取某变体已登记的源文件清单（.rule-studio/changes/active/<CHG>/sources.json 或目录扫描） */
 export function listSourceFiles(kbRoot: string, variant: string): Array<{ name: string; path: string; bytes: number }> {
-  const dir = join(kbRoot, "packages", "rulebook", "sources", variant);
+  const dir = join(kbRoot, "rulebook", "sources", variant);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => name.endsWith(".md"))
     .map((name) => {
       const full = join(dir, name);
       const text = readFileSync(full, "utf8");
-      return { name, path: `packages/rulebook/sources/${variant}/${name}`, bytes: Buffer.byteLength(text, "utf8") };
+      return { name, path: `rulebook/sources/${variant}/${name}`, bytes: Buffer.byteLength(text, "utf8") };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -300,7 +300,7 @@ export function createIntakeTools(kbRoot: string, variant: string, options: Inta
       run: (): ToolResult<unknown> => {
         const snap = buildSnapshot("hangzhou", { root: repoRoot });
         if (!snap.ok) return snap;
-        const specsDir = join(repoRoot, "packages", "rulebook", "specs", "variants", variant);
+        const specsDir = join(repoRoot, "rulebook", "specs", "variants", variant);
         const haveCards = existsSync(specsDir);
         const coveredRules = new Set<string>();
         if (haveCards) {

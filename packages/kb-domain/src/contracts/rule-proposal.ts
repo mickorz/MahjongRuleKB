@@ -52,18 +52,18 @@ const idSegmentToDirectory: Readonly<Record<string, string>> = {
 
 /**
  * 规则卡在变体目录下的相对路径（相对本仓库根）。
- * 形状：packages/rulebook/specs/variants/<variant>/<类型目录>/<id 小写>.md
+ * 形状：rulebook/specs/variants/<variant>/<类型目录>/<id 小写>.md
  * 纯函数：不读盘、不校验文件是否存在。
  */
 export function ruleCardPath(targetVariant: string, ruleId: string): string {
   const segment = ruleId.split("-")[1] ?? "";
   const dir = idSegmentToDirectory[segment] ?? "guize";
-  return `packages/rulebook/specs/variants/${targetVariant}/${dir}/${ruleId.toLowerCase()}.md`;
+  return `rulebook/specs/variants/${targetVariant}/${dir}/${ruleId.toLowerCase()}.md`;
 }
 
 /** 配置文件在变体目录下的相对路径：固定一个 config.yaml 承载全部配置项 */
 export function configFilePath(targetVariant: string): string {
-  return `packages/rulebook/specs/variants/${targetVariant}/config.yaml`;
+  return `rulebook/specs/variants/${targetVariant}/config.yaml`;
 }
 
 /**
@@ -71,11 +71,11 @@ export function configFilePath(targetVariant: string): string {
  * 返回 undefined 表示合法，否则返回拒绝原因。
  */
 export function rejectReasonForTargetPath(path: string, targetVariant: string): string | undefined {
-  const allowedRoot = `packages/rulebook/specs/variants/${targetVariant}/`;
+  const allowedRoot = `rulebook/specs/variants/${targetVariant}/`;
   if (!path.startsWith(allowedRoot)) return `目标路径不在本变体目录下：${path}（只允许 ${allowedRoot}）`;
   if (path.includes("..")) return `目标路径含 .. 逃逸：${path}`;
-  if (path.startsWith("packages/rulebook/specs/base/")) return "不得写基座目录";
-  if (path.startsWith("packages/rulebook/compiled/")) return "不得写编译产物目录";
+  if (path.startsWith("rulebook/specs/base/")) return "不得写基座目录";
+  if (path.startsWith("rulebook/compiled/")) return "不得写编译产物目录";
   return undefined;
 }
 
@@ -92,7 +92,7 @@ export const proposalEvidenceSchema = z
      * 原文证据引用：复用 references.ts 的 sourceEvidencePattern（路径 + 可选 #锚点）。
      * 精确到文件 hash / 标题路径 / 行号的信息放在 requirement 的 evidence_anchor 里，不重复存在提案层。
      */
-    source_ref: z.string().regex(sourceEvidencePattern, "source_ref 应形如 packages/rulebook/sources/xiaoshan/x.md#1.1"),
+    source_ref: z.string().regex(sourceEvidencePattern, "source_ref 应形如 rulebook/sources/xiaoshan/x.md#1.1"),
     /** 人类可读定位（标题路径 + 行号范围），便于审阅时快速定位 */
     anchor: z.string().min(1),
   })

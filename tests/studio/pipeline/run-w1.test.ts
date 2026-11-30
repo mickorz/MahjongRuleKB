@@ -11,8 +11,9 @@ import { documentSchema } from "../../../packages/kb-domain/src/contracts/docume
 import { qualityReportSchema } from "../../../packages/kb-domain/src/contracts/machine-check.ts";
 import { parseInputLock } from "../../../packages/studio-runtime/src/pipeline/lock.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 
 class PlanDrivenGenerator implements Generator {
   readonly name = "fake-plan";
@@ -99,7 +100,7 @@ describe("W1-9 入口", () => {
 
   it("合规 provider：四件产物齐备且通过", async () => {
     const out = join(dir, "out");
-    const res = await runW1({ outDir: out, kbRoot: dir, taskId: "t-pass", generator: new PlanDrivenGenerator() });
+    const res = await runW1({ outDir: out, kbRoot: ws.root(), taskId: "t-pass", generator: new PlanDrivenGenerator() });
     expect(res.ok, res.reasons.join("；")).toBe(true);
     expect(res.degraded).toBe(false);
     expect(existsSync(join(out, "document.json"))).toBe(true);
@@ -114,31 +115,32 @@ describe("W1-9 入口", () => {
   });
 
   it("确定性降级：门禁全过也不算 W1 通过", async () => {
-    const res = await runW1({ outDir: join(dir, "deg"), kbRoot: dir, taskId: "t-deg" });
+    const res = await runW1({ outDir: join(dir, "deg"), kbRoot: ws.root(), taskId: "t-deg" });
     expect(res.degraded).toBe(true);
     expect(res.ok).toBe(false);
     expect(res.reasons.join()).toMatch(/降级/);
-    expect(JSON.parse(readFileSync(join(dir, ".rule-studio/workflow/t-deg/run.json"), "utf8")).status).toBe("degraded");
+    const degLog = JSON.parse(readFileSync(join(ws.root(), res.runLogDir, "run.json"), "utf8"));
+    expect(degLog.status).toBe("degraded");
   });
 
   it("单章失败即整体不通过，且日志里能看到该章", async () => {
     const res = await runW1({
       outDir: join(dir, "fail"),
-      kbRoot: dir,
+      kbRoot: ws.root(),
       taskId: "t-fail",
       generator: new PlanDrivenGenerator("ui"),
     });
     expect(res.ok).toBe(false);
     expect(res.reasons.join()).toMatch(/章节失败.*ui/);
-    const run = JSON.parse(readFileSync(join(dir, ".rule-studio/workflow/t-fail/run.json"), "utf8"));
+    const run = JSON.parse(readFileSync(join(ws.root(), res.runLogDir, "run.json"), "utf8"));
     expect(run.status).toBe("failed");
     expect(run.reasons.join()).toMatch(/ui/);
   });
 
   it("G5 默认开启；显式关闭时不再计入原因", async () => {
-    const on = await runW1({ outDir: join(dir, "g5on"), kbRoot: dir, taskId: "t-on", generator: new PlanDrivenGenerator() });
+    const on = await runW1({ outDir: join(dir, "g5on"), kbRoot: ws.root(), taskId: "t-on", generator: new PlanDrivenGenerator() });
     expect(on.goldset.enabled).toBe(true);
-    const off = await runW1({ outDir: join(dir, "g5off"), kbRoot: dir, taskId: "t-off", generator: new PlanDrivenGenerator(), goldset: false });
+    const off = await runW1({ outDir: join(dir, "g5off"), kbRoot: ws.root(), taskId: "t-off", generator: new PlanDrivenGenerator(), goldset: false });
     expect(off.goldset.enabled).toBe(false);
   }, 30000);
 });

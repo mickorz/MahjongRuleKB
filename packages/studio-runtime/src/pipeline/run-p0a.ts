@@ -43,12 +43,15 @@ function p0aOutline(): DocumentOutline {
   });
 }
 
-export function runP0A(outDir = join(PATHS.compiledDir, "..", "..", "documents", "hangzhou") as string): {
+export function runP0A(
+  outDir = join(PATHS.compiledDir, "..", "..", "documents", "hangzhou") as string,
+  options: { kbRoot?: string } = {},
+): {
   documentPath: string;
   markdownPath: string;
   report: ReturnType<typeof checkCoverage>;
 } {
-  const ruleset = readBaseRuleSet();
+  const ruleset = readBaseRuleSet(options.kbRoot ? join(options.kbRoot, PATHS.baseDir) : PATHS.baseDir);
   const outline = p0aOutline();
   const { document, unassigned } = generateDocument(ruleset, outline, {
     templateVersion: outline.template_version,

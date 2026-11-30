@@ -8,7 +8,7 @@ export interface RuleSummary {
   id: string;
   type: string;
   name: string;
-  /** 原文证据引用：packages/rulebook/sources/...#section */
+  /** 原文证据引用：rulebook/sources/...#section（工作区相对路径） */
   evidence: string[];
   /** 正文（Markdown 槽位文本） */
   body: string;
@@ -41,7 +41,7 @@ export function readBaseRuleSet(baseDir: string = PATHS.baseDir): RuleSetView {
       id: r.meta.id,
       type: r.meta.type,
       name: r.meta.name,
-      // 旧布局写作 rulebook/sources/...，统一升级成 packages/rulebook/sources/...
+      // 旧仓库布局写作 packages/rulebook/sources/...，统一升级成工作区布局 rulebook/sources/...
       evidence: (r.meta.sources ?? []).map((s: { source: string; section?: string }) => {
         const file = upgradeLegacyAssetPath(s.source);
         return s.section ? `${file}#${s.section}` : file;

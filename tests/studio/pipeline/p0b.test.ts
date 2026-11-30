@@ -11,8 +11,9 @@ import { generateDocument } from "../../../packages/studio-runtime/src/pipeline/
 import { buildHangzhouOutline, sectionOrder } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { runP0B } from "../../../packages/studio-runtime/src/pipeline/run-p0b.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 const outline = buildHangzhouOutline(ruleset);
 const { document, unassigned } = generateDocument(ruleset, outline, {
   templateVersion: outline.template_version,
@@ -107,7 +108,7 @@ describe("P0-B 覆盖门禁与渲染", () => {
   it("端到端写出合法文档与 Markdown", () => {
     const out = mkdtempSync(join(tmpdir(), "p0b-"));
     try {
-      const result = runP0B(out);
+      const result = runP0B({ outDir: out, kbRoot: ws.root() });
       expect(result.report.ok).toBe(true);
       const doc = JSON.parse(readFileSync(join(out, "document.json"), "utf8"));
       expect(documentSchema.safeParse(doc).success).toBe(true);

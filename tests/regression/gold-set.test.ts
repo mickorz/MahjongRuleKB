@@ -8,6 +8,7 @@ import { calculateContractSettlement } from "../../packages/calculator/src/contr
 import { calculateCapDistribution } from "../../packages/calculator/src/cap-distribution.ts";
 import { calculateGenZhuangPayment, isGenZhuangEstablished } from "../../packages/calculator/src/genzhuang.ts";
 import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { ws } from "../helpers/workspace.ts";
 
 const files = readdirSync("tests/gold-set").filter((f) => f.endsWith(".yaml")).sort();
 const all: GoldSetCase[] = files.flatMap((f) => goldSetListSchema.parse(parse(readFileSync(join("tests/gold-set", f), "utf8"))));
@@ -36,18 +37,18 @@ describe("Gold Set 结构", () => {
   });
 
   it("ruleset_id 是已知 manifest", () => {
-    const known = new Set([loadRuleset("packages/rulebook/specs/base/hangzhou").manifest.ruleset_id, loadRuleset("packages/rulebook/specs/variants/xiaoshan").manifest.ruleset_id]);
+    const known = new Set([loadRuleset(ws.baseDir()).manifest.ruleset_id, loadRuleset(ws.variantSpec("xiaoshan")).manifest.ruleset_id]);
     for (const c of all) expect(known.has(c.ruleset_id), c.id).toBe(true);
   });
 
   it("rule_refs 指向存在的规则", () => {
-    const ids = new Set([...loadRuleset("packages/rulebook/specs/base/hangzhou").rules.map((r) => r.meta.id), ...loadRuleset("packages/rulebook/specs/variants/xiaoshan").rules.map((r) => r.meta.id)]);
+    const ids = new Set([...loadRuleset(ws.baseDir()).rules.map((r) => r.meta.id), ...loadRuleset(ws.variantSpec("xiaoshan")).rules.map((r) => r.meta.id)]);
     for (const c of all) for (const ref of c.rule_refs) expect(ids.has(ref), `${c.id} -> ${ref}`).toBe(true);
   });
 
   it("已 verified 的用例不引用未决规则", () => {
     const unresolved = new Set(
-      [...loadRuleset("packages/rulebook/specs/base/hangzhou").rules, ...loadRuleset("packages/rulebook/specs/variants/xiaoshan").rules]
+      [...loadRuleset(ws.baseDir()).rules, ...loadRuleset(ws.variantSpec("xiaoshan")).rules]
         .filter((r) => r.meta.release_blocker && r.meta.status !== "confirmed")
         .map((r) => r.meta.id),
     );

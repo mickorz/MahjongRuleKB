@@ -44,3 +44,11 @@ dev-examples/*/*.log
 thirdparties/xc-ui-flow
 dev-examples/**/*.log
 dev-examples/web-server.log
+
+# 桌面端（apps/desktop）：依赖与构建产物不入库
+apps/desktop/node_modules/
+apps/desktop/out/
+apps/desktop/dist/
+
+# 外部参考项目：Windows junction 指向 E:\WorkProjects\webbuild-kb\workspace\bishuxiezuo（本地只读，不入库）
+thirdparties/bishuxiezuo

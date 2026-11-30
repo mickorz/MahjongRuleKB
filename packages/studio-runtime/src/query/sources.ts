@@ -3,7 +3,7 @@
 // 安全边界（本文件的核心职责）：
 // - 只接受「当前规则集已登记的证据」：由 classifyEvidence 产出的 file+section，
 //   不接受模型/客户端传入的任意路径；
-// - 拒绝绝对路径、拒绝 `..` 穿越、规范化后必须仍在 packages/rulebook/sources/ 内；
+// - 拒绝绝对路径、拒绝 `..` 穿越、规范化后必须仍在工作区 rulebook/sources/ 内；
 // - 用 realpath 校验真实路径不逃逸知识库（防符号链接逃逸）；
 // - 只读、只读文件、超时/截断明确返回。
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -98,7 +98,7 @@ export function resolveSourcePath(root: string, relPath: string): string {
   if (!existsSync(absolute)) throw new EvidencePathError(`证据文件不存在：${relPath}`, "not_a_file");
   if (!statSync(absolute).isFile()) throw new EvidencePathError(`证据不是文件：${relPath}`, "not_a_file");
 
-  // 符号链接逃逸：真实路径必须仍在 <root>/packages/rulebook/sources/ 内
+  // 符号链接逃逸：真实路径必须仍在 <root>/rulebook/sources/ 内
   const realRoot = realpathSync(root).replaceAll("\\", "/");
   const realFile = realpathSync(absolute).replaceAll("\\", "/");
   const sourcesRoot = posix.join(realRoot, PATHS.sourcesDir);
@@ -186,7 +186,7 @@ export function readEvidence(
       error: {
         code: "not_found",
         message: `规则集 ${input.variant} 没有可定位的证据`,
-        hint: "证据需要 source 是 packages/rulebook/sources/ 下的路径，且 section 能匹配到源文件标题",
+        hint: "证据需要 source 是 rulebook/sources/ 下的路径，且 section 能匹配到源文件标题",
       },
       context: snapshot.context,
     };

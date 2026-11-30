@@ -1,8 +1,10 @@
 // 规则/配置 ID → 中文名（供前端把 HJ-C-RENSHU 显示成「人数」）
-// 数据源：packages/rulebook/compiled/<variant>/ 下规则卡 front matter 的 name，
+// 数据源：工作区 rulebook/compiled/<variant>/ 下规则卡 front matter 的 name，
 // 以及 config.yaml 的 id/name。按 variant 缓存，进程内只扫一次。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { PATHS } from "../../../packages/compiler/src/paths.ts";
 
 export interface RefName {
   id: string;
@@ -62,7 +64,7 @@ function scanConfigs(file: string, out: Map<string, string>): void {
 
 /** ruleset_id → 编译目录名（hangzhou-friends-4p → hangzhou） */
 function rulesetDirs(kbRoot: string): Map<string, string> {
-  const root = join(kbRoot, "packages", "rulebook", "compiled");
+  const root = join(kbRoot, PATHS.compiledDir);
   const map = new Map<string, string>();
   if (!existsSync(root)) return map;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -77,7 +79,7 @@ function rulesetDirs(kbRoot: string): Map<string, string> {
 
 /** 基座 ruleset_id（派生规则集要连基线一起查名字） */
 function baseOf(kbRoot: string, dir: string): string | null {
-  const manifest = join(kbRoot, "packages", "rulebook", "compiled", dir, "manifest.yaml");
+  const manifest = join(kbRoot, PATHS.compiledDir, dir, "manifest.yaml");
   if (!existsSync(manifest)) return null;
   const lines = readFileSync(manifest, "utf8").split(String.fromCharCode(10));
   const i = lines.findIndex((l) => /^base:\s*$/.test(l));
@@ -91,7 +93,7 @@ function baseOf(kbRoot: string, dir: string): string | null {
 }
 
 export function nameIndex(kbRoot: string, variant: string): NameIndex {
-  const key = join(kbRoot, "packages", "rulebook", "compiled", variant);
+  const key = join(kbRoot, PATHS.compiledDir, variant);
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -108,7 +110,7 @@ export function nameIndex(kbRoot: string, variant: string): NameIndex {
   }
 
   for (const name of chain) {
-    const root = join(kbRoot, "packages", "rulebook", "compiled", name);
+    const root = join(kbRoot, PATHS.compiledDir, name);
     const rules = new Map<string, string>();
     const configs = new Map<string, string>();
     scanRules(root, rules);

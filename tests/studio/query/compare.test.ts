@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { compareRules, diffSlots, type CompareRuleRow } from "../../../packages/studio-runtime/src/query/compare.ts";
 import { clearSnapshotCache, type RuleRecord } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时本文件整体跳过
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 const IDS = "ids" as const;
 
 const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
@@ -27,7 +30,7 @@ const run = (input: unknown) =>
 
 afterEach(() => clearSnapshotCache());
 
-describe("1) inherited：正确关联基座", () => {
+describe.skipIf(!hasWorkspace)("1) inherited：正确关联基座", () => {
   it("XS-R-ZHUANGJIA-01 → kind=inherited，base=HJ-R-DINGZHUANG", () => {
     const data = run({
       base: "hangzhou",
@@ -44,7 +47,7 @@ describe("1) inherited：正确关联基座", () => {
   });
 });
 
-describe("2) modified：按 base_rule_ref 配对（ID 不同名）", () => {
+describe.skipIf(!hasWorkspace)("2) modified：按 base_rule_ref 配对（ID 不同名）", () => {
   it("XS-R-ZHUANGJIA-02 ↔ HJ-R-LUNZHUANG，两侧名称不同", () => {
     const data = run({
       base: "hangzhou",
@@ -60,7 +63,7 @@ describe("2) modified：按 base_rule_ref 配对（ID 不同名）", () => {
   });
 });
 
-describe("3) added：没有基座对应卡", () => {
+describe.skipIf(!hasWorkspace)("3) added：没有基座对应卡", () => {
   it("XS-R-TUODI → kind=added，无 base_id", () => {
     const data = run({
       base: "hangzhou",
@@ -74,7 +77,7 @@ describe("3) added：没有基座对应卡", () => {
   });
 });
 
-describe("4) 配置差异：直接复用 effectiveConfigs", () => {
+describe.skipIf(!hasWorkspace)("4) 配置差异：直接复用 effectiveConfigs", () => {
   it("XS-C-QIANGGANGHU：萧山 disabled / 杭州 enabled，changed=true", () => {
     const data = run({
       base: "hangzhou",
@@ -117,7 +120,7 @@ describe("4) 配置差异：直接复用 effectiveConfigs", () => {
   });
 });
 
-describe("5) side=base 反向查询", () => {
+describe.skipIf(!hasWorkspace)("5) side=base 反向查询", () => {
   it("HJ-R-DINGZHUANG → 它被 XS-R-ZHUANGJIA-01 继承", () => {
     const data = run({
       base: "hangzhou",
@@ -143,7 +146,7 @@ describe("5) side=base 反向查询", () => {
   });
 });
 
-describe("6) side 与 ID 前缀必须一致", () => {
+describe.skipIf(!hasWorkspace)("6) side 与 ID 前缀必须一致", () => {
   it("side=variant 传 HJ- → invalid_params", () => {
     const res = compareRules(
       { base: "hangzhou", variant: "xiaoshan", scope: { kind: IDS, side: "variant", ids: ["HJ-R-DINGZHUANG"] } },
@@ -166,7 +169,7 @@ describe("6) side 与 ID 前缀必须一致", () => {
   });
 });
 
-describe("7) 不存在的 ID 明确报错", () => {
+describe.skipIf(!hasWorkspace)("7) 不存在的 ID 明确报错", () => {
   it("变体侧不存在 → not_found，不静默忽略", () => {
     const res = compareRules(
       { base: "hangzhou", variant: "xiaoshan", scope: { kind: IDS, side: "variant", ids: ["XS-R-NOPE"] } },
@@ -188,7 +191,7 @@ describe("7) 不存在的 ID 明确报错", () => {
   });
 });
 
-describe("8) 对照槽位不参与差异判定", () => {
+describe.skipIf(!hasWorkspace)("8) 对照槽位不参与差异判定", () => {
   it("diffSlots 忽略「差异」「杭麻」", () => {
     const record = (slots: Array<{ slot: string; text: string }>) =>
       ({ meta: {}, body: "", file: "", slots }) as unknown as RuleRecord;
@@ -211,7 +214,7 @@ describe("8) 对照槽位不参与差异判定", () => {
   });
 });
 
-describe("9) keyword 范围", () => {
+describe.skipIf(!hasWorkspace)("9) keyword 范围", () => {
   it("query=财神 命中规则与配置，并提示未决项", () => {
     const data = run({ base: "hangzhou", variant: "xiaoshan", scope: { kind: "keyword", query: "财神" } });
     expect(data.matched.rules + data.matched.configs).toBeGreaterThan(0);
@@ -220,7 +223,7 @@ describe("9) keyword 范围", () => {
   });
 });
 
-describe("10) all_changes 规模上限", () => {
+describe.skipIf(!hasWorkspace)("10) all_changes 规模上限", () => {
   it("超过 20 组时 truncated=true，并提示缩小范围", () => {
     const data = run({ base: "hangzhou", variant: "xiaoshan", scope: { kind: "all_changes" } });
     expect(data.rows.length).toBeLessThanOrEqual(20);
@@ -231,7 +234,7 @@ describe("10) all_changes 规模上限", () => {
   });
 });
 
-describe("11) 争议与阻塞原样带出", () => {
+describe.skipIf(!hasWorkspace)("11) 争议与阻塞原样带出", () => {
   it("XS-K-LIANGANG 行带 XS-U-002 且 caveats 标注阻塞发布", () => {
     const data = run({
       base: "hangzhou",
@@ -245,7 +248,7 @@ describe("11) 争议与阻塞原样带出", () => {
   });
 });
 
-describe("12) 参数与规则集方向", () => {
+describe.skipIf(!hasWorkspace)("12) 参数与规则集方向", () => {
   it("base 与 variant 相同 → invalid_params", () => {
     const res = compareRules(
       { base: "hangzhou", variant: "hangzhou", scope: { kind: "all_changes" } },
@@ -282,7 +285,7 @@ describe("12) 参数与规则集方向", () => {
   });
 });
 
-describe("13) include 参数：三种 scope × 三种取值", () => {
+describe.skipIf(!hasWorkspace)("13) include 参数：三种 scope × 三种取值", () => {
   it("ids(规则) + include=rules → 只有规则行", () => {
     const data = run({
       base: "hangzhou",
@@ -387,7 +390,7 @@ describe("13) include 参数：三种 scope × 三种取值", () => {
   });
 });
 
-describe("14) keyword 必须是双侧命中并集", () => {
+describe.skipIf(!hasWorkspace)("14) keyword 必须是双侧命中并集", () => {
   it("杠上开花：基座命中把对应变体卡拉进来（变体正文不含该词）", () => {
     const data = run({ base: "hangzhou", variant: "xiaoshan", scope: { kind: "keyword", query: "杠上开花" } });
     const ids = data.rows.map((r) => r.variant_id ?? r.base_id);
@@ -400,7 +403,7 @@ describe("14) keyword 必须是双侧命中并集", () => {
   });
 });
 
-describe("15) max_rows 是规则+配置的总预算", () => {
+describe.skipIf(!hasWorkspace)("15) max_rows 是规则+配置的总预算", () => {
   it("max_rows=6 时 returned 合计等于 6，且 truncated=true", () => {
     const data = run({ base: "hangzhou", variant: "xiaoshan", scope: { kind: "all_changes" }, max_rows: 6 });
     expect(data.budget).toBe(6);

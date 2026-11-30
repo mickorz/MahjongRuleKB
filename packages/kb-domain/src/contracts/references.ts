@@ -13,13 +13,13 @@ export const configRefPattern = /^[A-Z]{2}-C(-[A-Z0-9]+)+$/;
 export const unresolvedRefPattern = /^[A-Z]{2}-U-\d{3}$/;
 /** 原子需求 ID（另一条工作流的产物，当前仅作可选预留） */
 export const requirementRefPattern = /^[A-Z]{2}-[A-Z]-\d{3}$/;
-/** 原文证据引用：必须位于 packages/rulebook/sources/ 下，可选 #章节 */
+/** 原文证据引用：必须位于 rulebook/sources/ 下（工作区相对），可选 #章节 */
 /**
- * 原文证据引用：必须位于 packages/rulebook/sources/ 下，可选 `#章节`。
+ * 原文证据引用：必须位于 rulebook/sources/ 下（工作区相对），可选 `#章节`。
  * 章节号可能含中文、空格与花括号（真实卡：`#2.3.4.2 第 18-21 项`），故不限制 `#` 之后的内容。
  */
 // 迁移期兼容：规则卡正文里的证据路径仍写作 rulebook/sources/...（旧写法），
-// 新代码/新数据统一用 packages/rulebook/sources/...，两种都放行。
+// 新代码/新数据统一用 rulebook/sources/...（工作区布局）；rulebook/ 前缀为旧仓库布局，迁移期放行。
 export const sourceEvidencePattern = /^(packages\/)?rulebook\/sources\/\S+(#.+)?$/;
 
 export const requirementRefsSchema = z.array(
@@ -30,7 +30,7 @@ export const ruleRefsSchema = z.array(z.string().regex(ruleRefPattern, "规则 I
 /** 配置引用：禁止填规则卡 ID */
 export const configRefsSchema = z.array(z.string().regex(configRefPattern, "配置 ID 形如 HJ-C-CAISHEN"));
 export const sourceEvidenceRefsSchema = z.array(
-  z.string().regex(sourceEvidencePattern, "原文证据应形如 packages/rulebook/sources/hangzhou/x.md#2.3.3"),
+  z.string().regex(sourceEvidencePattern, "原文证据应形如 rulebook/sources/hangzhou/x.md#2.3.3"),
 );
 
 /**

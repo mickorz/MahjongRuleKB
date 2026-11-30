@@ -2,10 +2,11 @@
 import { describe, it, expect } from "vitest";
 import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 import { validateRuleset } from "../../packages/compiler/src/validate.ts";
+import { ws } from "../helpers/workspace.ts";
 
-describe("packages/rulebook/specs/variants/xiaoshan", () => {
-  const base = loadRuleset("packages/rulebook/specs/base/hangzhou");
-  const rs = loadRuleset("packages/rulebook/specs/variants/xiaoshan");
+describe("工作区 rulebook/specs/variants/xiaoshan", () => {
+  const base = loadRuleset(ws.baseDir());
+  const rs = loadRuleset(ws.variantSpec("xiaoshan"));
   const errs = validateRuleset(rs, base);
 
   it("通过全部结构校验", () => {
