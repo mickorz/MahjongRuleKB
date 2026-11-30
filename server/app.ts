@@ -126,19 +126,9 @@ export interface WorkbenchOptions {
   allowedHosts?: string[];
 }
 
-interface SegmentOut {
-  segment_id: string;
-  text: string;
-  lineage: string;
-  editable: boolean;
-  diff_status: string;
-  decision_status: string;
-  machine_check_status?: string;
-  release_blocker_refs: string[];
-  references: Record<string, string[]>;
-  base_rule_ref?: string | null;
-  base_segment_ref?: string;
-}
+import type { RawSegment, SegmentOut } from "./content-cards/types.ts";
+
+export type { SegmentOut } from "./content-cards/types.ts";
 
 interface BlockOut {
   block_id: string;
@@ -155,7 +145,7 @@ export function projectDocument(kbRoot: string, variant: string): { ruleset_id: 
     ruleset_id: string;
     document_version: number;
     base_binding?: unknown;
-    blocks: Array<{ block_id: string; section_id: string; content: SegmentOut[] }>;
+    blocks: Array<{ block_id: string; section_id: string; content: RawSegment[] }>;
   };
   return {
     ruleset_id: doc.ruleset_id,
@@ -165,13 +155,15 @@ export function projectDocument(kbRoot: string, variant: string): { ruleset_id: 
       block_id: b.block_id,
       section_id: b.section_id,
       title: SECTION_TITLES[b.section_id] ?? b.section_id,
-      segments: b.content.map((seg) => ({
-        ...seg,
-        refs_display: {
-          rules: resolveNames(kbRoot, variant, seg.references?.rule_refs ?? [], "rule"),
-          configs: resolveNames(kbRoot, variant, seg.references?.config_refs ?? [], "config"),
-        },
-      })),
+      segments: b.content.map(
+        (seg): SegmentOut => ({
+          ...seg,
+          refs_display: {
+            rules: resolveNames(kbRoot, variant, seg.references?.rule_refs ?? [], "rule"),
+            configs: resolveNames(kbRoot, variant, seg.references?.config_refs ?? [], "config"),
+          },
+        }),
+      ),
     })),
   };
 }
