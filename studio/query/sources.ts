@@ -11,8 +11,8 @@ import { posix } from "node:path";
 
 import { z } from "zod";
 
-import { ruleIdPattern } from "../../schemas/rule.ts";
-import { configIdPattern } from "../../schemas/config.ts";
+import { ruleIdPattern } from "../../packages/schema/src/rule.ts";
+import { configIdPattern } from "../../packages/schema/src/config.ts";
 import { PATHS } from "../../compiler/paths.ts";
 import { buildSnapshot, classifyEvidence, type QueryOptions, type RuleSetSnapshot } from "./rules.ts";
 import { invalidParams, type ToolResult } from "./types.ts";

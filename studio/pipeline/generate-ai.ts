@@ -3,7 +3,7 @@
 // - 引用一律来自服务端校验过的 claim，不接受模型自报的 Segment 结构
 // - 数值由 calculators 注入，provider 不产数值型片段
 // - 身份稳定：block_id 按章节序、segment_id 单调分配
-import { calculateBankerMultiplier } from "../../calculators/banker-multiplier.ts";
+import { calculateBankerMultiplier } from "../../packages/calculator/src/banker-multiplier.ts";
 import { documentSchema, looksLikeFormula, numericOnlyPattern, type Document, type DocumentBlock, type Segment } from "../contracts/document.ts";
 import { validateDraftReferences, type ChapterDraft } from "../contracts/chapter-draft.ts";
 import type { DocumentOutline } from "../contracts/outline.ts";

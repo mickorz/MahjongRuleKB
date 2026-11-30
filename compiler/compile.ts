@@ -10,8 +10,8 @@ import { join, relative, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify as toYaml } from "yaml";
 import { loadRuleset, splitFrontMatter, type LoadedRuleset, type LoadedRule, type RuleSetKind } from "./validator.ts";
-import type { RuleMeta, VariantRuleMeta } from "../schemas/rule.ts";
-import type { ConfigItem } from "../schemas/config.ts";
+import type { RuleMeta, VariantRuleMeta } from "../packages/schema/src/rule.ts";
+import type { ConfigItem } from "../packages/schema/src/config.ts";
 import { validateRuleset } from "./validator.ts";
 import { DEFAULT_PATHS, type CompilePaths } from "./paths.ts";
 
@@ -238,7 +238,7 @@ export function compileVariant(base: LoadedRuleset, variant: LoadedRuleset): Com
 }
 
 /** 写产物 */
-function writeOutput(dir: string, result: CompileResult, unresolved: import("../schemas/unresolved.ts").UnresolvedEntry[]) {
+function writeOutput(dir: string, result: CompileResult, unresolved: import("../packages/schema/src/unresolved.ts").UnresolvedEntry[]) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const dirs = new Set<string>(["guize", "shixu", "zhuangtai", "gongshi", "biaoge", "jiesuan", "jiemian"]);

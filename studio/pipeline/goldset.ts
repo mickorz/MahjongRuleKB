@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-import { goldSetListSchema, type GoldSetCase } from "../../schemas/gold-set.ts";
+import { goldSetListSchema, type GoldSetCase } from "../../packages/schema/src/gold-set.ts";
 import { looksLikeFormula, numericOnlyPattern, type Document } from "../contracts/document.ts";
 
 export interface GoldSetGateResult {

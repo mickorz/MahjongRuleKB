@@ -9,7 +9,7 @@ import {
   type Segment,
 } from "../contracts/document.ts";
 import type { DocumentOutline } from "../contracts/outline.ts";
-import { calculateBankerMultiplier } from "../../calculators/banker-multiplier.ts";
+import { calculateBankerMultiplier } from "../../packages/calculator/src/banker-multiplier.ts";
 import type { RuleSetView } from "./read-ruleset.ts";
 import { cardSlots } from "./read-ruleset.ts";
 

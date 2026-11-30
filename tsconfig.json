@@ -11,9 +11,9 @@
     ]
   },
   "include": [
-    "schemas",
+    "packages",
+    "apps",
     "compiler",
-    "calculators",
     "studio",
     "tests"
   ]

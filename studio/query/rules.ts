@@ -14,9 +14,9 @@ import { z } from "zod";
 
 import { loadRuleset, type LoadedRuleset } from "../../compiler/validator.ts";
 import { PATHS } from "../../compiler/paths.ts";
-import type { RuleMeta } from "../../schemas/rule.ts";
-import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../schemas/rule.ts";
-import { configIdPattern } from "../../schemas/config.ts";
+import type { RuleMeta } from "../../packages/schema/src/rule.ts";
+import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../packages/schema/src/rule.ts";
+import { configIdPattern } from "../../packages/schema/src/config.ts";
 import { cardSlots } from "../pipeline/read-ruleset.ts";
 import {
   invalidParams,

@@ -4,10 +4,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { loadRuleset, extractSlots, validateRuleset } from "../../compiler/validator.ts";
-import { requiredSlotsFor } from "../../schemas/slot-definitions.ts";
-import { configListSchema } from "../../schemas/config.ts";
-import type { RuleType } from "../../schemas/rule.ts";
-import { unresolvedEntrySchema } from "../../schemas/unresolved.ts";
+import { requiredSlotsFor } from "../../packages/schema/src/slot-definitions.ts";
+import { configListSchema } from "../../packages/schema/src/config.ts";
+import type { RuleType } from "../../packages/schema/src/rule.ts";
+import { unresolvedEntrySchema } from "../../packages/schema/src/unresolved.ts";
 
 const base = loadRuleset("rulebook/specs/base/hangzhou");
 const variant = loadRuleset("rulebook/specs/variants/xiaoshan");

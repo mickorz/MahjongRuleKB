@@ -11,7 +11,7 @@
 // - 证据分 resolvable / unresolvable：能定位给 source_ref（含行号），不能定位只给 label。
 import { z } from "zod";
 
-import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../schemas/rule.ts";
+import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../packages/schema/src/rule.ts";
 
 /* ---------------- 查询上下文 ---------------- */
 

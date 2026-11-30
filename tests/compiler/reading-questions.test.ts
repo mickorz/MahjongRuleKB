@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
-import { readingQuestionListSchema, type ReadingQuestion } from "../../schemas/reading-questions.ts";
+import { readingQuestionListSchema, type ReadingQuestion } from "../../packages/schema/src/reading-questions.ts";
 import { loadRuleset } from "../../compiler/validator.ts";
 
 const path = "tests/acceptance/reading-questions.yaml";

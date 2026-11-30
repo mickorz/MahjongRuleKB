@@ -6,11 +6,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { ruleMetaSchema, ruleIdPattern, type RuleMeta } from "../schemas/rule.ts";
-import { configListSchema, type ConfigItem } from "../schemas/config.ts";
-import { baseManifestSchema, variantManifestSchema } from "../schemas/manifest.ts";
-import { requiredSlotsFor } from "../schemas/slot-definitions.ts";
-import { unresolvedListSchema, type UnresolvedEntry } from "../schemas/unresolved.ts";
+import { ruleMetaSchema, ruleIdPattern, type RuleMeta } from "../packages/schema/src/rule.ts";
+import { configListSchema, type ConfigItem } from "../packages/schema/src/config.ts";
+import { baseManifestSchema, variantManifestSchema } from "../packages/schema/src/manifest.ts";
+import { requiredSlotsFor } from "../packages/schema/src/slot-definitions.ts";
+import { unresolvedListSchema, type UnresolvedEntry } from "../packages/schema/src/unresolved.ts";
 
 /** 规则集类型。校验与编译只认这个显式值，不看目录位置 */
 export type RuleSetKind = "base" | "variant";

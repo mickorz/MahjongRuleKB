@@ -1,7 +1,7 @@
 // 分层守卫（ratchet）：领域层必须保持纯函数。
 //
 // 依据（CLAUDE.md / AGENTS.md 既定架构）：
-//   schemas/ · calculators/ · studio 的大部分 → 纯计算与契约，不读写磁盘、不读 process
+//   packages/schema · packages/calculator · studio 的大部分 → 纯计算与契约，不读写磁盘、不读 process
 //   磁盘、argv、网络只允许出现在 I/O 适配层（server/、studio/paths、studio/*/run-*.ts 等）
 //
 // 做法：白名单记录「当前已经带 node:* 的文件」，其余文件一旦出现 node:* 立即失败。
@@ -13,7 +13,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const SCANNED_DIRS = ["schemas", "calculators", "compiler", "studio"];
+const SCANNED_DIRS = ["packages/schema", "packages/calculator", "compiler", "studio"];
 const NODE_IMPORT = /^\s*import[^;]*from\s+["']node:/m;
 
 /**
@@ -80,7 +80,9 @@ describe("分层守卫：领域层纯度", () => {
   });
 
   it("schemas 与 calculators 始终纯函数", () => {
-    const offenders = withNodeImports.filter((f) => f.startsWith("schemas/") || f.startsWith("calculators/"));
+    const offenders = withNodeImports.filter(
+      (f) => f.startsWith("packages/schema/") || f.startsWith("packages/calculator/"),
+    );
     expect(offenders).toEqual([]);
   });
 

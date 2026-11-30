@@ -11,8 +11,8 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { configIdPattern } from "../../schemas/config.ts";
-import { changeTypes, ruleIdPattern, ruleStatuses } from "../../schemas/rule.ts";
+import { configIdPattern } from "../../packages/schema/src/config.ts";
+import { changeTypes, ruleIdPattern, ruleStatuses } from "../../packages/schema/src/rule.ts";
 import { PATHS } from "../../compiler/paths.ts";
 import { buildSnapshot, type ConfigRecord, type QueryOptions, type RuleSetSnapshot } from "./rules.ts";
 import {

@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { goldSetListSchema, type GoldSetCase } from "../../schemas/gold-set.ts";
-import { calculateBankerMultiplier, calculateBaseSettlement } from "../../calculators/banker-multiplier.ts";
-import { calculateContractSettlement } from "../../calculators/contract.ts";
-import { calculateCapDistribution } from "../../calculators/cap-distribution.ts";
-import { calculateGenZhuangPayment, isGenZhuangEstablished } from "../../calculators/genzhuang.ts";
+import { goldSetListSchema, type GoldSetCase } from "../../packages/schema/src/gold-set.ts";
+import { calculateBankerMultiplier, calculateBaseSettlement } from "../../packages/calculator/src/banker-multiplier.ts";
+import { calculateContractSettlement } from "../../packages/calculator/src/contract.ts";
+import { calculateCapDistribution } from "../../packages/calculator/src/cap-distribution.ts";
+import { calculateGenZhuangPayment, isGenZhuangEstablished } from "../../packages/calculator/src/genzhuang.ts";
 import { loadRuleset } from "../../compiler/validator.ts";
 
 const files = readdirSync("tests/gold-set").filter((f) => f.endsWith(".yaml")).sort();

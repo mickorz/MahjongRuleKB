@@ -7,7 +7,7 @@
 // - 与 search_rules / get_rule 的 unresolved_refs 同源，不允许两边结论不一致。
 import { z } from "zod";
 
-import { ruleIdPattern, ruleStatuses } from "../../schemas/rule.ts";
+import { ruleIdPattern, ruleStatuses } from "../../packages/schema/src/rule.ts";
 import { buildSnapshot, type QueryOptions, type RuleSetSnapshot } from "./rules.ts";
 import { invalidParams, type Citation, type QueryContext, type ToolResult } from "./types.ts";
 

@@ -12,8 +12,8 @@
 // - all_changes 在 include 含 configs 时纳入变体侧配置变更。
 import { z } from "zod";
 
-import { changeTypes } from "../../schemas/rule.ts";
-import { configIdPattern } from "../../schemas/config.ts";
+import { changeTypes } from "../../packages/schema/src/rule.ts";
+import { configIdPattern } from "../../packages/schema/src/config.ts";
 import { effectiveConfigs } from "./configs.ts";
 import { buildSnapshot, type QueryOptions, type RuleRecord, type RuleSetSnapshot } from "./rules.ts";
 import { unresolvedIdsForCard } from "./unresolved.ts";
