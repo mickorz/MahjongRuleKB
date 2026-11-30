@@ -167,18 +167,27 @@ ${fontLink}
       dlgCancel.onclick = function () { done(false); };
     });
   };
-  var nameDialog = function (title, placeholder, defaultValue) {
+  var nameDialog = function (title, placeholder, defaultValue, options) {
+    options = options || {};
     return new Promise(function (resolve) {
       dlgTitle.textContent = title;
-      dlgBody.innerHTML = '<label>名称<input id="dlg-name" placeholder="' + placeholder + '" value="' + (defaultValue || "") + '"></label>';
+      var extra = options.checkboxLabel
+        ? '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:#5E5447">' +
+            '<input type="checkbox" id="dlg-opt" style="width:auto;margin:0" />' + options.checkboxLabel + "</label>" +
+            (options.checkboxHint ? '<div style="font-size:11px;color:#938979;margin:4px 0 0 22px">' + options.checkboxHint + "</div>" : "")
+        : "";
+      dlgBody.innerHTML =
+        '<label>名称<input id="dlg-name" placeholder="' + placeholder + '" value="' + (defaultValue || "") + '"></label>' + extra;
       dialog.showModal();
       var input = document.getElementById("dlg-name");
       input.focus();
       input.select(); // 预填值直接全选，输入即覆盖
       var done = function (value) {
+        var opt = document.getElementById("dlg-opt");
+        var checked = !!(opt && opt.checked);
         dialog.close();
         dlgOk.onclick = dlgCancel.onclick = null;
-        resolve(value ? (input.value.trim() || null) : null);
+        resolve(value ? { name: input.value.trim() || null, checked: checked } : null);
       };
       dlgOk.onclick = function () { done(true); };
       dlgCancel.onclick = function () { done(false); };
@@ -379,11 +388,14 @@ document.getElementById("set-save").addEventListener("click", function () {
 
   document.getElementById("ws-new").addEventListener("click", function () {
     // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
-    nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
-      if (!name) return;
-      toast("正在创建工作区（复制规则资产与文档）…");
-      // main 的设计：新建后进 /intake 需求分析（前置步骤）；这里只补明确的反馈，不再自行改动去向
-      act("/api/workspaces/create", { name: name }, "已创建并切换，正在打开需求分析…").then(function (ok) {
+    nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将", {
+      checkboxLabel: "继承模板的原始资料与文档",
+      checkboxHint: "不勾选则从空白开始（需要自己在「导入资料」那步上传），规则卡仍会继承",
+    }).then(function (result) {
+      if (!result || !result.name) return;
+      var name = result.name;
+      toast(result.checked ? "正在创建工作区（含原始资料）…" : "正在创建空白工作区（保留规则卡）…");
+      act("/api/workspaces/create", { name: name, includeSources: result.checked }, "已创建并切换，正在打开需求分析…").then(function (ok) {
         if (ok) setTimeout(function () { location.href = "/intake"; }, 700);
         else load();
       });

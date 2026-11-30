@@ -186,9 +186,22 @@ function managedGuess(env: WorkspacesEnv, dir: string): boolean {
 }
 
 /** 新建工作区：从模板拷贝到库目录，写 workspace.json.name，登记并设为当前 */
-export function createWorkspace(env: WorkspacesEnv, name: string): WorkspaceEntry {
+export interface CreateWorkspaceOptions {
+  /**
+   * 是否继承模板里的原始资料与生成文档（默认 false）。
+   *
+   * 为什么默认不继承：需求分析的第一步是「导入资料」，
+   * 如果新库直接带着模板的 sources，向导会判定第 1 步已完成、
+   * 直接落到第 2 步——用户会觉得"新建怎么跳过了导入"。
+   * 规则卡（rulebook/specs）仍会继承，那是可用的结构化起点。
+   */
+  includeSources?: boolean;
+}
+
+export function createWorkspace(env: WorkspacesEnv, name: string, options: CreateWorkspaceOptions = {}): WorkspaceEntry {
   if (!env.workspacesDir) throw new Error("未配置工作区库目录");
   if (!env.templateDir || !isWorkspaceDir(env.templateDir)) throw new Error("内置模板缺失，无法新建工作区");
+  const includeSources = options.includeSources === true;
   const slug = `ws-${Date.now().toString(36)}`;
   const dir = resolve(join(env.workspacesDir, slug));
   mkdirSync(env.workspacesDir, { recursive: true });
@@ -196,6 +209,17 @@ export function createWorkspace(env: WorkspacesEnv, name: string): WorkspaceEntr
   // —— 那些是本机运行痕迹，带上会让新建慢十几秒且语义错误（新库不该有旧库历史）
   for (const entry of readdirSync(env.templateDir, { withFileTypes: true })) {
     if (entry.name === ".rule-studio") continue;
+    // 不含资料时：文档（documents）也跳过——它是按模板资料生成的，
+    // 留着会出现"文档引用了不存在的原始证据"
+    if (!includeSources && entry.name === "documents") continue;
+    if (entry.name === "rulebook") {
+      mkdirSync(join(dir, "rulebook"), { recursive: true });
+      for (const sub of readdirSync(join(env.templateDir, "rulebook"), { withFileTypes: true })) {
+        if (!includeSources && sub.name === "sources") continue;
+        cpSync(join(env.templateDir, "rulebook", sub.name), join(dir, "rulebook", sub.name), { recursive: true });
+      }
+      continue;
+    }
     cpSync(join(env.templateDir, entry.name), join(dir, entry.name), { recursive: true });
   }
   // 改元数据名字（模板里的 workspace.json 保持结构）

@@ -133,7 +133,9 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
   try {
     if (pathname === "/api/workspaces/create") {
       if (!name) return json(res, 400, { error: "bad_name", message: "请填写工作区名称" });
-      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name) });
+      // includeSources：是否继承模板的原始资料（默认否，让「导入资料」那步有实际意义）
+      const includeSources = body.includeSources === true;
+      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name, { includeSources }) });
     }
     if (pathname === "/api/workspaces/switch") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
