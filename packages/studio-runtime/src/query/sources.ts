@@ -14,6 +14,7 @@ import { z } from "zod";
 import { ruleIdPattern } from "../../../schema/src/rule.ts";
 import { configIdPattern } from "../../../schema/src/config.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
+import { upgradeLegacyAssetPath } from "../../../kb-domain/src/paths/registry.ts";
 import { buildSnapshot, classifyEvidence, type QueryOptions, type RuleSetSnapshot } from "./rules.ts";
 import { invalidParams, type ToolResult } from "./types.ts";
 
@@ -75,7 +76,7 @@ export class EvidencePathError extends Error {
  * 任何一步不通过都抛 EvidencePathError，不做静默降级。
  */
 export function resolveSourcePath(root: string, relPath: string): string {
-  const normalizedSeparators = relPath.replaceAll("\\", "/").trim();
+  const normalizedSeparators = upgradeLegacyAssetPath(relPath).replaceAll("\\", "/").trim();
   if (!normalizedSeparators) throw new EvidencePathError("证据路径为空", "path_escape");
   if (normalizedSeparators.startsWith("/") || /^[A-Za-z]:/.test(normalizedSeparators)) {
     throw new EvidencePathError(`拒绝绝对路径：${relPath}`, "absolute_path");

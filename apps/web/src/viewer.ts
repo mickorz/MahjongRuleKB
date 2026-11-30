@@ -660,7 +660,7 @@ declare global {
 export function viewerHtml(
   options: { localFonts?: boolean; chatWidget?: boolean; chatWidgetVersion?: number } = {},
 ): string {
-  // 聊天框：vendor/xc-chat 构建出 server/chat-widget/ 时启用，否则回退内置渲染
+  // 聊天框：vendor/xc-chat 构建出 apps/web/src/chat-widget/ 时启用，否则回退内置渲染
   const chatWidget = options.chatWidget === true;
   const chatWidgetVersion = options.chatWidgetVersion ?? 0;
   // 本地有字体就发本地（离线可用），否则回退 Google CDN

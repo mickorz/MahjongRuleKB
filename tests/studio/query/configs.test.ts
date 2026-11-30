@@ -181,8 +181,8 @@ describe("11) 未决项联动：配置也有 unresolved_refs", () => {
 describe("13) 变体缓存必须随基座内容变化失效", () => {
   it("同版本下改基座配置值，变体视图立即读到新值", () => {
     const dir = mkdtempSync(join(tmpdir(), "query-base-fp-"));
-    const baseDir = join(dir, "rulebook", "specs", "base", "hangzhou");
-    const variantDir = join(dir, "rulebook", "specs", "variants", "fixture");
+    const baseDir = join(dir, "packages", "rulebook", "specs", "base", "hangzhou");
+    const variantDir = join(dir, "packages", "rulebook", "specs", "variants", "fixture");
     mkdirSync(join(baseDir, "guize"), { recursive: true });
     mkdirSync(variantDir, { recursive: true });
 

@@ -1,6 +1,6 @@
 // 契约适配层：把我们 Runtime 的结果映射成参考项目聊天框需要的 Turn / ThreadItem
 //
-// 目标：让预构建的聊天组件（vendor/xc-chat 产出 server/chat-widget/chat-lib.js）
+// 目标：让预构建的聊天组件（vendor/xc-chat 产出 apps/web/src/chat-widget/chat-lib.js）
 // 能直接渲染我们的会话历史，而不用改它的组件。
 //
 // 边界：纯函数、无 React 依赖、不碰磁盘；类型是我们自己的（结构对齐即可）。

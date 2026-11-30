@@ -1,8 +1,8 @@
-// 构建流水线：参考项目 worktree → patch → 抽 CSS → vite lib 构建 → server/chat-widget
+// 构建流水线：参考项目 worktree → patch → 抽 CSS → vite lib 构建 → apps/web/src/chat-widget
 //
 // 用法：node vendor/xc-chat/build.mjs
 // 前置：thirdparties/xc-ui-flow 存在（junction 或本地克隆），其 node_modules 已安装。
-// 产物：server/chat-widget/chat-lib.js + chat-lib.css（不入库，服务端检测到就启用）
+// 产物：apps/web/src/chat-widget/chat-lib.js + chat-lib.css（不入库，服务端检测到就启用）
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 const sourceRepo = join(repoRoot, "thirdparties/xc-ui-flow");
 const forkDir = join(here, "fork");
-const distDir = join(repoRoot, "server/chat-widget");
+const distDir = join(repoRoot, "apps/web/src/chat-widget");
 
 if (!existsSync(sourceRepo)) {
   throw new Error(`参考项目不存在：${sourceRepo}（thirdparties/xc-ui-flow）`);
@@ -141,4 +141,4 @@ for (const name of ["chat-lib.js", "chat-lib.css"]) {
 
 rmSync(join(forkDir, "xc-chat.vite.config.mjs"), { force: true });
 rmSync(staged, { recursive: true, force: true });
-console.log("[xc-chat] 完成 → server/chat-widget/（完整 markdown：XC_CHAT_FULL_MARKDOWN=1）");
+console.log("[xc-chat] 完成 → apps/web/src/chat-widget/（完整 markdown：XC_CHAT_FULL_MARKDOWN=1）");

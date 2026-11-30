@@ -4,7 +4,7 @@
 import { posix } from "node:path";
 
 /** 知识库内的三个根：规则资产、文档产物、运行时数据 */
-export const ROOT_RULEBOOK = "rulebook";
+export const ROOT_RULEBOOK = "packages/rulebook";
 export const ROOT_DOCUMENTS = "documents";
 export const ROOT_RUNTIME = ".rule-studio";
 
@@ -170,6 +170,15 @@ export function archiveDir(date: string, changeId: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new PathPolicyError(`归档日期不合法：${date}`, "unknown_file");
   if (!/^CHG-\d{3}$/.test(changeId)) throw new PathPolicyError(`Change ID 不合法：${changeId}`, "unknown_file");
   return `${ROOT_RULEBOOK}/changes/archive/${date}-${changeId}`;
+}
+
+/**
+ * 迁移期兼容：规则卡正文里的证据路径仍写作 `rulebook/sources/...`（旧仓库布局），
+ * 实际文件已迁到 `packages/rulebook/sources/...`。统一在入口升级，其余代码只认新前缀。
+ */
+export function upgradeLegacyAssetPath(rel: string): string {
+  if (rel.startsWith("rulebook/")) return `${ROOT_RULEBOOK}/${rel.slice("rulebook/".length)}`;
+  return rel;
 }
 
 /** 规则资产路径（读取为主，写入只允许规则 Transaction） */

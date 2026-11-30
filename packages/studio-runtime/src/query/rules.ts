@@ -15,6 +15,7 @@ import { z } from "zod";
 import { loadRuleset } from "../../../../apps/cli/src/load-ruleset.ts";
 import type { LoadedRuleset } from "../../../compiler/src/types.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
+import { upgradeLegacyAssetPath } from "../../../kb-domain/src/paths/registry.ts";
 import type { RuleMeta } from "../../../schema/src/rule.ts";
 import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../../schema/src/rule.ts";
 import { configIdPattern } from "../../../schema/src/config.ts";
@@ -338,7 +339,8 @@ const SOURCE_PREFIX = `${PATHS.sourcesDir}/`;
 export function classifyEvidence(meta: RuleMeta, root: string): EvidenceRef[] {
   const sources = (meta.sources ?? []) as Array<{ source: string; section?: string }>;
   return sources.map((item) => {
-    const file = String(item.source);
+    // 旧布局写作 rulebook/sources/...，实际文件在 packages/rulebook/sources/...
+    const file = upgradeLegacyAssetPath(String(item.source));
     const section = item.section === undefined ? undefined : String(item.section);
     const labelBase = file.split("/").pop() ?? file;
     const label = section ? `${labelBase} · ${section}` : labelBase;

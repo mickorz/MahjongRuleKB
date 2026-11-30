@@ -266,7 +266,7 @@ describe("12) 上下文与缓存指纹", () => {
 
   it("同版本但内容变了，指纹必须变（不能只靠 manifest.version 缓存）", () => {
     const dir = mkdtempSync(join(tmpdir(), "query-cache-"));
-    const baseDir = join(dir, "rulebook", "specs", "base", "hangzhou");
+    const baseDir = join(dir, "packages", "rulebook", "specs", "base", "hangzhou");
     mkdirSync(join(baseDir, "guize"), { recursive: true });
     writeFileSync(
       join(baseDir, "manifest.yaml"),

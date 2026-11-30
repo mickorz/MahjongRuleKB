@@ -10,7 +10,7 @@
 //   packages/rulebook/compiled/         编译产物（禁手改）
 
 /** 规则知识资产根目录 */
-export const RULEBOOK_ROOT = "rulebook";
+export const RULEBOOK_ROOT = "packages/rulebook";
 
 export const PATHS = {
   /** 原始规则资料，只读 */

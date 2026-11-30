@@ -84,7 +84,7 @@ confirmed_segments:
 note: 人工抽检，确认改写与新增均成立
 ```
 
-重新运行 `node studio/pipeline/run-p1.ts` 后：
+重新运行 `node packages/studio-runtime/src/pipeline/run-p1.ts` 后：
 
 | 情况 | 结果 |
 | --- | --- |
@@ -103,7 +103,7 @@ note: 人工抽检，确认改写与新增均成立
 
 表示这条规则在 `unresolved.yaml` 里还挂着未决项，且该项 `release_blocker: true`。
 
-编号规则是 `XS-U-###`（未决项 ID），**不是规则卡 ID**。要看具体争什么，去 `rulebook/specs/variants/xiaoshan/unresolved.yaml` 查同 ID 条目：
+编号规则是 `XS-U-###`（未决项 ID），**不是规则卡 ID**。要看具体争什么，去 `packages/rulebook/specs/variants/xiaoshan/unresolved.yaml` 查同 ID 条目：
 
 ```yaml
 - id: XS-U-003
@@ -120,7 +120,7 @@ note: 人工抽检，确认改写与新增均成立
 
 ## 可编辑性：「数值·不可改写」
 
-表示这段文本里的数值或公式**不允许用自然语言改写**（`editable = false`），必须由 `calculators/` 的确定性函数渲染。
+表示这段文本里的数值或公式**不允许用自然语言改写**（`editable = false`），必须由 `packages/calculator/src/` 的确定性函数渲染。
 
 为什么必须有这个标记：倍率、封顶、赔付这类数值一旦允许 LLM 润色，就会出现"文字读起来通顺但算错了"的文档，而这种错误最难被发现。所以数值只能是计算的产物。
 
@@ -149,25 +149,25 @@ note: 人工抽检，确认改写与新增均成立
 | 「待裁决」+ 无 `XS-U-###` 编号 | 未决引用必须是 `unresolved.yaml` 里的 ID，不能写规则卡 ID |
 | 杭州基座文档出现「继承」「修改」等来源标记 | 基座文档没有对照对象 |
 
-这些组合由 `tests/studio/pipeline/*.test.ts` 断言覆盖，不是靠人记。
+这些组合由 `tests/packages/studio-runtime/src/pipeline/*.test.ts` 断言覆盖，不是靠人记。
 
 ## 标记从哪来
 
 | 环节 | 做了什么 |
 | --- | --- |
 | 规则卡 `front matter` | 声明 `origin`、`change_type`、`base_rule_ref`、`release_blocker` |
-| `compiler/compile.ts` | 合并杭州与变体，得到每条规则的 `origin` 与 `change_type` |
-| `studio/pipeline/generate-variant.ts` | 把卡片级字段落到片段级 `lineage` / `diff_status` |
+| `apps/cli/src/compile.ts` | 合并杭州与变体，得到每条规则的 `origin` 与 `change_type` |
+| `packages/studio-runtime/src/pipeline/generate-variant.ts` | 把卡片级字段落到片段级 `lineage` / `diff_status` |
 | `documents/<变体>/diff-review.yaml` | 人工差异确认清单，把 `candidate` 升为 `confirmed` |
 | `unresolved.yaml` | 提供 `XS-U-###` 与 `card_ref` 的映射，卡级阻塞据此变成片段级 `release_blocker_refs` |
-| `studio/pipeline/render.ts` | 只负责把字段渲染成中文标记，不产生任何判断 |
+| `packages/studio-runtime/src/pipeline/render.ts` | 只负责把字段渲染成中文标记，不产生任何判断 |
 
 换句话说：**标记是字段的显示形式，改标记等于改字段，改字段等于改规则卡或编译产物。** 渲染层没有任何"智能判断"，它只翻译。
 
 ## 相关文档
 
-- 生成命令：仓库根 `studio/pipeline/run-p0b.ts`（杭州）、`run-p1.ts`（萧山）
-- 数据契约：`studio/contracts/document.ts`
-- 未决清单：`rulebook/specs/variants/xiaoshan/unresolved.yaml`
+- 生成命令：仓库根 `packages/studio-runtime/src/pipeline/run-p0b.ts`（杭州）、`run-p1.ts`（萧山）
+- 数据契约：`packages/kb-domain/src/contracts/document.ts`
+- 未决清单：`packages/rulebook/specs/variants/xiaoshan/unresolved.yaml`
 - 规则卡格式：`AGENTS.md`「规则卡格式」一节
 - 设计依据：`dev-docs/design/2026-11-24-需求全文生成与变体差异标注.md`

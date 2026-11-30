@@ -1,5 +1,5 @@
 // 内容卡片样式（mg-*，结构对照原站 c-*）
-// 首页（server/viewer.ts）与形态总览（server/gallery.ts）共用这一份，禁止各写一套。
+// 首页（apps/web/src/viewer.ts）与形态总览（apps/web/src/gallery.ts）共用这一份，禁止各写一套。
 export const CARD_CSS = `
   /* 面板 + 工具栏（原站 c-content-panel / c-content-toolbar） */
   .mg-panel {

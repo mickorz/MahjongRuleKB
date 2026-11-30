@@ -2,6 +2,7 @@
 // 边界：本层只读，不写盘；写入由 Stage 通过 paths 权限矩阵完成。
 import { loadRuleset } from "../../../../apps/cli/src/load-ruleset.ts";
 import { PATHS } from "../../../compiler/src/paths.ts";
+import { upgradeLegacyAssetPath } from "../../../kb-domain/src/paths/registry.ts";
 
 export interface RuleSummary {
   id: string;
@@ -40,8 +41,11 @@ export function readBaseRuleSet(baseDir: string = PATHS.baseDir): RuleSetView {
       id: r.meta.id,
       type: r.meta.type,
       name: r.meta.name,
-      evidence: (r.meta.sources ?? []).map((s: { source: string; section?: string }) =>
-        s.section ? `${s.source}#${s.section}` : s.source,
+      // 旧布局写作 rulebook/sources/...，统一升级成 packages/rulebook/sources/...
+      evidence: (r.meta.sources ?? []).map((s: { source: string; section?: string }) => {
+        const file = upgradeLegacyAssetPath(s.source);
+        return s.section ? `${file}#${s.section}` : file;
+      },
       ),
       body: r.body,
       depends_on: (r.meta.depends_on ?? []) as string[],

@@ -62,7 +62,7 @@ function scanConfigs(file: string, out: Map<string, string>): void {
 
 /** ruleset_id → 编译目录名（hangzhou-friends-4p → hangzhou） */
 function rulesetDirs(kbRoot: string): Map<string, string> {
-  const root = join(kbRoot, "rulebook", "compiled");
+  const root = join(kbRoot, "packages", "rulebook", "compiled");
   const map = new Map<string, string>();
   if (!existsSync(root)) return map;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -77,7 +77,7 @@ function rulesetDirs(kbRoot: string): Map<string, string> {
 
 /** 基座 ruleset_id（派生规则集要连基线一起查名字） */
 function baseOf(kbRoot: string, dir: string): string | null {
-  const manifest = join(kbRoot, "rulebook", "compiled", dir, "manifest.yaml");
+  const manifest = join(kbRoot, "packages", "rulebook", "compiled", dir, "manifest.yaml");
   if (!existsSync(manifest)) return null;
   const lines = readFileSync(manifest, "utf8").split(String.fromCharCode(10));
   const i = lines.findIndex((l) => /^base:\s*$/.test(l));
@@ -91,7 +91,7 @@ function baseOf(kbRoot: string, dir: string): string | null {
 }
 
 export function nameIndex(kbRoot: string, variant: string): NameIndex {
-  const key = join(kbRoot, "rulebook", "compiled", variant);
+  const key = join(kbRoot, "packages", "rulebook", "compiled", variant);
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -108,7 +108,7 @@ export function nameIndex(kbRoot: string, variant: string): NameIndex {
   }
 
   for (const name of chain) {
-    const root = join(kbRoot, "rulebook", "compiled", name);
+    const root = join(kbRoot, "packages", "rulebook", "compiled", name);
     const rules = new Map<string, string>();
     const configs = new Map<string, string>();
     scanRules(root, rules);

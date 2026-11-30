@@ -18,7 +18,9 @@ export const requirementRefPattern = /^[A-Z]{2}-[A-Z]-\d{3}$/;
  * 原文证据引用：必须位于 packages/rulebook/sources/ 下，可选 `#章节`。
  * 章节号可能含中文、空格与花括号（真实卡：`#2.3.4.2 第 18-21 项`），故不限制 `#` 之后的内容。
  */
-export const sourceEvidencePattern = /^rulebook\/sources\/\S+(#.+)?$/;
+// 迁移期兼容：规则卡正文里的证据路径仍写作 rulebook/sources/...（旧写法），
+// 新代码/新数据统一用 packages/rulebook/sources/...，两种都放行。
+export const sourceEvidencePattern = /^(packages\/)?rulebook\/sources\/\S+(#.+)?$/;
 
 export const requirementRefsSchema = z.array(
   z.string().regex(requirementRefPattern, "原子需求 ID 形如 HZ-F-001"),
