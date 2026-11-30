@@ -1,8 +1,8 @@
 // P1：萧山变体全文（共用章节模板 + 三维标记 + 待裁决）
 // 复用 compiler 的 compileVariant 得到有效规则集（86 条），不重写继承逻辑。
-import { loadRuleset } from "../../compiler/validator.ts";
-import { compileVariant } from "../../compiler/compile.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { compileVariant } from "../../packages/compiler/src/compile.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 import {
   documentSchema,
   looksLikeFormula,

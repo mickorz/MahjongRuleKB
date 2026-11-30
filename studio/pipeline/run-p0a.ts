@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
 import { documentOutlineSchema, type DocumentOutline } from "../contracts/outline.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 import { checkCoverage, renderDocument } from "./gates.ts";
 import { generateDocument } from "./generate.ts";
 import { readBaseRuleSet } from "./read-ruleset.ts";

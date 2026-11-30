@@ -1,7 +1,9 @@
 // 规则集类型（kind）判定测试：类型只由显式 kind 决定，不再依赖目录路径前缀
 // 目的：目录迁移到 rulebook/specs/{base,variants} 后，校验行为不得改变
 import { describe, it, expect } from "vitest";
-import { inferRulesetKind, loadRuleset, validateRuleset } from "../../compiler/validator.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { inferRulesetKind } from "../../packages/compiler/src/types.ts";
+import { validateRuleset } from "../../packages/compiler/src/validate.ts";
 
 describe("规则集类型（kind）", () => {
   it("加载基础规则集时 kind 为 base", () => {

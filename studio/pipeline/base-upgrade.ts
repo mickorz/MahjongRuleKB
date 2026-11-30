@@ -1,8 +1,8 @@
 // P3：基座升级回归（等价于「上游合并演练」）
 // 场景：杭州规则集升版后，所有派生变体必须同步 base.version / content_hash，
 // 且每个变体卡的 base_rule_ref 必须仍指向存在的基座卡。
-import { loadRuleset } from "../../compiler/validator.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 
 export interface BaseUpgradeReport {
   ok: boolean;

@@ -1,24 +1,10 @@
-// 最小规则派生编译器
-// 用法：node compiler/compile.ts
-// 流程（固定顺序）：加载基础 → 加载差异 → 校验版本锁定 → 建 ID 映射 →
-//   处理 inherited/modified/added → 合并配置 → 合并 manifest scope →
-//   重写依赖引用并检查闭合 → 统一发布门槛 → 输出 compiled/
-// 编译器只做确定性的数据处理，不解释规则。
-import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, statSync } from "node:fs";
+// 最小规则派生编译器（纯函数部分）：只做确定性的数据处理，不读写磁盘。
 import { createHash } from "node:crypto";
-import { join, relative, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { stringify as toYaml } from "yaml";
-import { loadRuleset, splitFrontMatter, type LoadedRuleset, type LoadedRule, type RuleSetKind } from "./validator.ts";
-import type { RuleMeta, VariantRuleMeta } from "../packages/schema/src/rule.ts";
-import type { ConfigItem } from "../packages/schema/src/config.ts";
-import { validateRuleset } from "./validator.ts";
-import { DEFAULT_PATHS, type CompilePaths } from "./paths.ts";
+import type { ConfigItem } from "../../schema/src/config.ts";
+import type { RuleMeta, VariantRuleMeta } from "../../schema/src/rule.ts";
+import type { LoadedRule, LoadedRuleset } from "./types.ts";
 
-export { DEFAULT_PATHS } from "./paths.ts";
-export type { CompilePaths } from "./paths.ts";
-
-interface CompiledRule extends LoadedRule {
+export interface CompiledRule extends LoadedRule {
   /** base = 直接取自杭州；variant = 来自萧山 */
   origin: "base" | "variant";
 }
@@ -33,7 +19,7 @@ export function rulesetContentHash(rs: LoadedRuleset): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
-interface CompileResult {
+export interface CompileResult {
   rules: CompiledRule[];
   // 编译产物中的 inherited / modified 配置已归一为 base 形态；运行时已由 Zod 校验。
   config: any[];
@@ -45,7 +31,7 @@ interface CompileResult {
 }
 
 /** 按 ID 前缀段取目录 */
-function dirFor(id: string): string {
+export function dirFor(id: string): string {
   const seg = id.split("-")[1];
   return { R: "guize", T: "shixu", N: "zhuangtai", M: "zhuangtai", F: "gongshi", K: "biaoge", P: "jiesuan", V: "jiemian", I: "jiemian", A: "jiemian" }[seg] ?? "guize";
 }
@@ -236,93 +222,3 @@ export function compileVariant(base: LoadedRuleset, variant: LoadedRuleset): Com
   // 结果深拷贝后返回：调用方拿不到输入里的任何对象，隔着输出也改不到输入
   return structuredClone(result);
 }
-
-/** 写产物 */
-function writeOutput(dir: string, result: CompileResult, unresolved: import("../packages/schema/src/unresolved.ts").UnresolvedEntry[]) {
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const dirs = new Set<string>(["guize", "shixu", "zhuangtai", "gongshi", "biaoge", "jiesuan", "jiemian"]);
-  for (const d of dirs) mkdirSync(join(dir, d), { recursive: true });
-
-  for (const r of result.rules) {
-    const { meta, ..._ } = { meta: r.meta };
-    // 产物 front matter：去掉 origin/change_type/base_rule_ref（保留溯源在 rule-index.json），加 compiled_origin
-    const m = r.meta as Record<string, unknown>;
-    const fm: Record<string, unknown> = {
-      id: m.id,
-      compiled_origin: r.origin,
-      type: m.type,
-      name: m.name,
-      scope: m.scope,
-      status: m.status,
-      release_blocker: m.release_blocker,
-      depends_on: m.depends_on,
-      sources: m.sources,
-    };
-    if (r.origin === "variant") {
-      const vm = m as unknown as VariantRuleMeta;
-      fm.base_rule_ref = vm.base_rule_ref ?? null;
-      fm.change_type = vm.change_type;
-      fm.compares_to = vm.compares_to;
-    }
-    const content = `---\n${toYaml(fm).trimEnd()}\n---\n${r.body}`;
-    const file = join(dir, dirFor(r.meta.id), `${r.meta.id.toLowerCase()}.md`);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content, "utf8");
-  }
-  writeFileSync(join(dir, "config.yaml"), toYaml(result.config.map((c) => ({ ...c, compiled_origin: c.origin }))), "utf8");
-  writeFileSync(join(dir, "config.ui.yaml"), toYaml(result.configUi), "utf8");
-  writeFileSync(join(dir, "manifest.yaml"), toYaml(result.manifest), "utf8");
-  writeFileSync(join(dir, "rule-index.json"), JSON.stringify({ rule_aliases: result.ruleAliases }, null, 2) + "\n", "utf8");
-  if (unresolved.length) writeFileSync(join(dir, "unresolved.yaml"), toYaml(unresolved), "utf8");
-
-  // 编译报告
-  const byType: Record<string, number> = {};
-  for (const r of result.rules) byType[r.origin] = (byType[r.origin] ?? 0) + 1;
-  const report = [
-    `# 编译报告：${result.manifest.ruleset_id}`,
-    "",
-    `- 基础规则集：${(result.manifest.compiled_from as Record<string, string>).ruleset_id}@${(result.manifest.compiled_from as Record<string, string>).version}`,
-    `- 规则总数：${result.rules.length}（继承自杭州 ${byType.base ?? 0}，来自萧山 ${byType.variant ?? 0}）`,
-    `- 继承（inherited，不生成新卡）：${result.counts.inherited}`,
-    `- 替换（modified）：${result.counts.replaced}`,
-    `- 新增（added）：${result.counts.added}`,
-    `- 配置合并：${result.counts.configMerged} 项`,
-    `- 可发布：${result.manifest.releasable ? "是" : "否"}`,
-    "",
-    "## 阻塞项",
-    "",
-    ...(result.blockers.length ? result.blockers.map((b) => `- ${b}`) : ["无"]),
-    "",
-    "## 规则 ID 映射",
-    "",
-    "```json",
-    JSON.stringify(result.ruleAliases, null, 2),
-    "```",
-    "",
-  ].join("\n");
-  writeFileSync(join(dir, "compile-report.md"), report, "utf8");
-}
-
-/** 主流程：校验并编译基础规则集与变种目录下全部变种，写入编译产物目录 */
-export function main(paths: CompilePaths = DEFAULT_PATHS) {
-  const base = loadRuleset(paths.baseDir, "base");
-  if (validateRuleset(base).length) throw new Error(`${paths.baseDir} 校验未通过，先跑 node compiler/validator.ts`);
-
-  writeOutput(join(paths.compiledDir, "hangzhou"), compileBase(base), []);
-
-  for (const name of readdirSync(paths.variantsDir)) {
-    const vdir = join(paths.variantsDir, name);
-    if (!statSync(vdir).isDirectory()) continue;
-    const variant = loadRuleset(vdir, "variant");
-    const errs = validateRuleset(variant, base);
-    if (errs.length) throw new Error(`${vdir} 校验未通过：\n${errs.map((e) => `  ${e.file} ${e.path} ${e.message}`).join("\n")}`);
-    const result = compileVariant(base, variant);
-    writeOutput(join(paths.compiledDir, name), result, variant.unresolved);
-    console.log(`[compiled] ${name}: ${result.rules.length} 条规则（继承 ${result.counts.inherited} / 替换 ${result.counts.replaced} / 新增 ${result.counts.added}），配置 ${result.config.length} 项，${result.manifest.releasable ? "可发布" : `不可发布（${result.blockers.length} 个阻塞）`}`);
-  }
-  console.log(`[compiled] hangzhou: ${base.rules.length} 条规则（pass-through）`);
-}
-
-// 直接运行时执行（argv[1] 是本文件路径）；被测试 import 时不跑主流程
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { parse as parseYaml } from "yaml";
-import { splitFrontMatter, loadRuleset } from "../../compiler/validator.ts";
-import { DEFAULT_PATHS, main as compileTo } from "../../compiler/compile.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { splitFrontMatter } from "../../packages/compiler/src/front-matter.ts";
+import { DEFAULT_PATHS } from "../../packages/compiler/src/paths.ts";
+import { main as compileTo } from "../../apps/cli/src/compile.ts";
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -184,7 +186,7 @@ describe("编译产物一致性", () => {
       const mismatched = Object.keys(fresh).filter((rel) => fresh[rel] !== committed[rel]);
       expect(
         mismatched,
-        `以下产物与 specs 重新编译结果不一致，请跑 node compiler/compile.ts 后提交：\n${mismatched.join("\n")}`,
+        `以下产物与 specs 重新编译结果不一致，请跑 node apps/cli/src/compile.ts 后提交：\n${mismatched.join("\n")}`,
       ).toEqual([]);
     } finally {
       rmSync(out, { recursive: true, force: true });

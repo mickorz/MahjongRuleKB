@@ -1,5 +1,5 @@
 // 规则资产根路径的唯一定义处。
-// 除本文件外，compiler/ 下不得再出现 "rulesets/"、"variants/"、"compiled/" 之类的字符串字面量
+// 除本文件外，packages/compiler/src 下不得再出现 "rulesets/"、"variants/"、"compiled/" 之类的字符串字面量
 // （由 tests/compiler/paths.test.ts 强制）。
 //
 // 目录结构（见 dev-docs/planning/2026-11-24-目录重新规划与重构执行计划.md）：

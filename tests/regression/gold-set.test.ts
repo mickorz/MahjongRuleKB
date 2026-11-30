@@ -7,7 +7,7 @@ import { calculateBankerMultiplier, calculateBaseSettlement } from "../../packag
 import { calculateContractSettlement } from "../../packages/calculator/src/contract.ts";
 import { calculateCapDistribution } from "../../packages/calculator/src/cap-distribution.ts";
 import { calculateGenZhuangPayment, isGenZhuangEstablished } from "../../packages/calculator/src/genzhuang.ts";
-import { loadRuleset } from "../../compiler/validator.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 
 const files = readdirSync("tests/gold-set").filter((f) => f.endsWith(".yaml")).sort();
 const all: GoldSetCase[] = files.flatMap((f) => goldSetListSchema.parse(parse(readFileSync(join("tests/gold-set", f), "utf8"))));

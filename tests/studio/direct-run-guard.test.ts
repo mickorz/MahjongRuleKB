@@ -19,8 +19,8 @@ function walk(dir: string, acc: string[] = []): string[] {
 const paramPropertyPattern = /constructor\s*\([^)]*\b(?:public|private|protected|readonly)\s+\w+\s*:/s;
 
 describe("可直跑性守卫", () => {
-  it("studio/ 与 compiler/ 下没有 TS 参数属性", () => {
-    const offenders = [...walk("studio"), ...walk("compiler")].filter((file) => {
+  it("studio/ 与 packages/compiler 下没有 TS 参数属性", () => {
+    const offenders = [...walk("studio"), ...walk("packages/compiler"), ...walk("apps/cli")].filter((file) => {
       const source = readFileSync(file, "utf8");
       // 注释里提到不算
       const stripped = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");

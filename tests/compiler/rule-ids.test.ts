@@ -1,6 +1,7 @@
 // 结构测试：规则集通过校验、ID 分数据集唯一、引用闭合
 import { describe, it, expect } from "vitest";
-import { loadRuleset, validateRuleset } from "../../compiler/validator.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { validateRuleset } from "../../packages/compiler/src/validate.ts";
 
 describe("rulebook/specs/base/hangzhou", () => {
   const rs = loadRuleset("rulebook/specs/base/hangzhou");

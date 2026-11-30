@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "validate": "node compiler/validator.ts",
-    "compile": "node compiler/compile.ts",
+    "validate": "node apps/cli/src/validate.ts",
+    "compile": "node apps/cli/src/compile.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:chat-widget": "node vendor/xc-chat/build.mjs"

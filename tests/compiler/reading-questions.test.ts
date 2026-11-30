@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
 import { readingQuestionListSchema, type ReadingQuestion } from "../../packages/schema/src/reading-questions.ts";
-import { loadRuleset } from "../../compiler/validator.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 
 const path = "tests/acceptance/reading-questions.yaml";
 const list: ReadingQuestion[] = readingQuestionListSchema.parse(parse(readFileSync(path, "utf8")));

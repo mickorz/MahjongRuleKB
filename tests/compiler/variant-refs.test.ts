@@ -1,6 +1,7 @@
 // 结构测试：萧山差异规则集
 import { describe, it, expect } from "vitest";
-import { loadRuleset, validateRuleset } from "../../compiler/validator.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { validateRuleset } from "../../packages/compiler/src/validate.ts";
 
 describe("rulebook/specs/variants/xiaoshan", () => {
   const base = loadRuleset("rulebook/specs/base/hangzhou");

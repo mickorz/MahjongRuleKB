@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { ruleIdPattern } from "../../packages/schema/src/rule.ts";
 import { configIdPattern } from "../../packages/schema/src/config.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 import { buildSnapshot, classifyEvidence, type QueryOptions, type RuleSetSnapshot } from "./rules.ts";
 import { invalidParams, type ToolResult } from "./types.ts";
 

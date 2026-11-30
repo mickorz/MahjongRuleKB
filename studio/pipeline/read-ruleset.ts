@@ -1,7 +1,7 @@
 // P0-A：从规则集读取章节装配所需的规则与配置（复用 compiler 的加载器，不重写解析）
 // 边界：本层只读，不写盘；写入由 Stage 通过 paths 权限矩阵完成。
-import { loadRuleset } from "../../compiler/validator.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 
 export interface RuleSummary {
   id: string;

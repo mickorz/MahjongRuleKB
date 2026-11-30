@@ -12,8 +12,9 @@ import { join, relative } from "node:path";
 
 import { z } from "zod";
 
-import { loadRuleset, type LoadedRuleset } from "../../compiler/validator.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import type { LoadedRuleset } from "../../packages/compiler/src/types.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 import type { RuleMeta } from "../../packages/schema/src/rule.ts";
 import { changeTypes, ruleIdPattern, ruleStatuses, ruleTypes } from "../../packages/schema/src/rule.ts";
 import { configIdPattern } from "../../packages/schema/src/config.ts";

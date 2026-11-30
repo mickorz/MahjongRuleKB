@@ -2,8 +2,9 @@
 // 背景：compileVariant 过去对规则做浅拷贝后就地改写共享的 meta.depends_on，
 // 多个变种共用同一个 base 时，后编译的变种与基础内容指纹都会拿到被污染的杭州规则。
 import { describe, it, expect } from "vitest";
-import { loadRuleset, type LoadedRuleset } from "../../compiler/validator.ts";
-import { compileBase, compileVariant, rulesetContentHash } from "../../compiler/compile.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import type { LoadedRuleset } from "../../packages/compiler/src/types.ts";
+import { compileBase, compileVariant, rulesetContentHash } from "../../packages/compiler/src/compile.ts";
 
 /** 深冻结：之后任何对输入的写入都会抛 TypeError */
 function deepFreeze<T>(value: T): T {

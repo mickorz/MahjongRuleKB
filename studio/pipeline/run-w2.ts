@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadRuleset } from "../../compiler/validator.ts";
-import { compileVariant } from "../../compiler/compile.ts";
-import { PATHS } from "../../compiler/paths.ts";
+import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
+import { compileVariant } from "../../packages/compiler/src/compile.ts";
+import { PATHS } from "../../packages/compiler/src/paths.ts";
 import { documentSchema, type Document } from "../contracts/document.ts";
 import { DeterministicGenerator, type Generator } from "../generate/provider.ts";
 import { createLlmGeneratorFromTier } from "../generate/llm-generator.ts";
