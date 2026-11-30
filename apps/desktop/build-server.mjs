@@ -59,7 +59,7 @@ cpSync(kbSrcDocs, join(kbStaging, "documents"), { recursive: true });
 cpSync(kbSrcRulebook, join(kbStaging, "rulebook"), { recursive: true });
 writeFileSync(
   join(kbStaging, "workspace.json"),
-  JSON.stringify({ version: 1, name: "内置知识库", createdAt: new Date().toISOString(), variants: ["hangzhou", "xiaoshan"] }, null, 2) + "\n",
+  JSON.stringify({ version: 1, name: "内置麻将库", createdAt: new Date().toISOString(), variants: ["hangzhou", "xiaoshan"] }, null, 2) + "\n",
   "utf8",
 );
 console.log("[desktop] 内嵌知识库就绪 → out/kb-default/（工作区结构：workspace.json + documents + rulebook）");

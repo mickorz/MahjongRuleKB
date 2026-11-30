@@ -158,13 +158,14 @@ ${fontLink}
       dlgCancel.onclick = function () { done(false); };
     });
   };
-  var nameDialog = function (title, placeholder) {
+  var nameDialog = function (title, placeholder, defaultValue) {
     return new Promise(function (resolve) {
       dlgTitle.textContent = title;
-      dlgBody.innerHTML = '<label>名称<input id="dlg-name" placeholder="' + placeholder + '"></label>';
+      dlgBody.innerHTML = '<label>名称<input id="dlg-name" placeholder="' + placeholder + '" value="' + (defaultValue || "") + '"></label>';
       dialog.showModal();
       var input = document.getElementById("dlg-name");
       input.focus();
+      input.select(); // 预填值直接全选，输入即覆盖
       var done = function (value) {
         dialog.close();
         dlgOk.onclick = dlgCancel.onclick = null;
@@ -267,7 +268,8 @@ ${fontLink}
   };
 
   document.getElementById("ws-new").addEventListener("click", function () {
-    nameDialog("新建工作区", "例如：杭州-萧山麻将知识库").then(function (name) {
+    // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
+    nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
       if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
     });
   });
