@@ -1,19 +1,97 @@
-// /intake 页：需求分析（新建/切换工作区后的第一站）
+// /intake/<step> 页：需求分析五步向导（新建/切换工作区后的第一站）
 //
-// 零构建 vanilla：本文件只产出 HTML 外壳与内嵌脚本，数据全部来自现有 API：
-//   GET  /api/workspaces              → 当前工作区与变体列表
-//   POST /api/variant/:v/intake       → 上传原始资料（raw body + ?filename=）
-//   POST /api/variant/:v/extract      → 真实模型提取原子需求
-//   GET  /api/variant/:v/extraction   → 读回提取结果
-//   GET/POST /api/proposals           → 提案审阅
+// 零构建 vanilla：服务端算好五步状态（done/current/pending/locked）后整页渲染，
+// 前端只负责当前步骤的数据加载与交互。
 //
-// 为什么单独一页：上传、提取、拷问、提案原来散在助手抽屉里（入口隐蔽且要 curl），
-// 这里按「导入 → 分析 → 确认 → 产提案」的顺序摆成一条线。
+// 与参考站 bishuxiezuo 的区别（见 dev-docs/design/2026-11-30-需求分析页五步向导改造方案.md）：
+// - 它单页切 step；我们每步一个 URL（可书签、可后退、刷新不丢）
+// - 它进度存 localStorage；我们存服务端 <ws>/.rule-studio/intake.json（可审计）
+// - 它的步骤条不可点击；我们的已完成步骤是链接
+import type { IntakeStep, StepState } from "./intake-progress.ts";
 
-export function intakeHtml(options: { localFonts?: boolean } = {}): string {
+export interface IntakePageOptions {
+  localFonts?: boolean;
+  step: IntakeStep;
+  states: readonly StepState[];
+  variant: string;
+  workspaceName?: string;
+}
+
+function stepNo(step: IntakeStep): number {
+  return ["upload", "analyze", "confirm", "requirements", "proposals"].indexOf(step) + 1;
+}
+
+/** 顶部步骤条：已完成=金色勾且可点，当前=金色实心，未开始=灰，锁定=不可点 */
+function renderStepper(states: readonly StepState[], current: IntakeStep): string {
+  return states
+    .map((s, index) => {
+      const isCurrent = s.step === current;
+      const cls = `si${s.kind === "done" ? " done" : ""}${isCurrent ? " on" : ""}${s.kind === "locked" ? " locked" : ""}`;
+      const badge = s.kind === "done" ? "✓" : String(index + 1);
+      const bar = index < states.length - 1 ? `<span class="sbar${s.kind === "done" ? " done" : ""}"></span>` : "";
+      const title = s.reason ? ` title="${s.reason}"` : "";
+      const inner = `<span class="sno">${badge}</span><span class="st">${s.label}</span>${bar}`;
+      return s.visitable
+        ? `<a class="${cls}" href="/intake/${s.step}"${title}>${inner}</a>`
+        : `<span class="${cls}" aria-disabled="true"${title}>${inner}</span>`;
+    })
+    .join("");
+}
+
+/** 窄屏分段进度条 + 「3 / 5 · 步骤名」 */
+function renderPhoneStepper(states: readonly StepState[], current: IntakeStep): string {
+  const index = states.findIndex((s) => s.step === current);
+  const currentLabel = states[index]?.label ?? "";
+  const bars = states.map((s, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("");
+  return `<span class="plabel">${index + 1} / ${states.length} · ${currentLabel}</span><span class="pbar" aria-hidden="true">${bars}</span>`;
+}
+
+/** 底部导航：上一步 / 下一步（下一步仅在前置满足时可用） */
+function renderFooter(states: readonly StepState[], current: IntakeStep): string {
+  const index = states.findIndex((s) => s.step === current);
+  const prev = index > 0 ? states[index - 1] : undefined;
+  const next = index >= 0 && index < states.length - 1 ? states[index + 1] : undefined;
+  const prevHtml = prev
+    ? `<a class="btn" href="/intake/${prev.step}">← 上一步</a>`
+    : `<a class="btn" href="/workspaces">← 工作区</a>`;
+  const nextHtml = next
+    ? next.visitable
+      ? `<a class="btn gold" href="/intake/${next.step}">下一步 →</a>`
+      : `<span class="btn gold" aria-disabled="true" title="${next.reason ?? ""}">下一步 →</span>`
+    : `<a class="btn gold" href="/workbench">进入文档工作台 →</a>`;
+  return prevHtml + nextHtml;
+}
+
+export function intakeHtml(options: IntakePageOptions): string {
+  const { step, states, variant } = options;
   const fontLink = options.localFonts
     ? '<link rel="stylesheet" href="/fonts.css" />'
     : '<link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" />';
+  const wsName = options.workspaceName ?? "";
+  const currentState = states.find((s) => s.step === step);
+
+  const bodyByStep: Record<IntakeStep, string> = {
+    upload: `
+      <div class="row" style="margin-bottom:14px">
+        <label class="muted" for="variant">目标玩法</label>
+        <select id="variant"><option value="${variant}">${variant}</option></select>
+      </div>
+      <div class="drop" id="drop">
+        <div class="big">拖拽 Markdown 到这里，或点击选择文件</div>
+        <div class="small">只接受 .md，单文件不超过 5MB；不覆盖已有文件，每次导入生成新的 Change</div>
+      </div>
+      <input type="file" id="file" accept=".md,text/markdown" hidden />
+      <div class="list" id="sources"></div>`,
+    analyze: `
+      <div class="row">
+        <button class="btn gold" id="analyze">开始分析</button>
+        <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
+      </div>
+      <div id="analysis" style="margin-top:16px"></div>`,
+    confirm: `<div id="questions"></div>`,
+    requirements: `<div id="reqs"></div>`,
+    proposals: `<div id="proposals"></div>`,
+  };
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -21,55 +99,76 @@ export function intakeHtml(options: { localFonts?: boolean } = {}): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="cache-control" content="no-store" />
-<title>需求分析 - 规则知识库工作台</title>
+<title>${currentState?.label ?? "需求分析"} - 规则知识库工作台</title>
 ${fontLink}
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #FEFCF8; color: #221D16; min-height: 100vh; font-family: "Noto Sans SC", -apple-system, "Segoe UI", sans-serif; }
-  .nav { display: flex; align-items: center; gap: 16px; padding: 14px 40px; border-bottom: 1px solid rgba(34,29,22,.10); }
-  .nav a { color: #8C6C22; text-decoration: none; font-size: 13px; }
-  .nav a:hover { text-decoration: underline; }
-  .nav .brand { font-weight: 600; font-size: 14px; }
-  .nav .spacer { flex: 1; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 36px 40px 96px; }
-  .kicker { font-size: 12px; color: #A8842E; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
-  h1 { font-family: "Noto Serif SC", serif; font-size: 30px; font-weight: 600; }
-  .sub { color: #5E5447; font-size: 14px; margin-top: 8px; }
+  body { background: #FEFCF8; color: #221D16; min-height: 100vh; font-family: "Noto Sans SC", -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; }
 
-  .step { margin-top: 32px; border: 1px solid rgba(34,29,22,.10); border-radius: 10px; background: #fff; }
-  .step-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid rgba(34,29,22,.08); }
-  .step-no { width: 22px; height: 22px; border-radius: 999px; background: #221D16; color: #FEFCF8;
-    font-size: 12px; display: grid; place-items: center; flex: 0 0 auto; }
-  .step-title { font-weight: 600; font-size: 14px; }
-  .step-hint { color: #7B7160; font-size: 12px; margin-left: auto; }
-  .step-body { padding: 16px 18px; }
+  /* 顶部：工作区 + 步骤条 */
+  .top { border-bottom: 1px solid rgba(34,29,22,.10); padding: 0 32px; }
+  .top-row { display: flex; align-items: center; gap: 14px; height: 52px; }
+  .top-row a.back { color: #8C6C22; text-decoration: none; font-size: 13px; }
+  .top-row a.back:hover { text-decoration: underline; }
+  .top-row .ws { font-weight: 600; font-size: 14px; }
+  .top-row .vn { font-size: 12px; color: #938979; }
 
-  .drop { border: 1.5px dashed rgba(168,132,46,.45); border-radius: 9px; padding: 26px; text-align: center;
+  .steps { display: flex; align-items: center; padding: 4px 0 14px; flex-wrap: wrap; gap: 0; }
+  .si { display: flex; align-items: center; gap: 8px; color: #938979; text-decoration: none; font-size: 13px; }
+  .si .sno { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid rgba(34,29,22,.18);
+    display: grid; place-items: center; font-size: 12px; font-weight: 600; flex: 0 0 auto; }
+  .si .sbar { width: 40px; height: 1.5px; background: rgba(34,29,22,.15); margin: 0 14px; }
+  .si.done { color: #5E5447; }
+  .si.done .sno { border-color: #A8842E; background: #F1E9DA; color: #8C6C22; }
+  .si.done .sbar.done { background: #D8C08A; }
+  .si.on { color: #221D16; }
+  .si.on .sno { border-color: #A8842E; background: #A8842E; color: #fff; }
+  .si.locked { color: #B8AFA2; cursor: not-allowed; }
+  .si.locked .sno { border-color: rgba(34,29,22,.10); }
+  a.si:hover .st { text-decoration: underline; }
+
+  .phone-steps { display: none; padding: 0 0 12px; }
+  .phone-steps .plabel { font-size: 12px; color: #5E5447; }
+  .phone-steps .pbar { display: flex; gap: 4px; margin-top: 6px; }
+  .phone-steps .pbar i { flex: 1; height: 3px; border-radius: 999px; background: rgba(34,29,22,.12); }
+  .phone-steps .pbar i.on { background: #A8842E; }
+
+  /* 主体 */
+  .main { flex: 1; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 32px 40px; width: 100%; }
+  h1 { font-family: "Noto Serif SC", serif; font-size: 26px; font-weight: 600; }
+  .sub { color: #5E5447; font-size: 13px; margin-top: 6px; }
+  .hint { color: #938979; font-size: 12px; }
+
+  .card { margin-top: 22px; border: 1px solid rgba(34,29,22,.10); border-radius: 10px; background: #fff; padding: 18px; }
+
+  .drop { border: 1.5px dashed rgba(168,132,46,.45); border-radius: 9px; padding: 28px; text-align: center;
     cursor: pointer; transition: background .15s, border-color .15s; }
   .drop:hover, .drop.over { background: #F8F4EB; border-color: #A8842E; }
   .drop .big { font-size: 14px; color: #5E5447; }
   .drop .small { font-size: 12px; color: #938979; margin-top: 6px; }
 
   .btn { padding: 8px 16px; border-radius: 7px; border: 1px solid rgba(34,29,22,.18); background: #fff;
-    cursor: pointer; font-size: 13px; color: inherit; font-family: inherit; }
+    cursor: pointer; font-size: 13px; color: inherit; font-family: inherit; text-decoration: none; display: inline-block; }
   .btn:hover { border-color: #A8842E; color: #8C6C22; }
   .btn.gold { background: #A8842E; border-color: #A8842E; color: #fff; }
   .btn.gold:hover { background: #8C6C22; color: #fff; }
-  .btn:disabled { opacity: .45; cursor: default; border-color: rgba(34,29,22,.18); color: #938979; }
-  .btn.sm { padding: 4px 10px; font-size: 12px; }
+  .btn[aria-disabled="true"], .btn:disabled { opacity: .45; cursor: not-allowed; border-color: rgba(34,29,22,.18); color: #938979; }
 
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
   .item { border: 1px solid rgba(34,29,22,.10); border-radius: 8px; padding: 9px 12px; font-size: 13px; }
   .item .path { font-family: ui-monospace, monospace; font-size: 11px; color: #7B7160; word-break: break-all; }
   .item .meta { color: #938979; font-size: 11px; margin-top: 3px; }
   .muted { color: #938979; font-size: 12px; }
 
-  .stats { display: flex; gap: 22px; flex-wrap: wrap; padding: 4px 0 14px; }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; }
   .stat { font-size: 13px; color: #5E5447; }
   .stat b { font-size: 19px; color: #221D16; margin-right: 4px; }
 
   .q { border: 1px solid rgba(168,132,46,.35); border-left-width: 3px; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+  .q.done { border-color: rgba(34,29,22,.12); border-left-color: #4F7A54; background: #FAFAF7; }
   .q-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
   .q-opts { display: flex; flex-direction: column; gap: 6px; }
   .q-opt { text-align: left; padding: 7px 10px; border: 1px solid rgba(34,29,22,.12); border-radius: 7px;
@@ -77,343 +176,326 @@ ${fontLink}
   .q-opt:hover { background: #F8F4EB; }
   .q-opt.on { border-color: #A8842E; background: #F1E9DA; }
   .q-opt .d { color: #7B7160; font-size: 11px; display: block; margin-top: 2px; }
-  .q-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .q-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #F1E9DA; color: #8C6C22; }
+  .pill.ok { background: #E8F0E8; color: #4F7A54; }
 
-  .req { border-left: 2px solid rgba(34,29,22,.15); padding-left: 10px; font-size: 13px; margin-bottom: 10px; }
+  .req { border-left: 2px solid rgba(34,29,22,.15); padding-left: 10px; font-size: 13px; margin-bottom: 12px; }
   .req .ev { font-size: 11px; color: #938979; margin-top: 3px; font-family: ui-monospace, monospace; }
 
-  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 28px; opacity: 0; transition: opacity .2s;
+  /* 底部固定导航 */
+  .foot { border-top: 1px solid rgba(34,29,22,.10); background: #FEFCF8; padding: 12px 32px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; }
+
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 74px; opacity: 0; transition: opacity .2s;
     background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px; z-index: 100; pointer-events: none; }
   .toast.show { opacity: 1; }
   .empty { padding: 22px; text-align: center; color: #938979; font-size: 13px; }
   select { padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(34,29,22,.18); font-size: 13px; font-family: inherit; }
+
+  @media (max-width: 720px) {
+    .steps { display: none; }
+    .phone-steps { display: block; }
+    .top { padding: 0 18px; }
+    .wrap { padding: 22px 18px 32px; }
+    .foot { padding: 10px 18px; }
+  }
 </style>
 </head>
 <body>
-<header class="nav">
-  <a href="/workspaces">← 工作区</a>
-  <span class="brand">需求分析</span>
-  <span class="spacer"></span>
-  <a href="/workbench">进入文档工作台 →</a>
+<header class="top">
+  <div class="top-row">
+    <a class="back" href="/workspaces">← 工作区</a>
+    <span class="ws">${wsName || "需求分析"}</span>
+    <span class="vn">${variant}</span>
+  </div>
+  <nav class="steps" aria-label="需求分析步骤">${renderStepper(states, step)}</nav>
+  <div class="phone-steps" aria-hidden="true">${renderPhoneStepper(states, step)}</div>
 </header>
-<div class="wrap">
-  <div class="kicker">INTAKE</div>
-  <h1>需求分析</h1>
-  <p class="sub">上传规则方的原始资料，AI 拆成原子需求，逐条与你确认后再生成规则卡提案。</p>
 
-  <div class="step">
-    <div class="step-head">
-      <span class="step-no">1</span>
-      <span class="step-title">选择玩法与导入资料</span>
-      <span class="step-hint" id="ws-hint">加载中…</span>
-    </div>
-    <div class="step-body">
-      <div class="row" style="margin-bottom:12px">
-        <label class="muted" for="variant">目标玩法</label>
-        <select id="variant"></select>
-      </div>
-      <div class="drop" id="drop">
-        <div class="big">拖拽 Markdown 到这里，或点击选择文件</div>
-        <div class="small">只接受 .md，单文件不超过 5MB；不覆盖已有文件，每次导入生成新的 Change</div>
-      </div>
-      <input type="file" id="file" accept=".md,text/markdown" hidden />
-      <div class="list" id="sources"></div>
-    </div>
+<main class="main">
+  <div class="wrap">
+    <h1>${stepNo(step)}. ${currentState?.label ?? ""}</h1>
+    <p class="sub" id="step-sub">${stepSubtitle(step)}</p>
+    <div class="card">${bodyByStep[step]}</div>
   </div>
+</main>
 
-  <div class="step">
-    <div class="step-head">
-      <span class="step-no">2</span>
-      <span class="step-title">让 AI 拆解需求</span>
-      <span class="step-hint">需要已配置可用的模型</span>
-    </div>
-    <div class="step-body">
-      <div class="row">
-        <button class="btn gold" id="analyze">开始分析</button>
-        <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
-      </div>
-      <div id="analysis" style="margin-top:16px"></div>
-    </div>
-  </div>
-
-  <div class="step" id="step-confirm" hidden>
-    <div class="step-head">
-      <span class="step-no">3</span>
-      <span class="step-title">确认待解决的问题</span>
-      <span class="step-hint" id="confirm-hint"></span>
-    </div>
-    <div class="step-body" id="questions"></div>
-  </div>
-
-  <div class="step" id="step-reqs" hidden>
-    <div class="step-head">
-      <span class="step-no">4</span>
-      <span class="step-title">原子需求清单</span>
-      <span class="step-hint" id="reqs-hint"></span>
-    </div>
-    <div class="step-body" id="reqs"></div>
-  </div>
-
-  <div class="step" id="step-proposals" hidden>
-    <div class="step-head">
-      <span class="step-no">5</span>
-      <span class="step-title">规则卡提案</span>
-      <span class="step-hint">批准 → 应用才会写入规则库</span>
-    </div>
-    <div class="step-body" id="proposals"></div>
-  </div>
-</div>
+<footer class="foot">
+  ${renderFooter(states, step)}
+</footer>
 <div class="toast" id="toast"></div>
 <script>
 (function () {
-  var state = { variant: "", sources: [], extraction: null };
+  var STEP = ${JSON.stringify(step)};
+  var VARIANT = ${JSON.stringify(variant)};
+  var state = { sources: [], extraction: null };
   var el = function (id) { return document.getElementById(id); };
   var toastTimer = null;
   function toast(msg) {
     var t = el("toast");
+    if (!t) return;
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
   }
-  function post(url, body) {
-    return fetch(url, {
+  function api(url, body) {
+    var opts = body === undefined ? {} : {
       method: "POST",
       headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
       body: JSON.stringify(body || {}),
-    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); });
-  }
-
-  // ── 初始化：拿当前工作区与变体 ──
-  fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
-    var list = data.workspaces || [];
-    var current = list.filter(function (w) { return w.current; })[0];
-    var variants = (current && current.variants) || [];
-    // 基座 hangzhou 不作为目标变体
-    var targets = variants.filter(function (v) { return v !== "hangzhou"; });
-    el("ws-hint").textContent = current ? ("工作区：" + (current.name || current.dir)) : "未选择工作区";
-    var sel = el("variant");
-    if (targets.length === 0) {
-      sel.innerHTML = '<option value="">（工作区没有变体）</option>';
-      return;
-    }
-    sel.innerHTML = targets.map(function (v) { return '<option value="' + v + '">' + v + "</option>"; }).join("");
-    state.variant = targets[0];
-    loadSources();
-    loadExtraction();
-    loadProposals();
-  }).catch(function (e) { toast("加载工作区失败：" + e.message); });
-
-  el("variant").addEventListener("change", function () {
-    state.variant = el("variant").value;
-    loadSources();
-    loadExtraction();
-  });
-
-  // ── 源文件列表 ──
-  function loadSources() {
-    if (!state.variant) return;
-    fetch("/api/variant/" + encodeURIComponent(state.variant) + "/extraction").then(function (r) {
-      return r.ok ? r.json() : null;
-    }).then(function () { /* 仅探测，不影响源文件列表 */ });
-    // 源文件列表复用 read_uploaded_source 的清单能力：直接走 intake 的 GET 由服务端扫描
-    fetch("/api/variant/" + encodeURIComponent(state.variant) + "/sources").then(function (r) {
-      return r.ok ? r.json() : { files: [] };
-    }).then(function (data) {
-      state.sources = data.files || [];
-      renderSources();
-    }).catch(function () { state.sources = []; renderSources(); });
-  }
-
-  function renderSources() {
-    var box = el("sources");
-    if (!state.sources.length) {
-      box.innerHTML = '<p class="empty">还没有导入资料</p>';
-      return;
-    }
-    box.innerHTML = state.sources.map(function (f) {
-      return '<div class="item"><div>' + f.name + '</div><div class="path">' + f.path + "</div>" +
-        '<div class="meta">' + Math.round(f.bytes / 1024) + " KB</div></div>";
-    }).join("");
-  }
-
-  // ── 上传 ──
-  var drop = el("drop");
-  var fileInput = el("file");
-  drop.addEventListener("click", function () { fileInput.click(); });
-  drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
-  drop.addEventListener("drop", function (e) {
-    e.preventDefault();
-    drop.classList.remove("over");
-    var f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) upload(f);
-  });
-  fileInput.addEventListener("change", function () {
-    var f = fileInput.files && fileInput.files[0];
-    fileInput.value = "";
-    if (f) upload(f);
-  });
-
-  function upload(file) {
-    if (!state.variant) { toast("先选择目标玩法"); return; }
-    if (!/\\.md$/i.test(file.name)) { toast("只接受 .md 文件"); return; }
-    if (file.size > 5 * 1024 * 1024) { toast("文件超过 5MB"); return; }
-    fetch("/api/variant/" + encodeURIComponent(state.variant) + "/intake?filename=" + encodeURIComponent(file.name), {
-      method: "POST",
-      headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1" },
-      body: file,
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
-    }).then(function (res) {
-      if (!res.ok) { toast("导入失败：" + (res.data.message || res.data.error || "未知错误")); return; }
-      toast("已导入 " + res.data.source.path);
-      loadSources();
-    }).catch(function (e) { toast("导入失败：" + e.message); });
-  }
-
-  // ── 读回已有分析结果 ──
-  function loadExtraction() {
-    if (!state.variant) return;
-    fetch("/api/variant/" + encodeURIComponent(state.variant) + "/extraction").then(function (r) {
-      return r.ok ? r.json() : null;
-    }).then(function (data) {
-      if (!data) return;
-      state.extraction = data;
-      renderExtraction(data);
-    }).catch(function () {});
-  }
-
-  // ── 开始分析 ──
-  el("analyze").addEventListener("click", function () {
-    if (!state.variant) { toast("先选择目标玩法"); return; }
-    if (!state.sources.length) { toast("先导入资料"); return; }
-    var first = state.sources[0];
-    // change_id 从文件名前缀反推（CHG-002-xxx.md → CHG-002）
-    var m = /^CHG-(\\d{3})-/.exec(first.name);
-    var changeId = m ? "CHG-" + m[1] : "CHG-001";
-    var btn = el("analyze");
-    btn.disabled = true;
-    el("analyze-hint").textContent = "正在调用模型，请稍候…";
-    post("/api/variant/" + encodeURIComponent(state.variant) + "/extract", {
-      change_id: changeId,
-      source_path: first.path,
-      source_record_id: "SRC-000001",
-    }).then(function (res) {
-      btn.disabled = false;
-      if (!res.ok) {
-        el("analyze-hint").textContent = "";
-        toast("分析失败：" + (res.data.message || res.data.error || res.status));
-        return;
-      }
-      el("analyze-hint").textContent = "分析完成";
-      toast("分析完成：" + res.data.requirements + " 条需求，" + res.data.questions + " 个待确认");
-      renderAnalysisSummary(res.data);
-      loadExtraction();
-    }).catch(function (e) {
-      btn.disabled = false;
-      el("analyze-hint").textContent = "";
-      toast("分析失败：" + e.message);
+    };
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
     });
-  });
-
-  function renderAnalysisSummary(d) {
-    el("analysis").innerHTML =
-      '<div class="stats">' +
-        '<span class="stat"><b>' + d.requirements + '</b>原子需求</span>' +
-        '<span class="stat"><b>' + d.questions + '</b>待确认</span>' +
-        '<span class="stat"><b>' + d.rejected + '</b>被拒</span>' +
-        '<span class="stat"><b>' + d.chunks.processed + '/' + d.chunks.total + '</b>处理段落</span>' +
-      "</div>" +
-      '<p class="muted">模型：' + d.model + " · 结果已保存到 " + d.saved_to + "</p>";
+  }
+  function markAnswered(index, label, skipped) {
+    return api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/answer", {
+      index: index, choice: skipped ? "" : label, skipped: !!skipped,
+    }).then(function (res) {
+      if (!res.ok) { toast("保存失败：" + (res.data.message || res.data.error || res.status)); return false; }
+      toast(skipped ? "已跳过该问题" : "已记录：" + label);
+      return true;
+    });
   }
 
-  function renderExtraction(data) {
-    var batch = data.batch || {};
-    var reqs = batch.requirements || [];
-    var questions = data.questions || [];
+  // ── 第 1 步：上传 ──
+  if (STEP === "upload") {
+    var drop = el("drop");
+    var fileInput = el("file");
+    var loadSources = function () {
+      api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources").then(function (res) {
+        state.sources = (res.data.files || []);
+        var box = el("sources");
+        if (!state.sources.length) { box.innerHTML = '<p class="empty">还没有导入资料</p>'; return; }
+        box.innerHTML = state.sources.map(function (f) {
+          return '<div class="item"><div>' + f.name + '</div><div class="path">' + f.path + "</div>" +
+            '<div class="meta">' + Math.round(f.bytes / 1024) + " KB</div></div>";
+        }).join("");
+      });
+    };
+    var upload = function (file) {
+      if (!/\\.md$/i.test(file.name)) { toast("只接受 .md 文件"); return; }
+      if (file.size > 5 * 1024 * 1024) { toast("文件超过 5MB"); return; }
+      fetch("/api/variant/" + encodeURIComponent(VARIANT) + "/intake?filename=" + encodeURIComponent(file.name), {
+        method: "POST",
+        headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1" },
+        body: file,
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
+      }).then(function (res) {
+        if (!res.ok) { toast("导入失败：" + (res.data.message || res.data.error || "未知错误")); return; }
+        toast("已导入 " + res.data.source.path);
+        loadSources();
+      }).catch(function (e) { toast("导入失败：" + e.message); });
+    };
+    if (drop) {
+      drop.addEventListener("click", function () { fileInput.click(); });
+      drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+      drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+      drop.addEventListener("drop", function (e) {
+        e.preventDefault(); drop.classList.remove("over");
+        var f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) upload(f);
+      });
+    }
+    if (fileInput) fileInput.addEventListener("change", function () {
+      var f = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (f) upload(f);
+    });
+    loadSources();
+  }
 
-    // 待确认问题
-    var qbox = el("questions");
-    el("step-confirm").hidden = questions.length === 0;
-    el("confirm-hint").textContent = questions.length + " 个";
-    qbox.innerHTML = questions.map(function (q, qi) {
-      var opts = (q.options || []).map(function (o, oi) {
-        return '<button class="q-opt" data-q="' + qi + '" data-o="' + oi + '">' + o.label +
-          (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
-      }).join("");
-      return '<div class="q" data-qi="' + qi + '">' +
-        (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
-        '<div class="q-title">' + q.question + "</div>" +
-        '<div class="q-opts">' + opts + "</div>" +
-        '<div class="q-actions">' +
-          '<button class="btn sm" data-skip="' + qi + '">跳过</button>' +
+  // ── 第 2 步：分析 ──
+  if (STEP === "analyze") {
+    var renderSummary = function (d) {
+      el("analysis").innerHTML =
+        '<div class="stats">' +
+          '<span class="stat"><b>' + d.requirements + '</b>原子需求</span>' +
+          '<span class="stat"><b>' + d.questions + '</b>待确认</span>' +
+          '<span class="stat"><b>' + d.rejected + '</b>被拒</span>' +
+          '<span class="stat"><b>' + d.chunks.processed + '/' + d.chunks.total + '</b>处理段落</span>' +
         "</div>" +
-      "</div>";
-    }).join("") || '<p class="empty">没有待确认的问题</p>';
-
-    qbox.querySelectorAll(".q-opt").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var card = btn.closest(".q");
-        card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
-        btn.classList.add("on");
-        toast("已选择：" + btn.textContent.trim().slice(0, 30) + "（决定写入待接入，当前仅记录在界面）");
+        '<p class="muted" style="margin-top:8px">模型：' + d.model + " · 结果已保存</p>";
+    };
+    var loadExisting = function () {
+      api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
+        if (!res.ok) return;
+        var d = res.data;
+        renderSummary({
+          requirements: (d.batch && d.batch.requirements || []).length,
+          questions: (d.questions || []).length,
+          rejected: 0,
+          chunks: { processed: 1, total: 1 },
+          model: "（上次分析结果）",
+        });
       });
-    });
-    qbox.querySelectorAll("[data-skip]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        btn.closest(".q").style.opacity = ".45";
-        toast("已跳过该问题");
-      });
-    });
-
-    // 原子需求
-    el("step-reqs").hidden = reqs.length === 0;
-    el("reqs-hint").textContent = reqs.length + " 条";
-    el("reqs").innerHTML = reqs.map(function (r) {
-      var ev = r.evidence_anchor || {};
-      var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
-      return '<div class="req"><div>' + r.statement + "</div>" +
-        '<div class="ev">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
-        (r.confidence != null ? " · 置信 " + r.confidence : "") + (loc ? " · " + loc : "") + "</div></div>";
-    }).join("") || '<p class="empty">没有提取到需求</p>';
-  }
-
-  // ── 提案 ──
-  function loadProposals() {
-    fetch("/api/proposals").then(function (r) { return r.json(); }).then(function (data) {
-      var list = (data.proposals || []).filter(function (p) { return p.status === "ready" || p.status === "approved"; });
-      el("step-proposals").hidden = list.length === 0;
-      el("proposals").innerHTML = list.length === 0 ? "" : list.map(function (p) {
-        var action = p.status === "ready"
-          ? '<button class="btn sm" data-approve="' + p.id + '">批准</button>'
-          : '<button class="btn sm gold" data-apply="' + p.id + '">应用</button>';
-        return '<div class="item"><div>' + p.id + " · " + p.proposal_type + '</div><div class="path">' + p.target_path + "</div>" +
-          '<div class="row" style="margin-top:6px">' + action + "</div></div>";
-      }).join("");
-      el("proposals").querySelectorAll("[data-approve]").forEach(function (btn) {
-        btn.addEventListener("click", function () { proposalAct(btn.getAttribute("data-approve"), "approve", btn); });
-      });
-      el("proposals").querySelectorAll("[data-apply]").forEach(function (btn) {
-        btn.addEventListener("click", function () { proposalAct(btn.getAttribute("data-apply"), "apply", btn); });
-      });
-    }).catch(function () {});
-  }
-
-  function proposalAct(id, action, btn) {
-    btn.disabled = true;
-    post("/api/proposals/" + id + "/" + action, action === "approve" ? { approved_by: "local-user" } : {}).then(function (res) {
-      if (!res.ok) {
-        toast((action === "approve" ? "批准失败：" : "应用失败：") + (res.data.message || res.data.error || res.status));
+    };
+    el("analyze").addEventListener("click", function () {
+      var btn = el("analyze");
+      btn.disabled = true;
+      el("analyze-hint").textContent = "正在调用模型，请稍候…";
+      api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources").then(function (res) {
+        var files = res.data.files || [];
+        if (!files.length) {
+          btn.disabled = false;
+          el("analyze-hint").textContent = "";
+          toast("先回到第 1 步导入资料");
+          return;
+        }
+        var first = files[0];
+        var m = /^CHG-(\\d{3})-/.exec(first.name);
+        var changeId = m ? "CHG-" + m[1] : "CHG-001";
+        return api("/api/variant/" + encodeURIComponent(VARIANT) + "/extract", {
+          change_id: changeId,
+          source_path: first.path,
+          source_record_id: "SRC-000001",
+        }).then(function (r) {
+          btn.disabled = false;
+          if (!r.ok) {
+            el("analyze-hint").textContent = "";
+            toast("分析失败：" + (r.data.message || r.data.error || r.status));
+            return;
+          }
+          el("analyze-hint").textContent = "分析完成，可以进入下一步";
+          renderSummary(r.data);
+        });
+      }).catch(function (e) {
         btn.disabled = false;
-        return;
-      }
-      toast(action === "approve" ? "已批准 " + id : "已应用 " + id);
-      loadProposals();
-    }).catch(function (e) { toast("操作失败：" + e.message); btn.disabled = false; });
+        el("analyze-hint").textContent = "";
+        toast("分析失败：" + e.message);
+      });
+    });
+    loadExisting();
+  }
+
+  // ── 第 3 步：确认问题 ──
+  if (STEP === "confirm") {
+    api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
+      var box = el("questions");
+      if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成第 2 步</p>'; return; }
+      var questions = res.data.questions || [];
+      var answers = res.data.answers || {};
+      if (!questions.length) { box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>'; return; }
+      box.innerHTML = questions.map(function (q, qi) {
+        var picked = answers[String(qi)];
+        var cls = "q" + (picked ? " done" : "");
+        var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : picked.choice) + "</span>" : "";
+        var opts = (q.options || []).map(function (o, oi) {
+          var on = picked && !picked.skipped && picked.choice === o.label ? " on" : "";
+          return '<button class="q-opt' + on + '" data-q="' + qi + '" data-label="' + encodeURIComponent(o.label) + '">' +
+            o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
+        }).join("");
+        return '<div class="' + cls + '" data-qi="' + qi + '">' +
+          (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
+          '<div class="q-title">' + q.question + "</div>" +
+          '<div class="q-opts">' + opts + "</div>" +
+          '<div class="q-actions"><button class="btn" data-skip="' + qi + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
+        "</div>";
+      }).join("");
+      box.querySelectorAll(".q-opt").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var qi = Number(btn.getAttribute("data-q"));
+          var label = decodeURIComponent(btn.getAttribute("data-label"));
+          markAnswered(qi, label, false).then(function (ok) {
+            if (!ok) return;
+            var card = btn.closest(".q");
+            card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
+            btn.classList.add("on");
+            card.classList.add("done");
+          });
+        });
+      });
+      box.querySelectorAll("[data-skip]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var qi = Number(btn.getAttribute("data-skip"));
+          markAnswered(qi, "", true).then(function (ok) {
+            if (!ok) return;
+            var card = btn.closest(".q");
+            card.classList.add("done");
+          });
+        });
+      });
+    }).catch(function (e) { toast("加载失败：" + e.message); });
+  }
+
+  // ── 第 4 步：需求清单 ──
+  if (STEP === "requirements") {
+    api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
+      var box = el("reqs");
+      if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成第 2 步</p>'; return; }
+      var reqs = (res.data.batch && res.data.batch.requirements) || [];
+      if (!reqs.length) { box.innerHTML = '<p class="empty">没有提取到需求</p>'; return; }
+      box.innerHTML = reqs.map(function (r) {
+        var ev = r.evidence_anchor || {};
+        var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
+        return '<div class="req"><div>' + r.statement + "</div>" +
+          '<div class="ev">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
+          (r.confidence != null ? " · 置信 " + r.confidence : "") + (loc ? " · " + loc : "") + "</div></div>";
+      }).join("");
+    }).catch(function (e) { toast("加载失败：" + e.message); });
+  }
+
+  // ── 第 5 步：提案 ──
+  if (STEP === "proposals") {
+    var loadProposals = function () {
+      api("/api/proposals").then(function (res) {
+        var box = el("proposals");
+        var list = (res.data.proposals || []).filter(function (p) {
+          return p.target_variant === VARIANT && (p.status === "ready" || p.status === "approved" || p.status === "applied");
+        });
+        if (!list.length) { box.innerHTML = '<p class="empty">还没有规则卡提案。提案由确认结论生成（该链路接入中）</p>'; return; }
+        box.innerHTML = list.map(function (p) {
+          var action = p.status === "ready"
+            ? '<button class="btn" data-approve="' + p.id + '" style="padding:4px 12px;font-size:12px">批准</button>'
+            : p.status === "approved"
+              ? '<button class="btn gold" data-apply="' + p.id + '" style="padding:4px 12px;font-size:12px">应用</button>'
+              : '<span class="pill ok">已应用</span>';
+          return '<div class="item"><div>' + p.id + " · " + p.proposal_type + " · " + p.status + "</div>" +
+            '<div class="path">' + p.target_path + "</div>" +
+            '<div class="row" style="margin-top:6px">' + action + "</div></div>";
+        }).join("");
+        box.querySelectorAll("[data-approve]").forEach(function (btn) {
+          btn.addEventListener("click", function () { act(btn.getAttribute("data-approve"), "approve", btn); });
+        });
+        box.querySelectorAll("[data-apply]").forEach(function (btn) {
+          btn.addEventListener("click", function () { act(btn.getAttribute("data-apply"), "apply", btn); });
+        });
+      });
+    };
+    var act = function (id, action, btn) {
+      btn.disabled = true;
+      api("/api/proposals/" + id + "/" + action, action === "approve" ? { approved_by: "local-user" } : {}).then(function (res) {
+        if (!res.ok) {
+          toast((action === "approve" ? "批准失败：" : "应用失败：") + (res.data.message || res.data.error || res.status));
+          btn.disabled = false;
+          return;
+        }
+        toast(action === "approve" ? "已批准 " + id : "已应用 " + id);
+        loadProposals();
+      });
+    };
+    loadProposals();
   }
 })();
 </script>
 </body>
 </html>`;
+}
+
+function stepSubtitle(step: IntakeStep): string {
+  switch (step) {
+    case "upload":
+      return "上传规则方的原始资料。同一个文件重复上传会被拒，同名不同内容会生成新的版本。";
+    case "analyze":
+      return "把资料按标题分段交给模型，拆成「一条只表达一件事」的原子需求，并标出原文位置。";
+    case "confirm":
+      return "AI 拆出来的需求里有不确定的地方，逐条确认后才会进入规则卡生成。";
+    case "requirements":
+      return "已提取的原子需求清单，每条都带原文证据（标题路径与行号）。";
+    case "proposals":
+      return "按确认结论生成的规则卡提案。批准 → 应用才会真正写入规则库。";
+  }
 }
