@@ -12,9 +12,9 @@ import {
   hashOutline,
   LockDriftError,
   parseInputLock,
-} from "../../../studio/pipeline/lock.ts";
-import { buildHangzhouOutline } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
+} from "../../../packages/studio-runtime/src/pipeline/lock.ts";
+import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 
 const HASH = "b".repeat(64);
 const outline = buildHangzhouOutline(readBaseRuleSet());

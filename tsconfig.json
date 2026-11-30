@@ -13,8 +13,6 @@
   "include": [
     "packages",
     "apps",
-    "compiler",
-    "studio",
     "tests"
   ]
 }

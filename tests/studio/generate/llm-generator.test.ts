@@ -11,8 +11,8 @@ import {
   createLlmGeneratorFromTier,
   LlmGenerator,
   resolveProviderConfig,
-} from "../../../studio/generate/llm-generator.ts";
-import type { ChapterRequest } from "../../../studio/generate/provider.ts";
+} from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
+import type { ChapterRequest } from "../../../packages/studio-runtime/src/generate/provider.ts";
 
 const servers: Server[] = [];
 afterEach(async () => {

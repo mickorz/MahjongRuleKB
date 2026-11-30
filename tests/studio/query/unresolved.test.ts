@@ -1,8 +1,8 @@
 // Rule Query Service 第三批 1/3：unresolved 验收
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listUnresolved, unresolvedIdsForCard } from "../../../studio/query/unresolved.ts";
-import { buildSnapshot, clearSnapshotCache } from "../../../studio/query/rules.ts";
+import { listUnresolved, unresolvedIdsForCard } from "../../../packages/studio-runtime/src/query/unresolved.ts";
+import { buildSnapshot, clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const ROOT = process.cwd();
 

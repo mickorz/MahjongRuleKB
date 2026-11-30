@@ -6,7 +6,7 @@ import {
   requirementRefsSchema,
   ruleRefsSchema,
   sourceEvidenceRefsSchema,
-} from "../../../studio/contracts/references.ts";
+} from "../../../packages/kb-domain/src/contracts/references.ts";
 
 describe("引用类型隔离", () => {
   it("规则引用接受 10 类规则字母", () => {

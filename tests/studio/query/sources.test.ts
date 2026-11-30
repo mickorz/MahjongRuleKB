@@ -6,8 +6,8 @@ import {
   readEvidence,
   resolveSourcePath,
   sliceSection,
-} from "../../../studio/query/sources.ts";
-import { clearSnapshotCache } from "../../../studio/query/rules.ts";
+} from "../../../packages/studio-runtime/src/query/sources.ts";
+import { clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const ROOT = process.cwd();
 

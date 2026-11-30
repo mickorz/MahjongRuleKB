@@ -1,8 +1,8 @@
 // Rule Query Service 第三批 3/3：compare_rules 验收（含评审指定的四个场景）
 import { afterEach, describe, expect, it } from "vitest";
 
-import { compareRules, diffSlots, type CompareRuleRow } from "../../../studio/query/compare.ts";
-import { clearSnapshotCache, type RuleRecord } from "../../../studio/query/rules.ts";
+import { compareRules, diffSlots, type CompareRuleRow } from "../../../packages/studio-runtime/src/query/compare.ts";
+import { clearSnapshotCache, type RuleRecord } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const ROOT = process.cwd();
 const IDS = "ids" as const;

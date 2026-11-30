@@ -6,9 +6,9 @@ import {
   invalidateDownstream,
   planArtifacts,
   type ArtifactNode,
-} from "../../../studio/graph/artifacts.ts";
-import { draftsOf, lineageIsValid, matchIdentity, prevSegmentsOf } from "../../../studio/identity/lifecycle.ts";
-import type { Document } from "../../../studio/contracts/document.ts";
+} from "../../../packages/kb-domain/src/graph/artifacts.ts";
+import { draftsOf, lineageIsValid, matchIdentity, prevSegmentsOf } from "../../../packages/kb-domain/src/identity/lifecycle.ts";
+import type { Document } from "../../../packages/kb-domain/src/contracts/document.ts";
 
 const refs = (rules: string[]) => ({
   requirement_refs: [],

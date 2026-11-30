@@ -1,6 +1,6 @@
 // 提案契约测试：Agent 输入（不可信）与服务端记录（可信）必须分离；操作与字段强绑定
 import { describe, it, expect } from "vitest";
-import { documentProposalInputSchema, documentProposalRecordSchema } from "../../../studio/contracts/proposal.ts";
+import { documentProposalInputSchema, documentProposalRecordSchema } from "../../../packages/kb-domain/src/contracts/proposal.ts";
 
 const baseInput = {
   type: "document",

@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const STUDIO_DIR = "studio";
+const RUNTIME_DIRS = ["packages/studio-runtime", "packages/kb-domain"];
 const PURE_PACKAGES = ["packages/schema", "packages/calculator", "packages/compiler"];
 
 /** 真 I/O 模块（crypto/path/url 是纯计算，放行） */
@@ -17,30 +17,30 @@ const PROCESS_REACH = /\bprocess\.(argv|env|cwd|chdir|exit|stdin|stdout)\b/;
 
 /** studio 里允许 I/O 的存量文件；新增条目等于把 I/O 塞回领域层，需在 PR 说明 */
 const STUDIO_IO_ALLOWLIST = new Set([
-  "studio/assistant/runtime.ts",
-  "studio/audit/log.ts",
-  "studio/change/manager.ts",
-  "studio/edit/apply-batch.ts",
-  "studio/edit/mutation.ts",
-  "studio/edit/session.ts",
-  "studio/generate/llm-generator.ts",
-  "studio/generate/model-tiers.ts",
-  "studio/paths/fs-guard.ts",
-  "studio/paths/stage-writer.ts",
-  "studio/pipeline/diff-review.ts",
-  "studio/pipeline/goldset.ts",
-  "studio/pipeline/lock.ts",
-  "studio/pipeline/run-log.ts",
-  "studio/pipeline/run-p0a.ts",
-  "studio/pipeline/run-p0b.ts",
-  "studio/pipeline/run-p1.ts",
-  "studio/pipeline/run-w1.ts",
-  "studio/pipeline/run-w2.ts",
-  "studio/query/configs.ts",
-  "studio/query/rules.ts",
-  "studio/query/compare.ts",
-  "studio/query/sources.ts",
-  "studio/transaction/apply.ts",
+  "packages/studio-runtime/src/assistant/runtime.ts",
+  "packages/studio-runtime/src/audit/log.ts",
+  "packages/studio-runtime/src/change/manager.ts",
+  "packages/studio-runtime/src/edit/apply-batch.ts",
+  "packages/studio-runtime/src/edit/mutation.ts",
+  "packages/studio-runtime/src/edit/session.ts",
+  "packages/studio-runtime/src/generate/llm-generator.ts",
+  "packages/studio-runtime/src/generate/model-tiers.ts",
+  "packages/kb-domain/src/paths/fs-guard.ts",
+  "packages/kb-domain/src/paths/stage-writer.ts",
+  "packages/studio-runtime/src/pipeline/diff-review.ts",
+  "packages/studio-runtime/src/pipeline/goldset.ts",
+  "packages/studio-runtime/src/pipeline/lock.ts",
+  "packages/studio-runtime/src/pipeline/run-log.ts",
+  "packages/studio-runtime/src/pipeline/run-p0a.ts",
+  "packages/studio-runtime/src/pipeline/run-p0b.ts",
+  "packages/studio-runtime/src/pipeline/run-p1.ts",
+  "packages/studio-runtime/src/pipeline/run-w1.ts",
+  "packages/studio-runtime/src/pipeline/run-w2.ts",
+  "packages/studio-runtime/src/query/configs.ts",
+  "packages/studio-runtime/src/query/rules.ts",
+  "packages/studio-runtime/src/query/compare.ts",
+  "packages/studio-runtime/src/query/sources.ts",
+  "packages/studio-runtime/src/transaction/apply.ts",
 ]);
 
 function walk(dir: string): string[] {
@@ -56,7 +56,7 @@ function walk(dir: string): string[] {
 
 const rel = (files: string[]) => files.map((f) => relative(ROOT, f).split("\\").join("/"));
 const pureFiles = rel(PURE_PACKAGES.flatMap((d) => walk(join(ROOT, d))));
-const studioFiles = rel(walk(join(ROOT, STUDIO_DIR)));
+const studioFiles = rel(RUNTIME_DIRS.flatMap((d) => walk(join(ROOT, d))));
 const ioOf = (files: string[]) =>
   files.filter((f) => {
     const src = readFileSync(join(ROOT, f), "utf8");
@@ -73,7 +73,7 @@ describe("分层守卫：领域层纯度", () => {
     expect(ioOf(pureFiles)).toEqual([]);
   });
 
-  it("studio 的 I/O 文件集合不得扩大（棘轮白名单）", () => {
+  it("studio-runtime / kb-domain 的 I/O 文件集合不得扩大（棘轮白名单）", () => {
     const offenders = ioOf(studioFiles).filter((f) => !STUDIO_IO_ALLOWLIST.has(f));
     expect(offenders).toEqual([]);
   });
@@ -83,8 +83,8 @@ describe("分层守卫：领域层纯度", () => {
     expect([...STUDIO_IO_ALLOWLIST].filter((f) => !actual.has(f))).toEqual([]);
   });
 
-  it("契约层（studio/contracts）不得依赖 I/O", () => {
-    const offenders = ioOf(studioFiles.filter((f) => f.startsWith("studio/contracts/")));
+  it("契约层（kb-domain/contracts）不得依赖 I/O", () => {
+    const offenders = ioOf(studioFiles.filter((f) => f.startsWith("packages/kb-domain/src/contracts/")));
     expect(offenders).toEqual([]);
   });
 });

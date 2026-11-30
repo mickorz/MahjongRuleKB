@@ -13,7 +13,7 @@ import {
   contentFingerprint,
   getRule,
   searchRules,
-} from "../../../studio/query/rules.ts";
+} from "../../../packages/studio-runtime/src/query/rules.ts";
 import type { RuleMeta } from "../../../packages/schema/src/rule.ts";
 
 const ROOT = process.cwd();

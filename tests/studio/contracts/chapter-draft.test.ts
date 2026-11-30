@@ -7,7 +7,7 @@ import {
   refsOfDraft,
   validateDraftReferences,
   type ChapterDraft,
-} from "../../../studio/contracts/chapter-draft.ts";
+} from "../../../packages/kb-domain/src/contracts/chapter-draft.ts";
 
 const known = {
   knownRuleIds: new Set(["HJ-R-DINGZHUANG", "HJ-R-LUNZHUANG"]),

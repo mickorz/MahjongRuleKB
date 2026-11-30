@@ -4,13 +4,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { documentSchema } from "../../../studio/contracts/document.ts";
-import { documentOutlineSchema } from "../../../studio/contracts/outline.ts";
-import { checkCoverage, renderDocument } from "../../../studio/pipeline/gates.ts";
-import { generateDocument } from "../../../studio/pipeline/generate.ts";
-import { buildHangzhouOutline, sectionOrder } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
-import { runP0B } from "../../../studio/pipeline/run-p0b.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { documentOutlineSchema } from "../../../packages/kb-domain/src/contracts/outline.ts";
+import { checkCoverage, renderDocument } from "../../../packages/studio-runtime/src/pipeline/gates.ts";
+import { generateDocument } from "../../../packages/studio-runtime/src/pipeline/generate.ts";
+import { buildHangzhouOutline, sectionOrder } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { runP0B } from "../../../packages/studio-runtime/src/pipeline/run-p0b.ts";
 
 const ruleset = readBaseRuleSet();
 const outline = buildHangzhouOutline(ruleset);

@@ -2,7 +2,7 @@
 // 目的：证明新增字段是增量——没有它们的旧产物仍然合法。
 import { describe, it, expect } from "vitest";
 
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import { documentFixture } from "../fixtures.ts";
 
 const HASH = "a".repeat(64);

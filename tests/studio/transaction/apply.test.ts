@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { applyDocumentProposal, bumpDocumentVersion, ApplyError, recoverPendingTransactions } from "../../../studio/transaction/apply.ts";
-import { assertProposalTransition, assertTxTransition, TxStateError } from "../../../studio/transaction/journal.ts";
+import { applyDocumentProposal, bumpDocumentVersion, ApplyError, recoverPendingTransactions } from "../../../packages/studio-runtime/src/transaction/apply.ts";
+import { assertProposalTransition, assertTxTransition, TxStateError } from "../../../packages/studio-runtime/src/transaction/journal.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 

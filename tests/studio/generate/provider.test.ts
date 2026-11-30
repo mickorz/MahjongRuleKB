@@ -2,7 +2,7 @@
 // 重点：能力分级都要能解析；解析失败必须重试且有上限；耗尽必须抛错而不是给半成品。
 import { describe, it, expect, vi } from "vitest";
 
-import { chapterDraftSchema } from "../../../studio/contracts/chapter-draft.ts";
+import { chapterDraftSchema } from "../../../packages/kb-domain/src/contracts/chapter-draft.ts";
 import {
   DeterministicGenerator,
   generateChapterOrThrow,
@@ -11,8 +11,8 @@ import {
   type ChapterRequest,
   type ChapterResponse,
   type Generator,
-} from "../../../studio/generate/provider.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
+} from "../../../packages/studio-runtime/src/generate/provider.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 
 const ruleset = readBaseRuleSet();
 const openingRules = ruleset.rules.filter((r) => ["HJ-R-DINGZHUANG", "HJ-R-LUNZHUANG"].includes(r.id));

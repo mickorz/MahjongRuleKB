@@ -12,8 +12,8 @@ import {
   baseDocumentVariant,
   PathPolicyError,
   ROOT_DOCUMENTS,
-} from "../../../studio/paths/registry.ts";
-import { isDocumentOutputDir, writeStageArtifact } from "../../../studio/paths/stage-writer.ts";
+} from "../../../packages/kb-domain/src/paths/registry.ts";
+import { isDocumentOutputDir, writeStageArtifact } from "../../../packages/kb-domain/src/paths/stage-writer.ts";
 
 describe("W0-6 产物注册表", () => {
   it("10 个登记组，类别无拼写漂移", () => {

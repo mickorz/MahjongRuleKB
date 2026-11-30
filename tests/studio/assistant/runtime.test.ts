@@ -6,7 +6,7 @@ import {
   groundAnswer,
   parseClaims,
   validateClaims,
-} from "../../../studio/assistant/grounding.ts";
+} from "../../../packages/studio-runtime/src/assistant/grounding.ts";
 import {
   DEFAULT_MAX_TOOL_CALLS,
   DEFAULT_MAX_ROUNDS,
@@ -15,14 +15,14 @@ import {
   type AuditEntry,
   type ChatClient,
   type ChatResponse,
-} from "../../../studio/assistant/runtime.ts";
+} from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import {
   findTool,
   READ_ONLY_TOOLS,
   toolDefinitionsForModel,
   type ToolSpec,
-} from "../../../studio/assistant/tools.ts";
-import { clearSnapshotCache } from "../../../studio/query/rules.ts";
+} from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const ROOT = process.cwd();
 

@@ -16,7 +16,7 @@ import {
   sourceEvidencePath,
   transactionDir,
   workflowDir,
-} from "../../../studio/paths/registry.ts";
+} from "../../../packages/kb-domain/src/paths/registry.ts";
 
 describe("路径推导（服务端唯一来源）", () => {
   it("documents/<variant>/<file>", () => {

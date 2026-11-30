@@ -1,6 +1,6 @@
 // 文档契约测试：Document / DocumentBlock / Segment 的合法与非法样本
 import { describe, it, expect } from "vitest";
-import { documentBlockSchema, documentSchema, segmentSchema, unionReferences } from "../../../studio/contracts/document.ts";
+import { documentBlockSchema, documentSchema, segmentSchema, unionReferences } from "../../../packages/kb-domain/src/contracts/document.ts";
 
 const refs = {
   requirement_refs: [],

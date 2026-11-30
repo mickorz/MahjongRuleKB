@@ -1,12 +1,12 @@
 // W1-3 章节规划 / W1-5 数值分级 / W1-6 连贯性检查
 import { describe, it, expect } from "vitest";
 
-import { documentSchema, segmentSchema } from "../../../studio/contracts/document.ts";
-import { assertPlanCoverage, planChapters } from "../../../studio/pipeline/plan.ts";
-import { classifyNumericToken, extractNumericTokens, checkNumericTraceability, summarizeNumeric } from "../../../studio/pipeline/numeric-guard.ts";
-import { applyMachineStatus, checkCoherence, checkFacts, checkStructure } from "../../../studio/pipeline/coherence.ts";
-import { buildHangzhouOutline } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
+import { documentSchema, segmentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { assertPlanCoverage, planChapters } from "../../../packages/studio-runtime/src/pipeline/plan.ts";
+import { classifyNumericToken, extractNumericTokens, checkNumericTraceability, summarizeNumeric } from "../../../packages/studio-runtime/src/pipeline/numeric-guard.ts";
+import { applyMachineStatus, checkCoherence, checkFacts, checkStructure } from "../../../packages/studio-runtime/src/pipeline/coherence.ts";
+import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { block, documentFixture, segment } from "../fixtures.ts";
 
 const ruleset = readBaseRuleSet();

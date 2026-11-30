@@ -1,6 +1,6 @@
 // 变更契约测试：Change Package 与 Artifact（只校验数据形状，不涉及调度）
 import { describe, it, expect } from "vitest";
-import { changeSchema } from "../../../studio/contracts/change.ts";
+import { changeSchema } from "../../../packages/kb-domain/src/contracts/change.ts";
 
 const H = "b".repeat(64);
 

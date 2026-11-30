@@ -11,7 +11,7 @@ import {
   resolveTierModel,
   splitModelString,
   TIERS_PATH,
-} from "../../../studio/generate/model-tiers.ts";
+} from "../../../packages/studio-runtime/src/generate/model-tiers.ts";
 
 const makeKb = (content?: unknown) => {
   const kb = join(tmpdir(), `kb-tiers-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);

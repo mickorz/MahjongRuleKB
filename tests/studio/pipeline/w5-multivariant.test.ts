@@ -2,9 +2,9 @@
 // 目的：证明影响分析与合并按「单个变体文档」独立工作，不会把 A 变体的片段算到 B 头上。
 import { describe, it, expect } from "vitest";
 
-import { analyzeVariantImpact, diffBaseDocuments } from "../../../studio/pipeline/impact.ts";
-import { merge3 } from "../../../studio/pipeline/merge3.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { analyzeVariantImpact, diffBaseDocuments } from "../../../packages/studio-runtime/src/pipeline/impact.ts";
+import { merge3 } from "../../../packages/studio-runtime/src/pipeline/merge3.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import { block, documentFixture, segment } from "../fixtures.ts";
 
 const mk = (variant: string, rulesetId: string, segments: Array<{ id: string; text: string; over?: Record<string, unknown> }>) =>

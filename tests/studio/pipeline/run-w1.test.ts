@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { GenerationRunLog } from "../../../studio/pipeline/run-log.ts";
-import { runW1, statsOf } from "../../../studio/pipeline/run-w1.ts";
-import { parseChapterDraft, type ChapterRequest, type ChapterResponse, type Generator } from "../../../studio/generate/provider.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
-import { qualityReportSchema } from "../../../studio/contracts/machine-check.ts";
-import { parseInputLock } from "../../../studio/pipeline/lock.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
+import { GenerationRunLog } from "../../../packages/studio-runtime/src/pipeline/run-log.ts";
+import { runW1, statsOf } from "../../../packages/studio-runtime/src/pipeline/run-w1.ts";
+import { parseChapterDraft, type ChapterRequest, type ChapterResponse, type Generator } from "../../../packages/studio-runtime/src/generate/provider.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { qualityReportSchema } from "../../../packages/kb-domain/src/contracts/machine-check.ts";
+import { parseInputLock } from "../../../packages/studio-runtime/src/pipeline/lock.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 
 const ruleset = readBaseRuleSet();
 

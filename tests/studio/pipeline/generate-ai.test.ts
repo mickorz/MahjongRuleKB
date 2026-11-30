@@ -2,18 +2,18 @@
 // 重点：引用来自服务端校验后的 claim；坏引用必须拒绝该章；降级必须显式标注。
 import { describe, it, expect } from "vitest";
 
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import {
   DeterministicGenerator,
   parseChapterDraft,
   type ChapterRequest,
   type ChapterResponse,
   type Generator,
-} from "../../../studio/generate/provider.ts";
-import { generateDocumentWithProvider } from "../../../studio/pipeline/generate-ai.ts";
-import { buildHangzhouOutline } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { planChapters } from "../../../studio/pipeline/plan.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
+} from "../../../packages/studio-runtime/src/generate/provider.ts";
+import { generateDocumentWithProvider } from "../../../packages/studio-runtime/src/pipeline/generate-ai.ts";
+import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { planChapters } from "../../../packages/studio-runtime/src/pipeline/plan.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 
 const ruleset = readBaseRuleSet();
 const outline = buildHangzhouOutline(ruleset);

@@ -7,7 +7,7 @@ import {
   summarizeSteps,
   toChatTurns,
   type AssistantUiMessage,
-} from "../../../studio/assistant/chat-turns.ts";
+} from "../../../packages/studio-runtime/src/assistant/chat-turns.ts";
 
 const user = (content: string): AssistantUiMessage => ({ role: "user", content });
 const assistant = (patch: Partial<AssistantUiMessage> = {}): AssistantUiMessage => ({

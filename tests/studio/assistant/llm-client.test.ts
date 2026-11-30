@@ -1,7 +1,7 @@
 // 流式分片累加器验收：OpenAI 兼容的 delta 拼接（正文 + 增量 tool_calls）
 import { describe, expect, it } from "vitest";
 
-import { createStreamAccumulator } from "../../../studio/assistant/llm-client.ts";
+import { createStreamAccumulator } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 
 const delta = (payload: Record<string, unknown>) => ({ choices: [{ delta: payload }] });
 

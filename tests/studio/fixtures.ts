@@ -1,6 +1,6 @@
 // K0 共享测试夹具：让各层测试用同一份合法样本，避免各处重复构造漂移
-import { documentSchema, type Document, type DocumentBlock, type Segment } from "../../studio/contracts/document.ts";
-import { documentProposalRecordSchema, type DocumentProposalRecord } from "../../studio/contracts/proposal.ts";
+import { documentSchema, type Document, type DocumentBlock, type Segment } from "../../packages/kb-domain/src/contracts/document.ts";
+import { documentProposalRecordSchema, type DocumentProposalRecord } from "../../packages/kb-domain/src/contracts/proposal.ts";
 
 export const HASH = "a".repeat(64);
 

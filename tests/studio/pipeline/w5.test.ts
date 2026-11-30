@@ -1,18 +1,18 @@
 // W5-1：影响分析 + W5-2：三方合并（按 W5-0 设计判定表）
 import { describe, it, expect } from "vitest";
 
-import { analyzeVariantImpact, conflictId, diffBaseDocuments, summarizeImpact } from "../../../studio/pipeline/impact.ts";
-import { merge3, type MergeInput } from "../../../studio/pipeline/merge3.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { analyzeVariantImpact, conflictId, diffBaseDocuments, summarizeImpact } from "../../../packages/studio-runtime/src/pipeline/impact.ts";
+import { merge3, type MergeInput } from "../../../packages/studio-runtime/src/pipeline/merge3.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import {
   buildConflictReport,
   conflictDecisionSchema,
   conflictReportSchema,
   resolveConflicts,
   summarizeConflictReport,
-} from "../../../studio/pipeline/conflicts.ts";
+} from "../../../packages/studio-runtime/src/pipeline/conflicts.ts";
 import { block, documentFixture, segment } from "../fixtures.ts";
-import type { VariantRule } from "../../../studio/pipeline/generate-variant-ai.ts";
+import type { VariantRule } from "../../../packages/studio-runtime/src/pipeline/generate-variant-ai.ts";
 
 const seg = (id: string, text: string, over: Record<string, unknown> = {}) => ({ ...segment(id), text, ...over });
 

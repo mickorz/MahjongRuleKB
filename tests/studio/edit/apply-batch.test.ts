@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { applySession, overridesYaml } from "../../../studio/edit/apply-batch.ts";
-import { addMutation, createSession } from "../../../studio/edit/session.ts";
-import { mutationSchema } from "../../../studio/edit/mutation.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { applySession, overridesYaml } from "../../../packages/studio-runtime/src/edit/apply-batch.ts";
+import { addMutation, createSession } from "../../../packages/studio-runtime/src/edit/session.ts";
+import { mutationSchema } from "../../../packages/studio-runtime/src/edit/mutation.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import { block, documentFixture, segment } from "../fixtures.ts";
 
 const variantDoc = (version = 3) =>

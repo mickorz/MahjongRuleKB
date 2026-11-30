@@ -11,11 +11,11 @@ import {
   mutationsFromMarkdown,
   mutationSchema,
   type Mutation,
-} from "../../../studio/edit/mutation.ts";
-import { addMutation, createSession, discardSession, listSessions, readSession, sessionDrift } from "../../../studio/edit/session.ts";
-import { PathPolicyError } from "../../../studio/paths/registry.ts";
+} from "../../../packages/studio-runtime/src/edit/mutation.ts";
+import { addMutation, createSession, discardSession, listSessions, readSession, sessionDrift } from "../../../packages/studio-runtime/src/edit/session.ts";
+import { PathPolicyError } from "../../../packages/kb-domain/src/paths/registry.ts";
 import { block, documentFixture } from "../fixtures.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 
 const variantDoc = documentFixture();
 

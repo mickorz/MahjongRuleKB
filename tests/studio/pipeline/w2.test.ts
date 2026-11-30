@@ -4,19 +4,19 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { checkR1, checkR2, checkR3, checkVariantDiffs, jaccard, charTrigrams, type CardView } from "../../../studio/pipeline/diff-checks.ts";
+import { checkR1, checkR2, checkR3, checkVariantDiffs, jaccard, charTrigrams, type CardView } from "../../../packages/studio-runtime/src/pipeline/diff-checks.ts";
 import {
   checkInheritedIntegrity,
   generateVariantWithProvider,
   type VariantRule,
-} from "../../../studio/pipeline/generate-variant-ai.ts";
-import { renderComparisonView, renderDiffView } from "../../../studio/pipeline/render.ts";
-import { runW2 } from "../../../studio/pipeline/run-w2.ts";
-import { generateDocumentWithProvider } from "../../../studio/pipeline/generate-ai.ts";
-import { DeterministicGenerator, parseChapterDraft, type ChapterRequest, type ChapterResponse, type Generator } from "../../../studio/generate/provider.ts";
-import { buildHangzhouOutline } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
-import { documentSchema } from "../../../studio/contracts/document.ts";
+} from "../../../packages/studio-runtime/src/pipeline/generate-variant-ai.ts";
+import { renderComparisonView, renderDiffView } from "../../../packages/studio-runtime/src/pipeline/render.ts";
+import { runW2 } from "../../../packages/studio-runtime/src/pipeline/run-w2.ts";
+import { generateDocumentWithProvider } from "../../../packages/studio-runtime/src/pipeline/generate-ai.ts";
+import { DeterministicGenerator, parseChapterDraft, type ChapterRequest, type ChapterResponse, type Generator } from "../../../packages/studio-runtime/src/generate/provider.ts";
+import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 
 const ruleset = readBaseRuleSet();
 const outline = buildHangzhouOutline(ruleset);

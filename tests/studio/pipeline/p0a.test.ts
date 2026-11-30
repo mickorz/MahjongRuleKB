@@ -4,12 +4,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { documentSchema, looksLikeFormula, numericOnlyPattern } from "../../../studio/contracts/document.ts";
-import { documentOutlineSchema } from "../../../studio/contracts/outline.ts";
-import { checkCoverage, renderDocument } from "../../../studio/pipeline/gates.ts";
-import { generateDocument } from "../../../studio/pipeline/generate.ts";
-import { readBaseRuleSet, slotText } from "../../../studio/pipeline/read-ruleset.ts";
-import { runP0A } from "../../../studio/pipeline/run-p0a.ts";
+import { documentSchema, looksLikeFormula, numericOnlyPattern } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { documentOutlineSchema } from "../../../packages/kb-domain/src/contracts/outline.ts";
+import { checkCoverage, renderDocument } from "../../../packages/studio-runtime/src/pipeline/gates.ts";
+import { generateDocument } from "../../../packages/studio-runtime/src/pipeline/generate.ts";
+import { readBaseRuleSet, slotText } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { runP0A } from "../../../packages/studio-runtime/src/pipeline/run-p0a.ts";
 
 const outline = documentOutlineSchema.parse({
   template_version: "1.0.0",

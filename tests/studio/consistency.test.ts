@@ -5,11 +5,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { documentSchema, segmentLineageEntrySchema } from "../../studio/contracts/document.ts";
-import { documentProposalInputSchema, documentProposalRecordSchema } from "../../studio/contracts/proposal.ts";
-import { documentPath } from "../../studio/paths/registry.ts";
-import { applyDocumentProposal, bumpDocumentVersion } from "../../studio/transaction/apply.ts";
-import { draftsOf, matchIdentity, materializeLineage, prevSegmentsOf } from "../../studio/identity/lifecycle.ts";
+import { documentSchema, segmentLineageEntrySchema } from "../../packages/kb-domain/src/contracts/document.ts";
+import { documentProposalInputSchema, documentProposalRecordSchema } from "../../packages/kb-domain/src/contracts/proposal.ts";
+import { documentPath } from "../../packages/kb-domain/src/paths/registry.ts";
+import { applyDocumentProposal, bumpDocumentVersion } from "../../packages/studio-runtime/src/transaction/apply.ts";
+import { draftsOf, matchIdentity, materializeLineage, prevSegmentsOf } from "../../packages/kb-domain/src/identity/lifecycle.ts";
 import { block, documentFixture, HASH, proposalRecordFixture, segment } from "./fixtures.ts";
 
 let root: string;

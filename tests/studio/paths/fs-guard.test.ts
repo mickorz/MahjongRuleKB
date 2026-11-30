@@ -9,7 +9,7 @@ import {
   mkdirSync,
   symlinkSync,
   writeFileSync,
-} from "../../../studio/paths/fs-guard.ts";
+} from "../../../packages/kb-domain/src/paths/fs-guard.ts";
 import { join } from "node:path";
 
 const roots: string[] = [];

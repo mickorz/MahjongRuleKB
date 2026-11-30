@@ -1,6 +1,6 @@
 // 创作助手：本地代理到已配置的模型（复用 studio/generate 的 provider 解析）
 // 只做对话转发，不给模型任何写权限；上下文由前端挑选后随请求带上。
-import { ChatModelUnavailable, resolveChatModel } from "../studio/assistant/llm-client.ts";
+import { ChatModelUnavailable, resolveChatModel } from "../packages/studio-runtime/src/assistant/llm-client.ts";
 
 export interface AssistantTurn {
   role: "user" | "assistant";

@@ -1,6 +1,6 @@
 // 章节装配契约测试：DocumentOutline
 import { describe, it, expect } from "vitest";
-import { documentOutlineSchema } from "../../../studio/contracts/outline.ts";
+import { documentOutlineSchema } from "../../../packages/kb-domain/src/contracts/outline.ts";
 
 const outline = {
   template_version: "1.0.0",

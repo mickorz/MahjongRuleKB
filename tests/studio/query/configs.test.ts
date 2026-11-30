@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { classifyConfigSource, displayValue, effectiveConfigs, getConfig } from "../../../studio/query/configs.ts";
-import { buildSnapshot, clearSnapshotCache } from "../../../studio/query/rules.ts";
+import { classifyConfigSource, displayValue, effectiveConfigs, getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
+import { buildSnapshot, clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const ROOT = process.cwd();
 

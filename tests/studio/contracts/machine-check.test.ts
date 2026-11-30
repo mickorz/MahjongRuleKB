@@ -9,8 +9,8 @@ import {
   segmentStatusOf,
   statusOfFindings,
   type MachineCheckFinding,
-} from "../../../studio/contracts/machine-check.ts";
-import { segmentSchema } from "../../../studio/contracts/document.ts";
+} from "../../../packages/kb-domain/src/contracts/machine-check.ts";
+import { segmentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
 import { documentFixture, segment } from "../fixtures.ts";
 
 const finding = (over: Partial<MachineCheckFinding> = {}): MachineCheckFinding =>

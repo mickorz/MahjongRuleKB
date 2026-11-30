@@ -4,16 +4,16 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { documentSchema } from "../../../studio/contracts/document.ts";
-import { changesFileSchema, buildChangesFile } from "../../../studio/pipeline/changes-json.ts";
-import { compileXiaoshan, generateVariantDocument, sharedOutline } from "../../../studio/pipeline/generate-variant.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
-import { runP1 } from "../../../studio/pipeline/run-p1.ts";
-import { archiveChange, attachProposal, createChange, nextArtifacts, readChange, advanceChange, setArtifact } from "../../../studio/change/manager.ts";
-import { assertRouteConsistency, routeEdit } from "../../../studio/edit/router.ts";
-import { loadDiffReview } from "../../../studio/pipeline/diff-review.ts";
-import { archiveDir } from "../../../studio/paths/registry.ts";
-import { renderDocument } from "../../../studio/pipeline/render.ts";
+import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { changesFileSchema, buildChangesFile } from "../../../packages/studio-runtime/src/pipeline/changes-json.ts";
+import { compileXiaoshan, generateVariantDocument, sharedOutline } from "../../../packages/studio-runtime/src/pipeline/generate-variant.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { runP1 } from "../../../packages/studio-runtime/src/pipeline/run-p1.ts";
+import { archiveChange, attachProposal, createChange, nextArtifacts, readChange, advanceChange, setArtifact } from "../../../packages/studio-runtime/src/change/manager.ts";
+import { assertRouteConsistency, routeEdit } from "../../../packages/studio-runtime/src/edit/router.ts";
+import { loadDiffReview } from "../../../packages/studio-runtime/src/pipeline/diff-review.ts";
+import { archiveDir } from "../../../packages/kb-domain/src/paths/registry.ts";
+import { renderDocument } from "../../../packages/studio-runtime/src/pipeline/render.ts";
 
 const baseRuleset = readBaseRuleSet();
 const outline = sharedOutline(baseRuleset);

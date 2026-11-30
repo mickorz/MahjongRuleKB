@@ -2,7 +2,7 @@
 // 重点：基座/继承内容一律不可编辑；变体自有内容可编辑；拒绝时必须给出两条正确处理方向。
 import { describe, it, expect } from "vitest";
 
-import { assertEditable, canEdit, editScopeOf, type EditContext } from "../../../studio/policy/edit-scope.ts";
+import { assertEditable, canEdit, editScopeOf, type EditContext } from "../../../packages/studio-runtime/src/policy/edit-scope.ts";
 
 const baseDoc: EditContext = { targetVariant: "hangzhou", isBaseDocument: true };
 const xiaoshanDoc: EditContext = { targetVariant: "xiaoshan", isBaseDocument: false };

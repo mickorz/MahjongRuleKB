@@ -4,14 +4,14 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { AUDIT_PATH, appendAudit, readAudit, verifyAudit } from "../../../studio/audit/log.ts";
-import { checkBaseUpgrade } from "../../../studio/pipeline/base-upgrade.ts";
-import { checkCoverage } from "../../../studio/pipeline/gates.ts";
-import { generateDocument } from "../../../studio/pipeline/generate.ts";
-import { checkGoldSet, loadGoldSet } from "../../../studio/pipeline/goldset.ts";
-import { buildHangzhouOutline } from "../../../studio/pipeline/outline-hangzhou.ts";
-import { readBaseRuleSet } from "../../../studio/pipeline/read-ruleset.ts";
-import { runP0B } from "../../../studio/pipeline/run-p0b.ts";
+import { AUDIT_PATH, appendAudit, readAudit, verifyAudit } from "../../../packages/studio-runtime/src/audit/log.ts";
+import { checkBaseUpgrade } from "../../../packages/studio-runtime/src/pipeline/base-upgrade.ts";
+import { checkCoverage } from "../../../packages/studio-runtime/src/pipeline/gates.ts";
+import { generateDocument } from "../../../packages/studio-runtime/src/pipeline/generate.ts";
+import { checkGoldSet, loadGoldSet } from "../../../packages/studio-runtime/src/pipeline/goldset.ts";
+import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
+import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { runP0B } from "../../../packages/studio-runtime/src/pipeline/run-p0b.ts";
 
 const ruleset = readBaseRuleSet();
 const outline = buildHangzhouOutline(ruleset);
