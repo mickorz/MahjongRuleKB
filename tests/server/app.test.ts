@@ -271,6 +271,26 @@ describe("T4 配置面板接线", () => {
   });
 });
 
+describe("T5 规则卡接线", () => {
+  const html = viewerHtml({});
+
+  it("规则组走 renderRuleCard，不再逐槽出旧卡", () => {
+    expect(html).toContain(`if (group.kind === "rule") {`);
+    expect(html).toContain("function renderRuleCard(group)");
+    expect(html).toContain("mg-reader-waterfall");
+  });
+
+  it("槽位行是独立可编辑单元：data-seg-id + 前缀回写", () => {
+    expect(html).toContain("val.dataset.segId = slot.segment_id;");
+    expect(html).toContain(`const next = (slot.prefix ?? "") + val.textContent`);
+  });
+
+  it("卡级只给汇总，不把整卡标成单一 modified", () => {
+    expect(html).toContain(`"含 " + own.length + " 处"`);
+    expect(html).not.toContain(`"修改" : "继承"`);
+  });
+});
+
 /** T3 夹具：1 段规则 + 1 段同规则槽位 + 1 段配置，覆盖归并与面板两条分支 */
 function writeFixture(): string {
   const kb = join(tmpdir(), `kb-proj3-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);

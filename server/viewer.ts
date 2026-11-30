@@ -2131,6 +2131,119 @@ function renderConfigPanel(group) {
   return panel;
 }
 
+/**
+ * 来源脚注：中文名尾巴 + 可展开原文证据。规则卡每槽位一份，兜底段一份。
+ */
+function footNode(seg, opts) {
+  const refs = refSummary(seg);
+  const foot = document.createElement("div");
+  foot.className = "seg-foot" + (opts && opts.compact ? " compact" : "");
+  const summary = document.createElement("span");
+  summary.className = "seg-foot-line";
+  summary.textContent = refs.text;
+  if (refs.ids.length) summary.title = refs.ids.join("、");
+  foot.appendChild(summary);
+  if (refs.evidence.length) {
+    const more = document.createElement("div");
+    more.className = "seg-foot-ev";
+    more.hidden = true;
+    more.textContent = "原文证据：" + refs.evidence.join("；");
+    foot.appendChild(more);
+    summary.classList.add("clickable");
+    summary.onclick = (ev) => { ev.stopPropagation(); more.hidden = !more.hidden; };
+  }
+  return foot;
+}
+
+/**
+ * 规则卡：同一规则的多段合成一张卡（G1 外壳 + G6 瀑布内层）。
+ * - 每个槽位保留自己的 segment_id / 徐章 / 来源，卡级只给汇总
+ * - 编辑只改槽位正文，提交时恢复 prefix（否则下次投影解析不到槽位）
+ */
+function renderRuleCard(group) {
+  const panel = document.createElement("section");
+  panel.className = "mg-panel rule-panel";
+  panel.dataset.groupKey = group.key;
+  const ruleId = (group.slots[0] && group.slots[0].references && group.slots[0].references.rule_refs[0]) || "";
+  panel.dataset.ruleId = ruleId;
+
+  const own = group.slots.filter((s) => s.lineage === "modified" || s.lineage === "added");
+  const allAdded = own.length > 0 && own.every((s) => s.lineage === "added");
+  const allModified = own.length > 0 && own.every((s) => s.lineage === "modified");
+  // 卡级只给汇总：不要拿单一 modified 标记整张卡
+  const aggregate = own.length
+    ? "含 " + own.length + " 处" + (allAdded ? "新增" : allModified ? "修改" : "改动")
+    : group.slots.every((s) => s.lineage === "base") ? "基座" : "继承";
+
+  const head = document.createElement("header");
+  head.className = "mg-bar";
+  const wrap = document.createElement("div");
+  wrap.className = "mg-bar-title";
+  const d = document.createElement("span");
+  d.className = "mg-bar-d" + (own.length ? " gold" : "");
+  const t = document.createElement("span");
+  t.className = "mg-bar-t";
+  t.textContent = group.title;
+  const c = document.createElement("span");
+  c.className = "mg-bar-c";
+  c.textContent = "×" + group.slots.length + " 槽";
+  wrap.append(d, t, c);
+  head.appendChild(wrap);
+  const acts = document.createElement("div");
+  acts.className = "mg-bar-acts";
+  const agg = badge(aggregate);
+  if (ruleId) agg.title = ruleId;
+  acts.appendChild(agg);
+  head.appendChild(acts);
+  panel.appendChild(head);
+
+  const flow = document.createElement("div");
+  flow.className = "mg-reader-waterfall";
+  group.slots.forEach((slot, i) => {
+    const grp = document.createElement("section");
+    grp.className = "mg-reader-group";
+    grp.dataset.lineage = slot.lineage;
+
+    const h3 = document.createElement("h3");
+    h3.appendChild(document.createTextNode(slot.slot || "正文"));
+    const no = document.createElement("span");
+    no.textContent = String(i + 1).padStart(2, "0");
+    h3.appendChild(no);
+    for (const b of segBadges(slot)) {
+      const node = badge(badgeText(b));
+      if (typeof b === "object" && b.warn) node.classList.add("warn");
+      h3.appendChild(node);
+    }
+    grp.appendChild(h3);
+
+    const row = document.createElement("div");
+    row.className = "mg-reader-row";
+    const val = document.createElement("span");
+    val.className = "mg-reader-value";
+    if (slotEditable(slot)) {
+      // 可编辑节点用纯文本（4.3）：renderRich 会把规则 ID 换成中文名
+      val.textContent = slot.text;
+      val.contentEditable = "true";
+      val.title = "点击即可直接修改这个槽位";
+      val.spellcheck = false;
+      val.dataset.segId = slot.segment_id;
+      val.onblur = () => {
+        const next = (slot.prefix ?? "") + val.textContent.replace(/^\s+/, "");
+        if (next !== slot.raw) markEdited(slot.segment_id, next, slot.raw);
+      };
+    } else {
+      renderRich(val, slot.text);
+    }
+    row.appendChild(val);
+    grp.appendChild(row);
+    grp.appendChild(footNode(slot, { compact: true }));
+    flow.appendChild(grp);
+  });
+
+  panel.appendChild(flow);
+  return panel;
+}
+
 async function loadDoc(variant) {
   const res = await fetch("/api/doc/" + variant);
   if (!res.ok) {
@@ -2210,8 +2323,12 @@ async function loadDoc(variant) {
         chap.appendChild(renderConfigPanel(group));
         continue;
       }
+      if (group.kind === "rule") {
+        chap.appendChild(renderRuleCard(group));
+        continue;
+      }
       for (const slot of group.slots) {
-      // T4：规则槽位暂以原文渲染旧卡片，T5 换成规则卡
+      // solo：沿用旧 .seg 卡片，视觉与改造前一致
       const seg = { ...slot, text: slot.raw };
       const div = document.createElement("div");
       div.dataset.lineage = seg.lineage;
@@ -2259,26 +2376,7 @@ async function loadDoc(variant) {
         };
       }
       if (p) div.appendChild(p);
-
-      // 来源脚注：显示中文名而不是字段 ID；ID 放 title 供追溯
-      const refs = refSummary(seg);
-      const foot = document.createElement("div");
-      foot.className = "seg-foot";
-      const summary = document.createElement("span");
-      summary.className = "seg-foot-line";
-      summary.textContent = refs.text;
-      if (refs.ids.length) summary.title = refs.ids.join("、");
-      foot.appendChild(summary);
-      if (refs.evidence.length) {
-        const more = document.createElement("div");
-        more.className = "seg-foot-ev";
-        more.hidden = true;
-        more.textContent = "原文证据：" + refs.evidence.join("；");
-        foot.appendChild(more);
-        summary.classList.add("clickable");
-        summary.onclick = (ev) => { ev.stopPropagation(); more.hidden = !more.hidden; };
-      }
-      div.appendChild(foot);
+      div.appendChild(footNode(seg));
       chap.appendChild(div);
       }
     }

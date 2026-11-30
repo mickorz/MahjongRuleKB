@@ -54,6 +54,14 @@ export const CARD_CSS = `
   .mg-val[contenteditable]:hover { background: var(--gold-wash); border-radius: 4px; }
   .mg-val[contenteditable]:focus { outline: none; background: var(--gold-wash); border-radius: 4px; box-shadow: 0 0 0 2px var(--gold-soft); }
 
+  /* 规则卡：外壳 mg-panel + 内层瀑布分组，槽位行各自可编辑 */
+  .rule-panel .mg-reader-group h3 .badge { margin-left: 6px; }
+  .rule-panel .mg-reader-row + .seg-foot { margin-top: 2px; }
+  .seg-foot.compact { padding-top: 2px; }
+  .mg-reader-value[contenteditable] { display: block; }
+  .mg-reader-value[contenteditable]:hover { background: var(--gold-wash); border-radius: 4px; }
+  .mg-reader-value[contenteditable]:focus { outline: none; background: var(--gold-wash); border-radius: 4px; box-shadow: 0 0 0 2px var(--gold-soft); }
+
   /* 列表：带序号，可增删 / 编辑中 */
   .mg-list { display: flex; flex-direction: column; gap: 6px; }
   .mg-list-row {
