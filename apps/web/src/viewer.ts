@@ -2599,7 +2599,8 @@ async function obSkip() {
 
 obEl("ob-save").onclick = () => void obSave();
 obEl("ob-skip").onclick = () => void obSkip();
-obEl("ob-modal").addEventListener("keydown", (e) => { if (e.key === "Escape") void obSkip(); });
+// Escape 只关闭本次（不持久化 skipped）：误按不应永久失去引导；点「跳过」按钮才真正跳过
+obEl("ob-modal").addEventListener("keydown", (e) => { if (e.key === "Escape") obClose(); });
 
 async function maybeShowOnboarding() {
   try {
