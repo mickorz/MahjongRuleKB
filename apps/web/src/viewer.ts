@@ -739,15 +739,17 @@ ${fontLink}
     <p class="ob-sub">聊天框与文档生成共用这份配置。填好一家服务商即可开始，后续可在「设置」页增加更多。</p>
     <div class="ob-grid">
       <label>服务商名称</label>
-      <input id="ob-name" placeholder="智谱" />
+      <input id="ob-name" value="边锋网络" />
       <label>Provider ID（英文）</label>
-      <input id="ob-id" placeholder="zhipu" />
+      <input id="ob-id" value="bianfeng" />
       <label>Base URL</label>
-      <input id="ob-url" placeholder="https://open.bigmodel.cn/api/paas/v4" />
+      <input id="ob-url" value="https://aimeter.xk-devops.com/v1" />
       <label>API Key</label>
       <input id="ob-key" type="password" placeholder="sk-…" />
-      <label>模型 ID</label>
-      <input id="ob-model" placeholder="glm-4.7" />
+      <label>模型清单（一行一个）</label>
+      <textarea id="ob-model" rows="3">deepseek-v4.1-flash-official
+bf-flash
+BF_ULTRA</textarea>
     </div>
     <p class="ob-error" id="ob-error" hidden></p>
     <div class="ob-actions">
@@ -2555,12 +2557,12 @@ async function obSave() {
   const id = obEl("ob-id").value.trim().toLowerCase();
   const baseUrl = obEl("ob-url").value.trim();
   const apiKey = obEl("ob-key").value;
-  const model = obEl("ob-model").value.trim();
+  const models = obEl("ob-model").value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);
   if (!name) return obError("请填写服务商名称");
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return obError("Provider ID 只能用小写英文、数字、- 或 _");
   if (!/^https?:\\/\\//i.test(baseUrl)) return obError("Base URL 要以 http(s):// 开头");
   if (!apiKey.trim()) return obError("请填写 API Key");
-  if (!model) return obError("请填写至少一个模型 ID");
+  if (models.length === 0) return obError("请填写至少一个模型 ID");
   obError("");
   obEl("ob-save").disabled = true;
   try {
@@ -2569,8 +2571,8 @@ async function obSave() {
       headers: { "content-type": "application/json", "x-rule-studio": "1" },
       body: JSON.stringify({
         version: 1,
-        default: id + "/" + model,
-        providers: [{ id, name, baseUrl, apiKey, models: [model], enabled: true }],
+        default: id + "/" + models[0],
+        providers: [{ id, name, baseUrl, apiKey, models, enabled: true }],
       }),
     });
     const data = await res.json().catch(() => ({}));

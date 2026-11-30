@@ -33,7 +33,24 @@ interface FormState {
   enabled: boolean;
 }
 
-const emptyForm = (): FormState => ({ id: "", name: "", baseUrl: "", apiKey: "", modelsText: "", enabled: true });
+const emptyForm = (): FormState => ({
+  id: "",
+  name: "",
+  baseUrl: "",
+  apiKey: "",
+  modelsText: "",
+  enabled: true,
+});
+
+/** 新增服务商的预填默认值（团队常用：边锋网络中转端点） */
+const defaultForm = (): FormState => ({
+  id: "bianfeng",
+  name: "边锋网络",
+  baseUrl: "https://aimeter.xk-devops.com/v1",
+  apiKey: "",
+  modelsText: "deepseek-v4.1-flash-official\nbf-flash\nBF_ULTRA",
+  enabled: true,
+});
 
 /** 写接口统一带 CSRF 头（工作台写入约定） */
 async function postJson(url: string, body: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
@@ -91,12 +108,18 @@ function SettingsApp() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  /** 新增或编辑入口 */
+  /** 新增（带团队默认值）或编辑入口 */
   const startEdit = (p?: ProviderView) => {
     setTestResult("");
     setForm(p
       ? { id: p.id, name: p.name, baseUrl: p.baseUrl, apiKey: "", modelsText: p.models.join("\n"), enabled: p.enabled }
       : emptyForm());
+  };
+
+  /** 新增服务商：预填默认值（与 onboarding 弹窗一致） */
+  const startNew = () => {
+    setTestResult("");
+    setForm(defaultForm());
   };
 
   /** 保存：整文件语义；apiKey 留空表示沿用原值（服务端 merge）；
@@ -230,7 +253,7 @@ function SettingsApp() {
       "div",
       { className: "settings-head" },
       React.createElement("h1", null, "服务商与模型"),
-      React.createElement("button", { className: "s-btn s-btn-gold", onClick: () => startEdit(), disabled: busy },
+      React.createElement("button", { className: "s-btn s-btn-gold", onClick: startNew, disabled: busy },
         React.createElement(PlusIcon), "新增服务商"),
     ),
     React.createElement("p", { className: "settings-hint" },
