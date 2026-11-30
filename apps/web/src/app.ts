@@ -23,6 +23,7 @@ import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { createIntakeTools } from "./intake-tools.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
 import {
   appendAnswerRecord,
@@ -769,7 +770,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
     { messages },
     {
       client,
-      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
+      tools: toolsForVariant(kbRoot, variant),
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       // 无 tool_calls 能力时：服务端按关键词预检索一次规则，再让模型基于结果作答
@@ -969,6 +970,18 @@ async function variantIntake(
   json(res, 200, { ok: true, change_id: changeId, source: sourceRecord });
 }
 
+/**
+ * 按阶段选工具集（v1.2 FR-3.1）：
+ * - 变体目录已有规则卡 → 现有 6 个 Rule Copilot 工具（读结构化规则集）
+ * - 尚无卡（刚导入原始文档）→ Intake 工具（读原文 + 基座清单 + 匹配候选）
+ * 两套不混用，避免模型在原始文档阶段假装已有变体快照。
+ */
+function toolsForVariant(kbRoot: string, variant: string) {
+  const specsDir = join(kbRoot, "packages", "rulebook", "specs", "variants", variant);
+  const hasCards = existsSync(specsDir) && readdirSync(specsDir, { withFileTypes: true }).some((d) => d.isDirectory());
+  return hasCards ? [...READ_ONLY_TOOLS, ASK_TOOL_SPEC] : [...createIntakeTools(kbRoot, variant), ASK_TOOL_SPEC];
+}
+
 /** 默认 Change：工作台单会话场景下用一个固定 Change 承载 pending 与答案记录 */
 const DEFAULT_CHANGE_ID = "CHG-001";
 /** 快照代码版本：用于恢复时 stale 判定 */
@@ -1083,7 +1096,7 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
     { messages: [] },
     {
       client,
-      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
+      tools: toolsForVariant(kbRoot, variant),
       audit: { root: kbRoot, sessionId },
       resumeMessages: resumedMessages,
       onAskUserQuestion: ({ toolCallId, args, messages }) => {
@@ -1203,7 +1216,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
     { messages },
     {
       client,
-      tools: [...READ_ONLY_TOOLS, ASK_TOOL_SPEC],
+      tools: toolsForVariant(kbRoot, variant),
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       onEvent: (event) => send(event),
