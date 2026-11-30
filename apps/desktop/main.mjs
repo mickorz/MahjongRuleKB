@@ -13,6 +13,27 @@ const here = dirname(fileURLToPath(import.meta.url));
 const isPackaged = app.isPackaged;
 const repoRoot = join(here, "..", "..");
 
+/**
+ * 绿色版（便携模式）：数据放 exe 同目录的 data/，不写 %APPDATA%。
+ * 触发方式（任一即可）：exe 旁边有 portable.txt；或命令行带 --portable。
+ * 必须在任何 app.getPath("userData") 调用之前设置。
+ * 打包产物默认在 win-unpacked/ 里带 portable.txt（安装版不含该文件 → 仍用 %APPDATA%）。
+ */
+const exeDir = dirname(process.execPath);
+const portableMarker = join(exeDir, "portable.txt");
+const portableMode = process.argv.includes("--portable") || existsSync(portableMarker);
+if (portableMode) {
+  const dataDir = join(exeDir, "data");
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    app.setPath("userData", dataDir);
+    console.log(`[desktop] 绿色版模式：数据目录 = ${dataDir}`);
+  } catch (error) {
+    // 目录不可写（例如放在只读盘符）就退回默认位置，但要明说
+    console.warn(`[desktop] 绿色版模式不可用（${error.message}），退回 %APPDATA%`);
+  }
+}
+
 let serverProcess = null;
 let currentPort = 0;
 let mainWindow = null;

@@ -13,7 +13,7 @@
 //
 // 设计：任一步失败立刻中止并打印该步的修法，不做降级兜底（空工作区打空包是最坏的失败方式）。
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,6 +135,14 @@ if (!dirOnly) {
 const kbFiles = readdirSync(join(unpacked, "resources/kb-default"));
 console.log(`    内嵌知识库条目：${kbFiles.join(", ")}`);
 
+// 绿色版标记：win-unpacked 里放 portable.txt → 运行时数据写到 exe 同目录 data/
+// 安装版不含此文件，仍用 %APPDATA%（安装到 Program Files 时那里也不可写）
+writeFileSync(
+  join(unpacked, "portable.txt"),
+  "绿色版模式：数据保存在本目录的 data/ 下（不写 %APPDATA%）。\n删除本文件则回到安装版行为。\n",
+);
+console.log("    绿色版标记：portable.txt（数据将写到 win-unpacked/data/）");
+
 /* ---------- 5. 冒烟：跑打包后那份 bundle ---------- */
 
 step = 5;
@@ -207,5 +215,6 @@ await waitReady().then(async (res) => {
   cleanup();
   if (!ok) fail("冒烟失败：打包产物里的服务不正常", "对照 references/build-flow.md 第 5 步；多半是 extraResources 路径或内嵌知识库缺失");
   console.log(`\n[完成] 桌面端打包通过：${dirOnly ? unpacked : installer}`);
-  console.log("[提醒] 安装版数据首次启动拷到 %APPDATA%/mahjong-rule-studio-desktop/kb；版本号不变则新旧包同名。");
+  console.log("[提醒] 免安装版（win-unpacked）已带 portable.txt → 数据在它自己的 data/ 下，可整体拷走；");
+  console.log("       安装版数据在 %APPDATA%/mahjong-rule-studio-desktop/kb。版本号不变则新旧包同名。");
 });
