@@ -3,6 +3,8 @@
 // - 只监听 127.0.0.1；Host 必须命中白名单（防 DNS rebinding）
 // - 读接口只接受 variant + 固定产物名，绝不接受客户端路径
 // - 写入接口（W3-3 起）要求 Origin 同源 + 自定义头；当前阶段只读，写请求一律 405
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -53,12 +55,31 @@ import {
   rejectUploadReason,
   sanitizeSourceFileName,
 } from "../../../packages/kb-domain/src/contracts/intake.ts";
-import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+// 工作区管理：main 一侧只有基础 CRUD，本分支补了导出/导入（zip 与文件夹）
+import {
+  createWorkspace,
+  deleteWorkspace,
+  exportWorkspace,
+  exportWorkspaceToFile,
+  importFolderToLibrary,
+  importWorkspace,
+  importZipToLibrary,
+  listWorkspaces,
+  readConfigKbDir,
+  resolveUserDataDir,
+  switchWorkspace,
+  type WorkspacesEnv,
+} from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
 import { intakeHtml } from "./intake.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
+
+/** 导出目录：优先环境变量，否则 ~/Downloads/RuleStudio（用户一眼能找到；桌面端同样适用） */
+function exportDir(): string {
+  return process.env.RULE_STUDIO_EXPORT_DIR ?? join(homedir(), "Downloads", "RuleStudio");
+}
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
 function workspacesEnv(kbRoot: string): WorkspacesEnv {
@@ -114,6 +135,26 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
     if (pathname === "/api/workspaces/import") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
       return json(res, 200, { ok: true, workspace: importWorkspace(env, dir) });
+    }
+    if (pathname === "/api/workspaces/export") {
+      const target = typeof body.dir === "string" && body.dir ? body.dir : kbRoot;
+      const result = exportWorkspaceToFile(target, exportDir());
+      console.log(`[workspaces] 导出 ${target} → ${result.path}（${result.fileCount} 文件，${(result.bytes / 1024).toFixed(1)} KB）`);
+      return json(res, 200, { ok: true, ...result });
+    }
+    if (pathname === "/api/workspaces/reveal") {
+      // 在资源管理器里定位导出文件（Windows：explorer /select,<path>）
+      const target = typeof body.path === "string" ? body.path : "";
+      if (!target || !existsSync(target)) return json(res, 404, { error: "file_not_found" });
+      if (process.platform === "win32") spawn("explorer.exe", [`/select,${target}`], { detached: true, stdio: "ignore" }).unref();
+      else spawn(process.platform === "darwin" ? "open" : "xdg-open", [process.platform === "darwin" ? "-R" : dirname(target)], { detached: true, stdio: "ignore" }).unref();
+      return json(res, 200, { ok: true });
+    }
+    if (pathname === "/api/workspaces/import-copy") {
+      // 文件夹导入：复制进库（自包含，别人发来的目录也能收）
+      if (!dir) return json(res, 400, { error: "bad_dir" });
+      const nameOverride = typeof body.name === "string" ? body.name : undefined;
+      return json(res, 200, { ok: true, workspace: importFolderToLibrary(env, dir, nameOverride) });
     }
     if (pathname === "/api/workspaces/delete") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
@@ -172,6 +213,7 @@ export type ApiRoute =
   | { kind: "onboarding" }
   | { kind: "workspaces" }
   | { kind: "workspaces-page" }
+  | { kind: "workspaces-export" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
   | { kind: "intake-page" }
@@ -197,6 +239,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/workspaces/export") return { kind: "workspaces-export" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
   if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page" };
@@ -436,6 +479,24 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     if (route.kind === "workspaces") {
       return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
     }
+    if (route.kind === "workspaces-export") {
+      const dir = url.searchParams.get("dir") ?? kbRoot;
+      try {
+        const { zip, fileName, fileCount } = exportWorkspace(dir);
+        console.log(`[workspaces] 导出 ${dir} → ${fileName}（${fileCount} 文件，${(zip.length / 1024).toFixed(1)} KB）`);
+        res.writeHead(200, {
+          "content-type": "application/zip",
+          "content-length": zip.length,
+          // 中文文件名用 RFC 5987 编码，避免头部乱码
+          "content-disposition": `attachment; filename="workspace.zip"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+          "cache-control": "no-store",
+        });
+        res.end(zip);
+      } catch (e) {
+        json(res, 400, { error: "export_failed", message: (e as Error).message });
+      }
+      return;
+    }
     if (route.kind === "snapshots") {
       return json(res, 200, { scope: [...SNAPSHOT_SCOPE], snapshots: listSnapshots(kbRoot) });
     }
@@ -588,6 +649,24 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
     if (originHost.toLowerCase() !== (req.headers.host ?? "").toLowerCase()) {
       return json(res, 403, { error: "cross_origin_denied" });
+    }
+  }
+
+  // ---- 以下三个分支处理「原始字节体」，必须在 readBody（按 JSON 解析）之前分流 ----
+
+  // 工作区 zip 导入（用户分享的整包 .zip）
+  if (ctx.url.pathname === "/api/workspaces/import-zip") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const zipBuffer = Buffer.concat(chunks);
+    const rawName = String(req.headers["x-workspace-name"] ?? "");
+    const name = rawName ? decodeURIComponent(rawName) : undefined;
+    try {
+      const workspace = importZipToLibrary(workspacesEnv(ctx.kbRoot), zipBuffer, name);
+      console.log(`[workspaces] 导入压缩包 ${(zipBuffer.length / 1024).toFixed(1)} KB → ${workspace.dir}`);
+      return json(res, 200, { ok: true, workspace });
+    } catch (e) {
+      return json(res, 400, { error: "import_failed", message: (e as Error).message });
     }
   }
 

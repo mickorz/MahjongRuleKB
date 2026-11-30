@@ -4,7 +4,9 @@
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+
+import { createZip, readZip, type ZipEntryInput } from "./zip.ts";
 
 import { WORKSPACE_META } from "../../../packages/compiler/src/paths.ts";
 
@@ -131,7 +133,12 @@ export function createWorkspace(env: WorkspacesEnv, name: string): WorkspaceEntr
   const slug = `ws-${Date.now().toString(36)}`;
   const dir = resolve(join(env.workspacesDir, slug));
   mkdirSync(env.workspacesDir, { recursive: true });
-  cpSync(env.templateDir, dir, { recursive: true });
+  // 只拷数据，不继承模板来源的 .rule-studio（快照 blobs / 会话 / 审计）
+  // —— 那些是本机运行痕迹，带上会让新建慢十几秒且语义错误（新库不该有旧库历史）
+  for (const entry of readdirSync(env.templateDir, { withFileTypes: true })) {
+    if (entry.name === ".rule-studio") continue;
+    cpSync(join(env.templateDir, entry.name), join(dir, entry.name), { recursive: true });
+  }
   // 改元数据名字（模板里的 workspace.json 保持结构）
   const metaPath = join(dir, WORKSPACE_META);
   const meta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
@@ -189,4 +196,132 @@ export function deleteWorkspace(env: WorkspacesEnv, dir: string): { ok: true; re
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
   return { ok: true, removedFiles: inLibrary };
+}
+
+/* ---------- 导出 / 导入（整包 zip） ---------- */
+
+/** 导出包内不带的运行时数据（会话、审计、快照都是本机痕迹，发给别人没意义） */
+const EXPORT_EXCLUDE_DIRS = [".rule-studio"];
+
+/** 递归收集工作区文件为 zip 条目 */
+function collectForExport(root: string, rel = "", out: ZipEntryInput[] = []): ZipEntryInput[] {
+  const dir = rel ? join(root, rel) : root;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+    if (!rel && EXPORT_EXCLUDE_DIRS.includes(entry.name)) continue;
+    if (entry.isDirectory()) {
+      collectForExport(root, childRel, out);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    out.push({ path: childRel, data: readFileSync(join(root, childRel)) });
+  }
+  return out;
+}
+
+/** 导出文件名时间戳：20261130-172530（本地时间，秒级足够区分） */
+function stamp(date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
+}
+
+/**
+ * 导出落盘：直接写到 outDir（调用方给「下载/RuleStudio」，自己一眼能找到；
+ * 浏览器 blob 下载在 Windows 上会留 .tmp 半成品，本地应用没必要绕那一圈）
+ */
+export function exportWorkspaceToFile(
+  dir: string,
+  outDir: string,
+  now = new Date(),
+): { path: string; fileName: string; bytes: number; fileCount: number } {
+  const { zip, fileName, fileCount } = exportWorkspace(dir, now);
+  mkdirSync(outDir, { recursive: true });
+  const path = join(outDir, fileName);
+  writeFileSync(path, zip);
+  return { path, fileName, bytes: zip.length, fileCount };
+}
+
+/** 打包当前工作区（含 workspace.json / documents / rulebook），返回 zip 与建议文件名（带时间戳） */
+export function exportWorkspace(dir: string, now = new Date()): { zip: Buffer; fileName: string; fileCount: number } {
+  if (!isWorkspaceDir(dir)) throw new Error(`不是工作区（缺少 ${WORKSPACE_META}）：${dir}`);
+  const entries = collectForExport(dir);
+  const meta = readMeta(dir);
+  const safeName = meta.name.replace(/[\/:*?"<>|]/g, "_") || "workspace";
+  return { zip: createZip(entries), fileName: `${safeName}-${stamp(now)}.zip`, fileCount: entries.length };
+}
+
+/** 从 zip Buffer 解出到库内新目录；返回新工作区条目。要求包内有 workspace.json */
+export function importZipToLibrary(env: WorkspacesEnv, zipBuffer: Buffer, nameOverride?: string): WorkspaceEntry {
+  if (!env.workspacesDir) throw new Error("未配置工作区库目录");
+  let entries: ZipEntryInput[];
+  try {
+    entries = readZip(zipBuffer);
+  } catch (e) {
+    throw new Error(`解压失败：${(e as Error).message}`);
+  }
+  // 兼容两种包：根目录直接是工作区，或外面套了一层目录（压缩文件夹时常见）
+  const hasRootMeta = entries.some((e) => e.path === WORKSPACE_META);
+  const prefix = hasRootMeta ? "" : (() => {
+    const first = entries.find((e) => e.path.endsWith(`/${WORKSPACE_META}`));
+    return first ? first.path.slice(0, first.path.length - WORKSPACE_META.length) : "";
+  })();
+  if (!hasRootMeta && !prefix) throw new Error(`压缩包里没有 ${WORKSPACE_META}，不是工作区导出包`);
+
+  const dir = resolve(join(env.workspacesDir, `ws-${Date.now().toString(36)}`));
+  mkdirSync(dir, { recursive: true });
+  for (const entry of entries) {
+    if (prefix && !entry.path.startsWith(prefix)) continue;
+    const rel = prefix ? entry.path.slice(prefix.length) : entry.path;
+    if (!rel || rel.startsWith("__MACOSX/") || rel.endsWith("/")) continue;
+    if (rel === ".rule-studio" || rel.startsWith(".rule-studio/")) continue; // 运行时痕迹不导入
+    // 逃逸防护：解出的路径必须仍在目标目录内
+    const abs = resolve(join(dir, rel));
+    if (!abs.startsWith(resolve(dir))) throw new Error(`压缩包内含非法路径：${entry.path}`);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, entry.data);
+  }
+  if (!isWorkspaceDir(dir)) throw new Error("解压后没有 workspace.json，包结构不完整");
+
+  // 命名：显式传入 > 包内 workspace.json > 目录名
+  const meta = readMeta(dir);
+  const finalName = nameOverride?.trim() || meta.name;
+  if (finalName !== meta.name) {
+    const metaPath = join(dir, WORKSPACE_META);
+    const raw = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+    raw.name = finalName;
+    writeFileSync(metaPath, `${JSON.stringify(raw, null, 2)}
+`, "utf8");
+  }
+  const config = readConfig(env.userDataDir);
+  const registered = registeredMap(config);
+  registered[dir] = { name: finalName, addedAt: new Date().toISOString() };
+  config.workspaces = registered;
+  writeConfig(env.userDataDir, config);
+  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: true, current: dir === env.currentKb };
+}
+
+/** 把磁盘上的文件夹复制进库（自包含），返回新条目 */
+export function importFolderToLibrary(env: WorkspacesEnv, srcDir: string, nameOverride?: string): WorkspaceEntry {
+  if (!env.workspacesDir) throw new Error("未配置工作区库目录");
+  const src = resolve(srcDir);
+  if (!isWorkspaceDir(src)) throw new Error(`所选目录缺少 ${WORKSPACE_META}，不是工作区`);
+  const dir = resolve(join(env.workspacesDir, `ws-${Date.now().toString(36)}`));
+  // 不复制 .rule-studio：运行时痕迹（快照/会话/审计）不随工作区搬家
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    if (entry.name === ".rule-studio") continue;
+    cpSync(join(src, entry.name), join(dir, entry.name), { recursive: true });
+  }
+  const meta = readMeta(dir);
+  const finalName = nameOverride?.trim() || meta.name;
+  const metaPath = join(dir, WORKSPACE_META);
+  const raw = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+  raw.name = finalName;
+  writeFileSync(metaPath, `${JSON.stringify(raw, null, 2)}
+`, "utf8");
+  const config = readConfig(env.userDataDir);
+  const registered = registeredMap(config);
+  registered[dir] = { name: finalName, addedAt: new Date().toISOString() };
+  config.workspaces = registered;
+  writeConfig(env.userDataDir, config);
+  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: true, current: false };
 }

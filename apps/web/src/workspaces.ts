@@ -111,6 +111,7 @@ ${fontLink}
     <button class="ws-new" id="ws-new">＋ 新建工作区</button>
   </div>
   <div class="ws-grid" id="ws-grid"></div>
+  <input type="file" id="zip-picker" accept=".zip,application/zip" hidden />
   <p class="ws-empty" id="ws-empty" hidden>还没有工作区。点右上角「新建工作区」从内置模板开始，或选虚线卡「导入本地目录」。</p>
 </div>
 <dialog class="ws-dialog" id="ws-dialog">
@@ -144,10 +145,12 @@ ${fontLink}
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, 3600);
   };
-  var confirmDialog = function (title, bodyHtml) {
+  var confirmDialog = function (title, bodyHtml, okText, cancelText) {
     return new Promise(function (resolve) {
       dlgTitle.textContent = title;
       dlgBody.innerHTML = bodyHtml;
+      dlgOk.textContent = okText || "确定";
+      dlgCancel.textContent = cancelText || "取消";
       dialog.showModal();
       var done = function (value) {
         dialog.close();
@@ -204,15 +207,19 @@ ${fontLink}
     var coverName = w.name || w.dir;
     var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
-    var actions = w.managed
-      ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
-      : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
+    var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
+    // 当前使用中的工作区不给删除/解除登记（后端同样拒绝，但别给会失败的按钮）
+    var actions = w.current
+      ? ""
+      : w.managed
+        ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
+        : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
     return '<div class="ws-card" tabindex="0" data-dir="' + w.dir + '">' +
       '<div class="ws-cover ' + tint(i) + '">' +
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
         '<span class="cover-name">' + coverName + "</span>" +
         '<div class="cover-actions">' +
-          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions +
+          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions + exportBtn +
         "</div>" +
       "</div>" +
       '<div class="ws-card-body">' +
@@ -223,12 +230,59 @@ ${fontLink}
   };
   var cardIndex = 0;
 
+  // 压缩包导入：选文件 → 原始字节 POST（服务端不走 JSON 解析）
+  var picker = document.getElementById("zip-picker");
+  picker.addEventListener("change", function () {
+    var file = picker.files && picker.files[0];
+    if (!file) return;
+    toast("正在导入 " + file.name + "（" + (file.size / 1024).toFixed(0) + " KB）…");
+    fetch("/api/workspaces/import-zip", {
+      method: "POST",
+      headers: { "x-rule-studio": "1", "content-type": "application/zip" },
+      body: file,
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) return toast("导入失败：" + (data.message || data.error));
+        toast("已导入「" + data.workspace.name + "」");
+        load();
+      })
+      .catch(function () { toast("导入失败（网络或包损坏）"); });
+  });
+
+  // 导出：服务端直接存盘到 <应用数据>/exports/，再给「打开所在文件夹」
+  // （浏览器 blob 下载在 Windows 上会留 .tmp 半成品，本地应用没必要绕这一圈）
+  var exportWorkspace = function (dir) {
+    toast("正在打包…");
+    post("/api/workspaces/export", { dir: dir })
+      .then(function (r) {
+        if (!r.data.ok) return toast("导出失败：" + (r.data.message || r.data.error || r.status));
+        var info = r.data;
+        var kb = (info.bytes / 1024).toFixed(0);
+        confirmDialog(
+          "已导出",
+          "<p>文件：<b>" + info.fileName + "</b>（" + info.fileCount + " 个文件 / " + kb + " KB）</p>" +
+            '<p style="margin-top:8px;color:#5E5447;font-size:12.5px;overflow-wrap:anywhere">保存位置：' + info.path + "</p>" +
+            '<p style="margin-top:8px;color:#7B7160;font-size:12.5px">把这个 .zip 发给别人，他们在「导入压缩包」里选它就能用。</p>',
+          "打开所在文件夹",
+          "关闭",
+        ).then(function (open) {
+          if (!open) return;
+          post("/api/workspaces/reveal", { path: info.path }).then(function (res) {
+            if (!res.data.ok) toast("无法打开文件夹：" + (res.data.message || res.data.error));
+          });
+        });
+      })
+      .catch(function () { toast("导出失败（网络错误）"); });
+  };
+
   var load = function () {
     fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
       var list = data.workspaces || [];
       cardIndex = 0;
       grid.innerHTML = list.map(cardHtml).join("") +
-        '<div class="ws-card-new" id="card-import"><div class="circle">＋</div><div class="t">导入本地目录</div><div class="d">登记一个已有工作区的路径</div></div>';
+        '<div class="ws-card-new" id="card-import-zip"><div class="circle">＋</div><div class="t">导入压缩包</div><div class="d">选一个工作区 .zip（别人导出的包）</div></div>' +
+        '<div class="ws-card-new" id="card-import-dir"><div class="circle">＋</div><div class="t">导入文件夹</div><div class="d">复制一个工作区目录进库</div></div>';
       empty.hidden = list.length > 0;
       var current = list.filter(function (w) { return w.current; })[0];
       sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
@@ -241,11 +295,15 @@ ${fontLink}
           if (actName === "switch") {
             act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
           } else if (actName === "delete") {
-            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据，且无法恢复。确定删除吗？").then(function (yes) {
-              if (yes) act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
+            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。").then(function (yes) {
+              if (!yes) return;
+              // 成败都刷新：失败时也让列表回到真实状态，避免"删了但还显示"
+              act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
             });
           } else if (actName === "unregister") {
             act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
+          } else if (actName === "export") {
+            exportWorkspace(dir);
           }
         });
       });
@@ -258,10 +316,17 @@ ${fontLink}
           }
         });
       });
-      var importCard = document.getElementById("card-import");
-      if (importCard) importCard.addEventListener("click", function () {
-        dirDialog("导入本地工作区").then(function (dir) {
-          if (dir) act("/api/workspaces/import", { dir: dir }, "已导入").then(load);
+      var zipCard = document.getElementById("card-import-zip");
+      if (zipCard) zipCard.addEventListener("click", function () {
+        var picker = document.getElementById("zip-picker");
+        picker.value = "";
+        picker.click();
+      });
+      var dirCard = document.getElementById("card-import-dir");
+      if (dirCard) dirCard.addEventListener("click", function () {
+        dirDialog("导入文件夹（复制进工作区库）").then(function (dir) {
+          if (!dir) return;
+          act("/api/workspaces/import-copy", { dir: dir }, "已导入文件夹").then(load);
         });
       });
     }).catch(function () { toast("加载工作区列表失败"); });
@@ -270,7 +335,13 @@ ${fontLink}
   document.getElementById("ws-new").addEventListener("click", function () {
     // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
     nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
-      if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
+      if (!name) return;
+      toast("正在创建工作区（复制规则资产与文档）…");
+      // main 的设计：新建后进 /intake 需求分析（前置步骤）；这里只补明确的反馈，不再自行改动去向
+      act("/api/workspaces/create", { name: name }, "已创建并切换，正在打开需求分析…").then(function (ok) {
+        if (ok) setTimeout(function () { location.href = "/intake"; }, 700);
+        else load();
+      });
     });
   });
 

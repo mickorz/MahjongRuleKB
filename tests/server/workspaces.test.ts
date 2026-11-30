@@ -5,7 +5,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createZip, readZip } from "../../apps/web/src/zip.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
 
@@ -236,5 +237,108 @@ describe("HTTP API /api/workspaces", () => {
     expect(noCsrf.status).toBe(403);
     const badDir = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: join(root, "不存在") }) });
     expect(badDir.status).toBe(400);
+  });
+});
+
+describe("工作区导出 / 导入（zip 与文件夹）", () => {
+  let root: string;
+  let lib: string;
+  let userData: string;
+  let kb: string;
+
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-zip-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    lib = join(root, "workspaces");
+    userData = join(root, "userdata");
+    kb = join(root, "kb");
+    mkdirSync(join(kb, "documents/hangzhou"), { recursive: true });
+    mkdirSync(join(kb, "rulebook/specs/base/hangzhou"), { recursive: true });
+    mkdirSync(join(kb, ".rule-studio"), { recursive: true });
+    writeFileSync(join(kb, WORKSPACE_META), JSON.stringify({ version: 1, name: "导出源麻将", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(kb, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+    writeFileSync(join(kb, "rulebook/specs/base/hangzhou/config.yaml"), "- id: A\n  value: 1\n", "utf8");
+    writeFileSync(join(kb, ".rule-studio/onboarding.json"), '{"version":1,"status":"completed"}', "utf8");
+    mkdirSync(lib, { recursive: true });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = () => ({ workspacesDir: lib, userDataDir: userData, currentKb: kb });
+
+  it("exportWorkspace：带数据、排除 .rule-studio 运行时", () => {
+    const { zip, fileName, fileCount } = exportWorkspace(kb);
+    // 文件名带时间戳：<名称>-YYYYMMDD-HHMMSS.zip
+    expect(fileName).toMatch(/^导出源麻将-\d{8}-\d{6}\.zip$/);
+    expect(fileCount).toBe(3); // workspace.json + document.json + config.yaml
+    const entries = readZip(zip);
+    const paths = entries.map((e) => e.path).sort();
+    expect(paths).toEqual(["documents/hangzhou/document.json", "rulebook/specs/base/hangzhou/config.yaml", "workspace.json"]);
+    expect(paths.some((p) => p.startsWith(".rule-studio"))).toBe(false);
+  });
+
+  it("导出 → 导入往返：内容一致、命名可覆盖、登记进列表", () => {
+    const { zip } = exportWorkspace(kb);
+    const imported = importZipToLibrary(env(), zip, "别人发来的麻将");
+    expect(imported.name).toBe("别人发来的麻将");
+    expect(imported.managed).toBe(true);
+    expect(imported.dir.startsWith(lib)).toBe(true);
+    // 数据完整
+    expect(readFileSync(join(imported.dir, "documents/hangzhou/document.json"), "utf8")).toBe('{"blocks":[]}');
+    expect(readFileSync(join(imported.dir, "rulebook/specs/base/hangzhou/config.yaml"), "utf8")).toContain("value: 1");
+    // workspace.json 名字已覆盖
+    expect(JSON.parse(readFileSync(join(imported.dir, WORKSPACE_META), "utf8")).name).toBe("别人发来的麻将");
+    // 列表可见
+    expect(listWorkspaces(env()).some((w) => w.dir === imported.dir && w.name === "别人发来的麻将")).toBe(true);
+  });
+
+  it("导入外面套了一层目录的 zip 也能识别", () => {
+    const { zip } = exportWorkspace(kb);
+    const inner = readZip(zip).map((e) => ({ path: `外层文件夹/${e.path}`, data: e.data }));
+    const wrapped = createZip(inner);
+    const imported = importZipToLibrary(env(), wrapped);
+    expect(imported.name).toBe("导出源麻将");
+    expect(existsSync(join(imported.dir, "workspace.json"))).toBe(true);
+    expect(existsSync(join(imported.dir, "documents/hangzhou/document.json"))).toBe(true);
+  });
+
+  it("导入非法包：报人话错误，不产生垃圾目录", () => {
+    expect(() => importZipToLibrary(env(), Buffer.from("not a zip at all"))).toThrow(/解压失败|不是有效的 zip/);
+    // 没有 workspace.json 的合法 zip
+    const bogus = createZip([{ path: "readme.md", data: Buffer.from("hi") }]);
+    expect(() => importZipToLibrary(env(), bogus)).toThrow(/没有 workspace\.json/);
+  });
+
+  it("importFolderToLibrary：复制进库（自包含），命名可覆盖", () => {
+    const imported = importFolderToLibrary(env(), kb, "文件夹来的麻将");
+    expect(imported.dir.startsWith(lib)).toBe(true);
+    expect(imported.dir).not.toBe(kb);
+    expect(imported.name).toBe("文件夹来的麻将");
+    expect(existsSync(join(imported.dir, "documents/hangzhou/document.json"))).toBe(true);
+    // 源目录仍在（复制不是移动）
+    expect(existsSync(join(kb, "documents/hangzhou/document.json"))).toBe(true);
+  });
+});
+
+describe("导出落盘（exportWorkspaceToFile）", () => {
+  let root: string;
+  let kb: string;
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-exp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    kb = join(root, "kb");
+    mkdirSync(join(kb, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(kb, WORKSPACE_META), JSON.stringify({ version: 1, name: "落盘麻将", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(kb, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("写到指定目录，文件名带时间戳，内容是可读 zip", () => {
+    const outDir = join(root, "exports");
+    const result = exportWorkspaceToFile(kb, outDir, new Date("2026-11-30T09:05:06"));
+    expect(result.fileName).toBe("落盘麻将-20261130-090506.zip");
+    expect(result.path).toBe(join(outDir, result.fileName));
+    expect(existsSync(result.path)).toBe(true);
+    expect(result.fileCount).toBe(2);
+    // 落盘文件能被自己读回来
+    const entries = readZip(readFileSync(result.path));
+    expect(entries.map((e) => e.path).sort()).toEqual(["documents/hangzhou/document.json", "workspace.json"]);
   });
 });
