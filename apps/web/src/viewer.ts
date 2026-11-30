@@ -847,6 +847,13 @@ BF_ULTRA</textarea>
   <div class="asst-widget" id="asst-widget" hidden></div>
   <div class="asst-composer" id="asst-composer" hidden></div>
   <div class="asst-thread" id="asst-thread"></div>
+  <div class="asst-proposals" id="asst-proposals" hidden>
+    <div class="asst-proposals__head">
+      <span class="asst-proposals__title" id="asst-proposals-title">待审批提案</span>
+      <button class="c-btn sm" id="asst-proposals-refresh" type="button">刷新</button>
+    </div>
+    <div class="asst-proposals__list" id="asst-proposals-list"></div>
+  </div>
   <div class="asst-compose">
     <div class="asst-compose-input">
       <textarea id="asst-input" rows="2" placeholder="问点什么，回车发送"></textarea>
