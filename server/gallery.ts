@@ -471,6 +471,9 @@ ${fontLink}
   .g-cls code { display: block; margin-top: 6px; font-size: 11.5px; color: #6b6558; background: #f1ece0; padding: 8px 10px; border-radius: 6px; line-height: 1.7; word-break: break-all; }
   .g-preview { border: 1px dashed #d9d3c4; border-radius: 10px; padding: 18px; background: #fffdf8; }
   .g-preview > * { margin-top: 0 !important; }
+  /* 标本页：卡片里的按钮是形态示意，不可点（参考站的总览页同样没有行为）。
+     输入框保留，方便看编辑态的样子。 */
+  .g-preview button { pointer-events: none; cursor: default; }
   /* 共享样式给 h1/h2 设了衬线体与吸顶，这里还原成原站的普通文档流 */
   .g-head h1, .g-family { font-family: inherit; font-weight: 700; }
   .g-family { position: static; background: none; }
@@ -481,6 +484,7 @@ ${fontLink}
 <div class="g-head">
   <h1>内容卡片形态总览</h1>
   <p>工作台里在用的内容卡片形态，共 <strong>${SAMPLES.length}</strong> 种，归为 <strong>${FAMILIES.length}</strong> 个家族。家族划分与顺序对齐参考站的内容卡片总览；示例内容取自萧山好友房规则库，样式与工作台共用同一份 <code>baseStyles()</code>。</p>
+  <p><strong>这是形态标本页，卡片里的按钮只表示位置与样式，点了不会有反应</strong>——参考站的总览页同样如此（它是从回放 DOM 里抠出的静态 HTML，没有绑定任何行为）。真正的编辑在文档页：<a href="/">回工作台</a>，正文里带金色虚线的段落可以直接改。</p>
 </div>
 <div class="g-nav">${nav}</div>
 
