@@ -6,6 +6,7 @@
 // 放浏览器里等于把审计线索交给用户清缓存。
 //
 // 数据文件：<ws>/.rule-studio/intake.json
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -100,6 +101,10 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
       const data = readExtraction(kbRoot);
       // 提取产物必须属于当前变体，否则视为没有
       if (!data || data.batch.target_variant !== variant) return { done: false, summary: "还没分析" };
+      // 源文件被删或内容变了：产物失效，必须重新分析
+      if (!extractionStillValid(kbRoot, variant, data, data.change_id)) {
+        return { done: false, summary: "源文件已变更，需重新分析" };
+      }
       const reqs = data.batch.requirements.length;
       const qs = data.questions.length;
       return { done: true, summary: `${reqs} 条需求 · ${qs} 个待确认` };
@@ -107,6 +112,7 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
     case "confirm": {
       const data = readExtraction(kbRoot);
       if (!data || data.batch.target_variant !== variant) return { done: false, summary: "待分析" };
+      if (!extractionStillValid(kbRoot, variant, data, data.change_id)) return { done: false, summary: "需重新分析" };
       const total = data.questions.length;
       if (total === 0) return { done: true, summary: "没有问题需要确认" };
       const answers = readAnswers(kbRoot, data.change_id ?? "CHG-001");
@@ -116,6 +122,7 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
     case "requirements": {
       const data = readExtraction(kbRoot);
       if (!data || data.batch.target_variant !== variant) return { done: false, summary: "待分析" };
+      if (!extractionStillValid(kbRoot, variant, data, data.change_id)) return { done: false, summary: "需重新分析" };
       return { done: true, summary: `${data.batch.requirements.length} 条` };
     }
     case "proposals": {
@@ -123,6 +130,38 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
       return { done: count > 0, summary: count > 0 ? `${count} 条提案` : "还没有提案" };
     }
   }
+}
+
+/**
+ * 提取产物是否仍绑定到现存源文件。
+ *
+ * 为什么要查：删掉源文件后 extraction.json 还躺在 .rule-studio 里，
+ * 不校验的话会用过期结果继续生成提案——证据链就断了。
+ * 判据：<CHG-NNN>-*.md 的文件内容 hash 必须命中产物里的 file_sha256。
+ */
+function extractionStillValid(kbRoot: string, variant: string, extraction: { batch: { source_record_ids?: string[]; requirements?: Array<{ evidence_anchor?: { file_sha256?: string } }> } }, changeId: string | undefined): boolean {
+  const hashes = new Set(
+    (extraction.batch.requirements ?? [])
+      .map((r) => r.evidence_anchor?.file_sha256)
+      .filter((h): h is string => typeof h === "string" && h.length === 64),
+  );
+  if (hashes.size === 0) return true; // 没有 hash 可校验，不阻塞
+
+  const dir = join(kbRoot, "rulebook", "sources", variant);
+  if (!existsSync(dir)) return false;
+  let files = readdirSafe(dir).filter((n) => n.endsWith(".md"));
+  if (changeId) files = files.filter((n) => n.startsWith(`${changeId}-`));
+  if (files.length === 0) return false;
+
+  for (const name of files) {
+    try {
+      const hash = createHash("sha256").update(readFileSync(join(dir, name))).digest("hex");
+      if (hashes.has(hash)) return true;
+    } catch {
+      // 读不了就继续看下一个
+    }
+  }
+  return false;
 }
 
 /** 该变体下的提案数（只看 ready / approved / applied） */
