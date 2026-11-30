@@ -133,7 +133,12 @@ export function createWorkspace(env: WorkspacesEnv, name: string): WorkspaceEntr
   const slug = `ws-${Date.now().toString(36)}`;
   const dir = resolve(join(env.workspacesDir, slug));
   mkdirSync(env.workspacesDir, { recursive: true });
-  cpSync(env.templateDir, dir, { recursive: true });
+  // 只拷数据，不继承模板来源的 .rule-studio（快照 blobs / 会话 / 审计）
+  // —— 那些是本机运行痕迹，带上会让新建慢十几秒且语义错误（新库不该有旧库历史）
+  for (const entry of readdirSync(env.templateDir, { withFileTypes: true })) {
+    if (entry.name === ".rule-studio") continue;
+    cpSync(join(env.templateDir, entry.name), join(dir, entry.name), { recursive: true });
+  }
   // 改元数据名字（模板里的 workspace.json 保持结构）
   const metaPath = join(dir, WORKSPACE_META);
   const meta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
@@ -268,6 +273,7 @@ export function importZipToLibrary(env: WorkspacesEnv, zipBuffer: Buffer, nameOv
     if (prefix && !entry.path.startsWith(prefix)) continue;
     const rel = prefix ? entry.path.slice(prefix.length) : entry.path;
     if (!rel || rel.startsWith("__MACOSX/") || rel.endsWith("/")) continue;
+    if (rel === ".rule-studio" || rel.startsWith(".rule-studio/")) continue; // 运行时痕迹不导入
     // 逃逸防护：解出的路径必须仍在目标目录内
     const abs = resolve(join(dir, rel));
     if (!abs.startsWith(resolve(dir))) throw new Error(`压缩包内含非法路径：${entry.path}`);
@@ -300,7 +306,11 @@ export function importFolderToLibrary(env: WorkspacesEnv, srcDir: string, nameOv
   const src = resolve(srcDir);
   if (!isWorkspaceDir(src)) throw new Error(`所选目录缺少 ${WORKSPACE_META}，不是工作区`);
   const dir = resolve(join(env.workspacesDir, `ws-${Date.now().toString(36)}`));
-  cpSync(src, dir, { recursive: true });
+  // 不复制 .rule-studio：运行时痕迹（快照/会话/审计）不随工作区搬家
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    if (entry.name === ".rule-studio") continue;
+    cpSync(join(src, entry.name), join(dir, entry.name), { recursive: true });
+  }
   const meta = readMeta(dir);
   const finalName = nameOverride?.trim() || meta.name;
   const metaPath = join(dir, WORKSPACE_META);

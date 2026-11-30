@@ -208,9 +208,12 @@ ${fontLink}
     var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
     var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
-    var actions = w.managed
-      ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
-      : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
+    // 当前使用中的工作区不给删除/解除登记（后端同样拒绝，但别给会失败的按钮）
+    var actions = w.current
+      ? ""
+      : w.managed
+        ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
+        : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
     return '<div class="ws-card" tabindex="0" data-dir="' + w.dir + '">' +
       '<div class="ws-cover ' + tint(i) + '">' +
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
@@ -292,8 +295,10 @@ ${fontLink}
           if (actName === "switch") {
             act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
           } else if (actName === "delete") {
-            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据，且无法恢复。确定删除吗？").then(function (yes) {
-              if (yes) act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
+            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。").then(function (yes) {
+              if (!yes) return;
+              // 成败都刷新：失败时也让列表回到真实状态，避免"删了但还显示"
+              act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
             });
           } else if (actName === "unregister") {
             act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
@@ -330,7 +335,12 @@ ${fontLink}
   document.getElementById("ws-new").addEventListener("click", function () {
     // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
     nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
-      if (name) act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) { if (ok) setTimeout(function () { location.href = "/workbench"; }, 600); });
+      if (!name) return;
+      toast("正在创建工作区（复制规则资产与文档）…");
+      act("/api/workspaces/create", { name: name }, "已创建并切换").then(function (ok) {
+        if (ok) setTimeout(function () { location.href = "/workbench"; }, 600);
+        else load(); // 失败也刷新，确保看到真实状态
+      });
     });
   });
 
