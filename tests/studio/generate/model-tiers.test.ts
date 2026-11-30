@@ -25,19 +25,34 @@ describe("模型档位解析", () => {
     expect(DEFAULT_TIER).toBe("fast");
   });
 
-  it("项目内的 model-tiers.json 可解析，默认返回 fast 档的模型", () => {
-    const tiers = loadModelTiers(".");
-    expect(Object.keys(tiers.tiers)).toEqual(expect.arrayContaining(["fast", "big", "ultra"]));
-    const resolved = resolveTierModel();
-    expect(resolved.tier).toBe("fast");
-    expect(resolved.model).toBeDefined();
-    expect(resolved.warning).toBeUndefined();
+  // 不读仓库里开发者本地的 .pi/workflows/model-tiers.json：那属于本机运行配置，
+  // 交付/CI 环境没有它。这里用临时夹具，保证解析逻辑本身被测到。
+  const SAMPLE = { default: "fast", tiers: { fast: "p/fast", big: "p/big", ultra: "p/ultra" } };
+
+  it("档位配置可解析，默认返回 fast 档的模型", () => {
+    const kb = makeKb(SAMPLE);
+    try {
+      const tiers = loadModelTiers(kb);
+      expect(Object.keys(tiers.tiers)).toEqual(expect.arrayContaining(["fast", "big", "ultra"]));
+      const resolved = resolveTierModel(undefined, kb);
+      expect(resolved.tier).toBe("fast");
+      expect(resolved.model).toBe("p/fast");
+      expect(resolved.warning).toBeUndefined();
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
   });
 
   it("显式指定档位时按档位解析，不再取默认", () => {
-    const big = resolveTierModel("big");
-    expect(big.tier).toBe("big");
-    expect(big.model).not.toBe(resolveTierModel("fast").model);
+    const kb = makeKb(SAMPLE);
+    try {
+      const big = resolveTierModel("big", kb);
+      expect(big.tier).toBe("big");
+      expect(big.model).toBe("p/big");
+      expect(big.model).not.toBe(resolveTierModel("fast", kb).model);
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
   });
 
   it("配置里的 default 优先于内置 DEFAULT_TIER", () => {
