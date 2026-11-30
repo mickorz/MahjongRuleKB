@@ -1,6 +1,7 @@
 // W3-1 入口：只监听 127.0.0.1
 // 默认端口 4273：本分支是 worktree（mickorz/chat），与 main 的 4173 错开，可并行开两个工作台
 import { createWorkbenchServer } from "./app.ts";
+import { readConfigKbDir } from "./workspaces-store.ts";
 
 const port = Number(process.env.PORT ?? 4273);
 import { existsSync } from "node:fs";
@@ -15,7 +16,8 @@ if (!kbRoot) {
   console.error("[W3] 初始化工作区：node apps/cli/src/init-workspace.ts --from <旧仓库根> --to <工作区目录>");
   process.exit(2);
 }
-const server = createWorkbenchServer({ kbRoot });
+// kbResolver：每请求读 userData/config.json 的 kbDir → 工作区热切换立即生效
+const server = createWorkbenchServer({ kbRoot, kbResolver: readConfigKbDir });
 server.listen(port, "127.0.0.1", () => {
   console.log(`[W3] 本地只读工作台：http://127.0.0.1:${port}/`);
   console.log(`[W3] 知识库根目录：${kbRoot}`);

@@ -22,7 +22,7 @@ import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revision
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
-import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
@@ -30,7 +30,7 @@ function workspacesEnv(kbRoot: string): WorkspacesEnv {
   return {
     workspacesDir: process.env.RULE_STUDIO_WORKSPACES_DIR,
     // 桌面端由 main.mjs 传入 userData；浏览器直启时落到仓库 .rule-studio（已 gitignore）
-    userDataDir: process.env.RULE_STUDIO_USER_DATA ?? join(process.cwd(), ".rule-studio"),
+    userDataDir: resolveUserDataDir(),
     templateDir: process.env.RULE_STUDIO_TEMPLATE,
     currentKb: kbRoot,
   };
@@ -44,11 +44,11 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
   try {
     if (pathname === "/api/workspaces/create") {
       if (!name) return json(res, 400, { error: "bad_name", message: "请填写工作区名称" });
-      return json(res, 200, { ok: true, needsRestart: true, workspace: createWorkspace(env, name) });
+      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name) });
     }
     if (pathname === "/api/workspaces/switch") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
-      return json(res, 200, { ...switchWorkspace(env, dir), message: "已切换，重启应用后生效" });
+      return json(res, 200, { ...switchWorkspace(env, dir), message: "已切换工作区" });
     }
     if (pathname === "/api/workspaces/import") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
@@ -182,6 +182,12 @@ export function resolveRoute(pathname: string): ApiRoute {
 
 export interface WorkbenchOptions {
   kbRoot?: string;
+  /**
+   * 每请求解析当前工作区根（热切换）：返回有效工作区目录时覆盖 kbRoot。
+   * 缺省不解析（kbRoot 固定）——测试与嵌入式调用不受用户全局 config 影响；
+   * 入口（apps/web/src/index.ts）显式传 readConfigKbDir 才启用热切换。
+   */
+  kbResolver?: () => string | undefined;
   /** 允许的 Host（含端口）；缺省按实际端口生成 */
   allowedHosts?: string[];
 }
@@ -272,8 +278,11 @@ function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string,
 }
 
 export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
-  const kbRoot = options.kbRoot ?? ".";
+  const defaultKbRoot = options.kbRoot ?? ".";
+  const resolveKb = options.kbResolver ?? (() => undefined);
   const server = createServer((req, res) => {
+    // 每请求解析：工作区热切换后无需重启服务
+    const kbRoot = resolveKb() ?? defaultKbRoot;
     const port = (server.address() as { port: number } | null)?.port ?? 0;
     const allowed = (options.allowedHosts ?? [`127.0.0.1:${port}`, `localhost:${port}`]).map((h) => h.toLowerCase());
 

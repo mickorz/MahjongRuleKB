@@ -2,10 +2,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Server } from "node:http";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
 
@@ -96,7 +96,7 @@ describe("workspaces-store", () => {
     const created = createWorkspace(env(), "另一个");
     switchWorkspace(env(), currentKb); // 切回
     const r = switchWorkspace(env(), created.dir);
-    expect(r).toEqual({ ok: true, needsRestart: true });
+    expect(r).toEqual({ ok: true, needsRestart: false });
     const config = JSON.parse(readFileSync(join(userData, "config.json"), "utf8"));
     expect(config.kbDir).toBe(created.dir);
   });
@@ -152,7 +152,8 @@ describe("HTTP API /api/workspaces", () => {
     process.env.RULE_STUDIO_USER_DATA = userData;
     process.env.RULE_STUDIO_WORKSPACES_DIR = lib;
     process.env.RULE_STUDIO_TEMPLATE = template;
-    server = createWorkbenchServer({ kbRoot: currentKb });
+    // 显式启用热切换（与 apps/web/src/index.ts 入口一致）
+    server = createWorkbenchServer({ kbRoot: currentKb, kbResolver: readConfigKbDir });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     const port = (server.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
@@ -188,9 +189,46 @@ describe("HTTP API /api/workspaces", () => {
     const sw = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: template }) });
     expect(sw.status).toBe(200);
     const swData = await sw.json();
-    expect(swData.needsRestart).toBe(true);
+    expect(swData.needsRestart).toBe(false);
     const list2 = await (await fetch(`${base}/api/workspaces`)).json();
     expect((list2.workspaces as Array<{ dir: string }>).some((w) => w.dir === template)).toBe(true);
+  });
+
+  it("热切换：切换后同一服务进程立即从新工作区读数据（无需重启）", async () => {
+    // 先看当前工作区的文档
+    const before = await (await fetch(`${base}/api/doc/hangzhou`)).json();
+    expect(before.blocks.length).toBe(0); // 当前工作区 document.json 是空 blocks
+
+    // 造一个结构不同的工作区（2 个 block），并切换过去
+    const other = join(root, "other-kb");
+    mkdirSync(join(other, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(other, WORKSPACE_META), JSON.stringify({ version: 1, name: "另一个库", variants: ["hangzhou"] }), "utf8");
+    const seg = (id: string) => ({
+      segment_id: id, text: `段 ${id}`, editable: true, lineage: "base",
+      decision_status: "confirmed", diff_status: "not_applicable", release_blocker_refs: [],
+      references: { requirement_refs: [], rule_refs: [], config_refs: [], source_evidence_refs: [] },
+    });
+    const block = (id: string) => ({
+      block_id: id, logical_block_id: `LBL-${id}`, section_id: "opening", type: "paragraph",
+      document_version: 1, content: [seg(`SEG-${id}`)],
+      references: { requirement_refs: [], rule_refs: [], config_refs: [], source_evidence_refs: [] },
+    });
+    writeFileSync(
+      join(other, "documents/hangzhou/document.json"),
+      JSON.stringify({ ruleset_id: "hangzhou-friends-4p", target_variant: "hangzhou", template_version: "1.0.0", ruleset_version: "1.2.0", document_version: 1, blocks: [block("DOC-A"), block("DOC-B")], segment_lineage: [] }),
+      "utf8",
+    );
+
+    const sw = await fetch(`${base}/api/workspaces/switch`, { method: "POST", headers: CSRF, body: JSON.stringify({ dir: other }) });
+    expect(sw.status).toBe(200);
+    expect((await sw.json()).needsRestart).toBe(false);
+
+    // 同一进程、同一端口，立刻读到新工作区（2 个 block）
+    const after = await (await fetch(`${base}/api/doc/hangzhou`)).json();
+    expect(after.blocks.length).toBe(2);
+    // 列表里的 current 也跟着变
+    const list = await (await fetch(`${base}/api/workspaces`)).json();
+    expect(list.current).toBe(resolve(other));
   });
 
   it("POST 无 CSRF 头拒绝；非法目录 400", async () => {

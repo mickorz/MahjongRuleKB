@@ -68,6 +68,18 @@ function readMeta(dir: string): { name: string; variants: string[]; createdAt?: 
   }
 }
 
+/** userData 目录（config.json 所在）：桌面端由 main.mjs 传；浏览器直启落到仓库 .rule-studio */
+export function resolveUserDataDir(): string {
+  return process.env.RULE_STUDIO_USER_DATA ?? join(process.cwd(), ".rule-studio");
+}
+
+/** 读 config.json 里的当前工作区（热切换用）；无效或未设置返回 undefined */
+export function readConfigKbDir(): string | undefined {
+  const config = readConfig(resolveUserDataDir());
+  const kbDir = typeof config.kbDir === "string" ? config.kbDir : "";
+  return kbDir && isWorkspaceDir(kbDir) ? resolve(kbDir) : undefined;
+}
+
 export function isWorkspaceDir(dir: string): boolean {
   return existsSync(join(dir, WORKSPACE_META));
 }
@@ -149,8 +161,8 @@ export function importWorkspace(env: WorkspacesEnv, dir: string): WorkspaceEntry
   return { dir, name: meta.name, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: false, current: dir === env.currentKb };
 }
 
-/** 切换当前工作区：写 config.kbDir；需重启应用生效（返回 needsRestart） */
-export function switchWorkspace(env: WorkspacesEnv, dir: string): { ok: true; needsRestart: true } {
+/** 切换当前工作区：写 config.kbDir，服务端每请求读它 → 立即生效（无需重启） */
+export function switchWorkspace(env: WorkspacesEnv, dir: string): { ok: true; needsRestart: false } {
   dir = resolve(dir);
   if (!isWorkspaceDir(dir)) throw new Error(`所选目录缺少 ${WORKSPACE_META}，不是工作区`);
   const config = readConfig(env.userDataDir);
@@ -159,7 +171,7 @@ export function switchWorkspace(env: WorkspacesEnv, dir: string): { ok: true; ne
   if (!registered[dir]) registered[dir] = { addedAt: new Date().toISOString() };
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
-  return { ok: true, needsRestart: true };
+  return { ok: true, needsRestart: false };
 }
 
 /**
