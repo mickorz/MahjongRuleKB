@@ -24,6 +24,9 @@ import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistan
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { createWorkspace, deleteWorkspace, importWorkspace, listWorkspaces, readConfigKbDir, resolveUserDataDir, switchWorkspace, type WorkspacesEnv } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
+import { snapshotsHtml } from "./snapshots.ts";
+import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
+import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
 function workspacesEnv(kbRoot: string): WorkspacesEnv {
@@ -34,6 +37,32 @@ function workspacesEnv(kbRoot: string): WorkspacesEnv {
     templateDir: process.env.RULE_STUDIO_TEMPLATE,
     currentKb: kbRoot,
   };
+}
+
+/** POST /api/snapshots/{create,restore,diff}：版本快照（恢复前自动存 before-restore） */
+function snapshotAction(res: ServerResponse, kbRoot: string, pathname: string, body: Record<string, unknown>): void {
+  const id = typeof body.id === "string" ? body.id : "";
+  try {
+    if (pathname === "/api/snapshots/create") {
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      if (!label) return json(res, 400, { error: "bad_label", message: "请填写快照标签" });
+      return json(res, 200, { ok: true, snapshot: createSnapshot(kbRoot, { label, kind: "manual" }) });
+    }
+    if (pathname === "/api/snapshots/diff") {
+      if (!id) return json(res, 400, { error: "bad_id" });
+      const result = diffAgainstCurrent(kbRoot, id);
+      if (!result) return json(res, 404, { error: "snapshot_not_found" });
+      return json(res, 200, { ok: true, ...result });
+    }
+    if (pathname === "/api/snapshots/restore") {
+      if (!id) return json(res, 400, { error: "bad_id" });
+      if (!readSnapshot(kbRoot, id)) return json(res, 404, { error: "snapshot_not_found" });
+      return json(res, 200, restoreSnapshot(kbRoot, id));
+    }
+    return json(res, 404, { error: "not_found" });
+  } catch (e) {
+    return json(res, 400, { error: "snapshot_error", message: (e as Error).message });
+  }
 }
 
 /** POST /api/workspaces/{create,switch,import,delete}：返回 { ok, ... } 或人话错误 */
@@ -109,6 +138,8 @@ export type ApiRoute =
   | { kind: "onboarding" }
   | { kind: "workspaces" }
   | { kind: "workspaces-page" }
+  | { kind: "snapshots" }
+  | { kind: "snapshots-page" }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -125,6 +156,8 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/snapshots") return { kind: "snapshots" };
+  if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
@@ -328,6 +361,11 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, settingsHtml({ localFonts, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "snapshots-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
@@ -346,6 +384,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "workspaces") {
       return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
+    }
+    if (route.kind === "snapshots") {
+      return json(res, 200, { scope: [...SNAPSHOT_SCOPE], snapshots: listSnapshots(kbRoot) });
     }
     if (route.kind === "refs") {
       // 全量 ID → 中文名映射，前端用它把正文里的 ID 换成名字（悬停仍可看 ID）
@@ -499,6 +540,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
   if (ctx.url.pathname === "/api/providers") return providersSave(res, ctx.kbRoot, body);
   if (ctx.url.pathname.startsWith("/api/workspaces/")) return workspaceAction(res, ctx.kbRoot, ctx.url.pathname, body);
+  if (ctx.url.pathname.startsWith("/api/snapshots/")) return snapshotAction(res, ctx.kbRoot, ctx.url.pathname, body);
   if (ctx.url.pathname === "/api/workspaces-create") return workspaceAction(res, ctx.kbRoot, "/api/workspaces/create", body);
   if (ctx.url.pathname === "/api/providers/test") return providersTest(res, ctx.kbRoot, body);
   if (ctx.url.pathname === "/api/onboarding") return onboardingPost(res, ctx.kbRoot, body);
