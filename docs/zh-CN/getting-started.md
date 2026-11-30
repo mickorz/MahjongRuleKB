@@ -1,5 +1,8 @@
 # 快速开始
 
+> **工作区说明**（2026-11-30 起）：规则资产与文档产物在**工作区**目录，不在本仓库。
+> 本文里的 `rulebook/...`、`documents/...` 路径都相对工作区根，需先 `export RULE_STUDIO_WORKSPACE=<工作区目录>`。
+
 ## 前提条件
 
 - Git 2.30 及以上（克隆仓库）
@@ -17,8 +20,8 @@ cd MahjongRuleKB
 
 克隆完成后，仓库根目录应能看到：
 
-- `packages/rulebook/sources/hangzhou/hangzhou-core-flow.md`（基础规则，杭州原始 PRD，只读）
-- `packages/rulebook/sources/xiaoshan/xiaoshan-rules.md`（差异化派生示例，47 张规则卡，只读）
+- `rulebook/sources/hangzhou/hangzhou-core-flow.md`（基础规则，杭州原始 PRD，只读）
+- `rulebook/sources/xiaoshan/xiaoshan-rules.md`（差异化派生示例，47 张规则卡，只读）
 - `dev-docs/design/需求分析.md`（需求分析与修正路线）
 
 ## 第一次运行

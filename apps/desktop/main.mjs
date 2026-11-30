@@ -168,7 +168,7 @@ function createWindow() {
 
 async function switchKbDir() {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "选择知识库目录（需包含 documents/ 与 packages/rulebook/）",
+    title: "选择知识库目录（需包含 workspace.json）",
     properties: ["openDirectory"],
     defaultPath: kbRoot,
   });
