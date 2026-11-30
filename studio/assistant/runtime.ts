@@ -38,6 +38,8 @@ export interface ChatResponse {
 
 export interface ChatClient {
   chat(input: { messages: ChatMessage[]; tools?: unknown[] }): Promise<ChatResponse>;
+  /** 可选：流式回答（正文逐字回调） */
+  chatStream?(input: { messages: ChatMessage[]; tools?: unknown[]; onDelta: (text: string) => void }): Promise<ChatResponse>;
 }
 
 export interface AuditEntry {
@@ -56,6 +58,8 @@ export type RuntimeEvent =
   | { type: "tool_start"; name: string; args: unknown }
   | { type: "tool_end"; name: string; ok: boolean; code?: string; ms: number; citations: string[] }
   | { type: "thinking"; note: string }
+  | { type: "text_delta"; text: string }
+  | { type: "text_reset" }
   | { type: "final"; text: string };
 
 export interface RuntimeOptions {
@@ -209,12 +213,29 @@ export async function runAssistant(
         '并按约定在末尾给出 ```json {"claims":[...]}```（每条结论带 refs）；没有依据的结论请明确说明。',
     });
     rounds += 1;
-    let closing = await options.client.chat({ messages });
+    let closing = await callModel({ messages });
     if (!closing.content || closing.content.trim() === "") {
       messages.push({ role: "user", content: "请直接给出结论文字与 claims JSON，不要再要求调用工具。" });
-      closing = await options.client.chat({ messages });
+      closing = await callModel({ messages });
     }
     return closing.content ?? "";
+  };
+
+  /** 统一入口：有 chatStream 就走流式，正文逐字推到前端 */
+  const callModel = async (payload: { messages: ChatMessage[]; tools?: unknown[] }): Promise<ChatResponse> => {
+    if (typeof options.client.chatStream !== "function") return options.client.chat({ messages: payload.messages, tools: payload.tools });
+    let streamed = 0;
+    const response = await options.client.chatStream({
+      messages: payload.messages,
+      tools: payload.tools,
+      onDelta: (text) => {
+        streamed += text.length;
+        emit({ type: "text_delta", text });
+      },
+    });
+    // 流出来的正文如果这一轮其实是要调工具，前端把这段丢掉，避免「话说一半又去查」
+    if (streamed > 0 && (response.tool_calls?.length ?? 0) > 0) emit({ type: "text_reset" });
+    return response;
   };
 
   const runPreRetrieval = async (): Promise<string> => {
@@ -232,7 +253,7 @@ export async function runAssistant(
       { role: "system", content: systemParts.join("\n\n") },
       { role: "user", content: `基于下面检索到的知识库内容回答问题。\n\n${injectedText}\n\n问题：${question}` },
     ];
-    const response = await options.client.chat({ messages: followUp });
+    const response = await callModel({ messages: followUp });
     rounds += 1;
     return response.content ?? "";
   };
@@ -245,7 +266,7 @@ export async function runAssistant(
       emit({ type: "round", round: rounds });
       let response: ChatResponse;
       try {
-        response = await options.client.chat({
+        response = await callModel({
           messages,
           tools: tools.length ? toolDefinitionsForModel(tools) : undefined,
         });

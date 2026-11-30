@@ -15446,7 +15446,7 @@ function P4(t) {
   return Sn(t, ["~kind", "anyOf"]);
 }
 function U0(t) {
-  const a = y9(t);
+  const a = yb(t);
   return I(a.length, 2) ? a[0] : [];
 }
 function J4(t) {
@@ -15773,7 +15773,7 @@ function J5(t) {
 function W5(t) {
   return [t[0], ...t[1]];
 }
-function e9(t) {
+function eb(t) {
   return t[1];
 }
 function rg(t) {
@@ -15782,12 +15782,12 @@ function rg(t) {
 function ug(t, a, i) {
   return rg(t) ? a(t[0], t[1]) : i();
 }
-function t9(t, a) {
+function tb(t, a) {
   return I(a.indexOf(t), 0) ? [t, a.slice(t.length)] : [];
 }
-function n9(t, a) {
+function nb(t, a) {
   for (let i = 0; i < t.length; i++) {
-    const u = t9(t[i], a);
+    const u = tb(t[i], a);
     if (rg(u))
       return u;
   }
@@ -15802,23 +15802,23 @@ function ff(t, a) {
   ...ff(65, 90)
   // Uppercase
 ];
-const a9 = "0", l9 = ff(49, 57);
-[...l9];
-const i9 = " ", sg = `
-`, og = "//", cg = "/*", r9 = "*/";
+const ab = "0", lb = ff(49, 57);
+[...lb];
+const ib = " ", sg = `
+`, og = "//", cg = "/*", rb = "*/";
 function fg(t) {
-  const a = t.indexOf(r9);
+  const a = t.indexOf(rb);
   return I(a, -1) ? "" : t.slice(a + 2);
 }
 function dg(t) {
   const a = t.indexOf(sg);
   return I(a, -1) ? "" : t.slice(a);
 }
-function u9(t) {
+function ub(t) {
   return t.replace(/^[ \t\r\f\v]+/, "");
 }
 function df(t) {
-  const a = u9(t);
+  const a = ub(t);
   return a.startsWith(cg) ? df(fg(a.slice(2))) : a.startsWith(og) ? df(dg(a.slice(2))) : a;
 }
 function mf(t) {
@@ -15826,12 +15826,12 @@ function mf(t) {
   return a.startsWith(cg) ? mf(fg(a.slice(2))) : a.startsWith(og) ? mf(dg(a.slice(2))) : a;
 }
 function Jc(t, a) {
-  return n9([t], a);
+  return nb([t], a);
 }
 function wn(t, a) {
-  return I(t, "") ? ["", a] : t.startsWith(sg) ? Jc(t, df(a)) : t.startsWith(i9) ? Jc(t, a) : Jc(t, mf(a));
+  return I(t, "") ? ["", a] : t.startsWith(sg) ? Jc(t, df(a)) : t.startsWith(ib) ? Jc(t, a) : Jc(t, mf(a));
 }
-function s9(t) {
+function sb(t) {
   return I(t, "") ? [] : [t.slice(0, 1), t.slice(1)];
 }
 function mg(t, a) {
@@ -15839,83 +15839,83 @@ function mg(t, a) {
 }
 function hg(t, a, i = "") {
   return ug(
-    s9(a),
+    sb(a),
     (u, o) => mg(t, a) ? [i, a] : hg(t, o, `${i}${u}`),
     () => []
   );
 }
-function o9(t, a) {
+function ob(t, a) {
   return ug(hg(t, a), (i, u) => I(i, "") ? [] : [i, u], () => []);
 }
-const pe = (t, a, i = () => []) => t.length === 2 ? a(t) : i(), c9 = (t) => pe(wn("-?(?:0|[1-9][0-9]*)n", t), ([a, i]) => [V5(), i]), f9 = (t) => pe(wn(".*", t), ([a, i]) => [K5(), i]), d9 = (t) => pe(wn("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", t), ([a, i]) => [Y5(), i]), m9 = (t) => pe(wn("-?(?:0|[1-9][0-9]*)", t), ([a, i]) => [X5(), i]), h9 = (t) => pe(wn("(?!)", t), ([a, i]) => [Z5(), i]), p9 = (t) => pe(o9(["-?(?:0|[1-9][0-9]*)n", ".*", "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", "-?(?:0|[1-9][0-9]*)", "(?!)", "(", ")", "$", "|"], t), ([a, i]) => [Q5(a), i]), g9 = (t) => pe(pe(c9(t), ([a, i]) => [a, i], () => pe(f9(t), ([a, i]) => [a, i], () => pe(d9(t), ([a, i]) => [a, i], () => pe(m9(t), ([a, i]) => [a, i], () => pe(h9(t), ([a, i]) => [a, i], () => pe(v9(t), ([a, i]) => [a, i], () => pe(p9(t), ([a, i]) => [a, i], () => []))))))), ([a, i]) => [a, i]), v9 = (t) => pe(pe(wn("(", t), ([a, i]) => pe(Ff(i), ([u, o]) => pe(wn(")", o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [P5(a), i]), pg = (t) => pe(pe(pe(hf(t), ([a, i]) => pe(wn("|", i), ([u, o]) => pe(pg(o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [a, i], () => pe(pe(hf(t), ([a, i]) => [[a], i]), ([a, i]) => [a, i], () => pe([[], t], ([a, i]) => [a, i], () => []))), ([a, i]) => [J5(a), i]), hf = (t) => pe(pe(g9(t), ([a, i]) => pe(Ff(i), ([u, o]) => [[a, u], o])), ([a, i]) => [W5(a), i]), Ff = (t) => pe(pe(pg(t), ([a, i]) => [a, i], () => pe(hf(t), ([a, i]) => [a, i], () => [])), ([a, i]) => [a, i]), y9 = (t) => pe(pe(wn("^", t), ([a, i]) => pe(Ff(i), ([u, o]) => pe(wn("$", o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [e9(a), i]);
-function b9(t) {
+const pe = (t, a, i = () => []) => t.length === 2 ? a(t) : i(), cb = (t) => pe(wn("-?(?:0|[1-9][0-9]*)n", t), ([a, i]) => [V5(), i]), fb = (t) => pe(wn(".*", t), ([a, i]) => [K5(), i]), db = (t) => pe(wn("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", t), ([a, i]) => [Y5(), i]), mb = (t) => pe(wn("-?(?:0|[1-9][0-9]*)", t), ([a, i]) => [X5(), i]), hb = (t) => pe(wn("(?!)", t), ([a, i]) => [Z5(), i]), pb = (t) => pe(ob(["-?(?:0|[1-9][0-9]*)n", ".*", "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", "-?(?:0|[1-9][0-9]*)", "(?!)", "(", ")", "$", "|"], t), ([a, i]) => [Q5(a), i]), gb = (t) => pe(pe(cb(t), ([a, i]) => [a, i], () => pe(fb(t), ([a, i]) => [a, i], () => pe(db(t), ([a, i]) => [a, i], () => pe(mb(t), ([a, i]) => [a, i], () => pe(hb(t), ([a, i]) => [a, i], () => pe(vb(t), ([a, i]) => [a, i], () => pe(pb(t), ([a, i]) => [a, i], () => []))))))), ([a, i]) => [a, i]), vb = (t) => pe(pe(wn("(", t), ([a, i]) => pe(Ff(i), ([u, o]) => pe(wn(")", o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [P5(a), i]), pg = (t) => pe(pe(pe(hf(t), ([a, i]) => pe(wn("|", i), ([u, o]) => pe(pg(o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [a, i], () => pe(pe(hf(t), ([a, i]) => [[a], i]), ([a, i]) => [a, i], () => pe([[], t], ([a, i]) => [a, i], () => []))), ([a, i]) => [J5(a), i]), hf = (t) => pe(pe(gb(t), ([a, i]) => pe(Ff(i), ([u, o]) => [[a, u], o])), ([a, i]) => [W5(a), i]), Ff = (t) => pe(pe(pg(t), ([a, i]) => [a, i], () => pe(hf(t), ([a, i]) => [a, i], () => [])), ([a, i]) => [a, i]), yb = (t) => pe(pe(wn("^", t), ([a, i]) => pe(Ff(i), ([u, o]) => pe(wn("$", o), ([f, m]) => [[a, u, f], m]))), ([a, i]) => [eb(a), i]);
+function bb(t) {
   return t.join("|");
 }
-function C9(t) {
+function Cb(t) {
   return t.slice(1, t.length - 1);
 }
-function S9(t, a, i) {
+function Sb(t, a, i) {
   return Ga(a, `${i}${t}`);
 }
-function x9(t, a) {
+function xb(t, a) {
   return Ga(t, `${a}${G4}`);
 }
-function T9(t, a) {
+function Tb(t, a) {
   return Ga(t, `${a}${w0}`);
 }
-function E9(t, a) {
+function Eb(t, a) {
   return Ga(t, `${a}${z0}`);
 }
-function A9(t, a) {
+function Ab(t, a) {
   return Or(Ie([ye("false"), ye("true")]), t, a);
 }
-function j9(t, a) {
+function jb(t, a) {
   return Ga(t, `${a}${k0}`);
 }
-function M9(t, a, i) {
-  return Ga(a, `${i}${C9(t)}`);
+function Mb(t, a, i) {
+  return Ga(a, `${i}${Cb(t)}`);
 }
-function N9(t, a, i) {
+function Nb(t, a, i) {
   const u = vg(t, {});
   return Or(u, a, i);
 }
-function O9(t, a, i) {
+function Ob(t, a, i) {
   const u = ua(t);
   return Or(u, a, i);
 }
 function gg(t, a, i, u = []) {
-  return be(t, (o, f) => gg(f, a, i, [...u, Or(o, [], "")]), () => Ga(a, `${i}(${b9(u)})`));
+  return be(t, (o, f) => gg(f, a, i, [...u, Or(o, [], "")]), () => Ga(a, `${i}(${bb(u)})`));
 }
 function Or(t, a, i) {
-  return Ia(t) ? O9(t.enum, a, i) : ci(t) ? T9(a, i) : ct(t) ? S9(t.const, a, i) : gs(t) ? x9(a, i) : Mr(t) ? A9(a, i) : ia(t) ? E9(a, i) : fi(t) ? j9(a, i) : Tn(t) ? M9(t.pattern, a, i) : z9(t) ? N9(t.parameters[0], a, i) : Ae(t) ? gg(t.anyOf, a, i) : z4;
+  return Ia(t) ? Ob(t.enum, a, i) : ci(t) ? Tb(a, i) : ct(t) ? Sb(t.const, a, i) : gs(t) ? xb(a, i) : Mr(t) ? Ab(a, i) : ia(t) ? Eb(a, i) : fi(t) ? jb(a, i) : Tn(t) ? Mb(t.pattern, a, i) : zb(t) ? Nb(t.parameters[0], a, i) : Ae(t) ? gg(t.anyOf, a, i) : z4;
 }
 function Ga(t, a) {
   return be(t, (i, u) => Or(i, u, a), () => a);
 }
-function L9(t) {
+function Lb(t) {
   return `^${Ga(t, "")}$`;
 }
-function R9(t) {
-  const a = L9(t);
+function Rb(t) {
+  const a = Lb(t);
   return q0(a);
 }
 function vg(t, a) {
-  return Xe(t) ? de(R9(t), {}, a) : D9(t, a);
+  return Xe(t) ? de(Rb(t), {}, a) : Db(t, a);
 }
-function w9(t, a, i, u) {
+function wb(t, a, i, u) {
   const o = ea(t, a, i);
   return vg(o, u);
 }
-function D9(t, a = {}) {
+function Db(t, a = {}) {
   return Ye("TemplateLiteral", [t], a);
 }
-function z9(t) {
+function zb(t) {
   return _a(t) && nt(t, "action") && I(t.action, "TemplateLiteral");
 }
 function Tn(t) {
   return Me(t, "TemplateLiteral");
 }
-function _9(t) {
+function _b(t) {
   return je({ "~kind": "ExtendsUnion" }, { inferred: t });
 }
 function yg(t) {
@@ -15939,23 +15939,23 @@ function Wt(t) {
 function jt(t, a, i) {
   return Wt(t) ? a(t.inferred) : i();
 }
-function k9(t, a, i, u) {
+function kb(t, a, i, u) {
   return jt(Ve(t, i, u), (o) => ee(Ot(Ot(t, o), { [a]: i })), () => Ce());
 }
-function U9(t, a) {
+function Ub(t, a) {
   return ee(t);
 }
-function H9(t, a, i, u, o) {
+function Hb(t, a, i, u, o) {
   return jt(Ve(t, a, i), (f) => jt(Ve(f, a, u), (m) => ee(m), () => Ce()), () => jt(Ve(t, a, o), (f) => ee(f), () => Ce()));
 }
-function B9(t, a, i) {
+function Bb(t, a, i) {
   const u = ua(i);
   return Ve(t, a, u);
 }
 function Cg(t, a, i) {
   return be(i, (u, o) => jt(Ve(t, a, u), (f) => Cg(f, a, o), () => Ce()), () => ee(t));
 }
-function I9(t, a, i) {
+function Ib(t, a, i) {
   const u = sa(i);
   return Ve(t, a, u);
 }
@@ -15963,145 +15963,145 @@ function Sg(t, a, i) {
   return be(i, (u, o) => jt(Ve(t, a, u), (f) => ee(f), () => Sg(t, a, o)), () => Ce());
 }
 function ht(t, a, i) {
-  return mn(i) ? U9(t) : xn(i) ? H9(t, a, i.if, i.then, i.else) : Ia(i) ? B9(t, a, i.enum) : hn(i) ? k9(t, i.name, a, i.extends) : bt(i) ? Cg(t, a, i.allOf) : Tn(i) ? I9(t, a, i.pattern) : Ae(i) ? Sg(t, a, i.anyOf) : Cn(i) ? ee(t) : Ce();
+  return mn(i) ? Ub(t) : xn(i) ? Hb(t, a, i.if, i.then, i.else) : Ia(i) ? Bb(t, a, i.enum) : hn(i) ? kb(t, i.name, a, i.extends) : bt(i) ? Cg(t, a, i.allOf) : Tn(i) ? Ib(t, a, i.pattern) : Ae(i) ? Sg(t, a, i.anyOf) : Cn(i) ? ee(t) : Ce();
 }
-function q9(t, a, i) {
-  return hn(i) ? ht(t, a, i) : mn(i) || Cn(i) ? ee(t) : _9(t);
+function qb(t, a, i) {
+  return hn(i) ? ht(t, a, i) : mn(i) || Cn(i) ? ee(t) : _b(t);
 }
-function G9(t, a) {
+function Gb(t, a) {
   const i = uf(t), u = uf(a);
   return i && u || !i && u ? !0 : !(i && !u);
 }
-function F9(t, a, i, u) {
-  return pn(u) ? G9(a, u) ? Ve(t, i, u.items) : Ce() : ht(t, a, u);
+function Fb(t, a, i, u) {
+  return pn(u) ? Gb(a, u) ? Ve(t, i, u.items) : Ce() : ht(t, a, u);
 }
-function $9(t, a, i) {
+function $b(t, a, i) {
   return gs(i) ? ee(t) : ht(t, a, i);
 }
-function V9(t, a, i) {
+function Vb(t, a, i) {
   return Mr(i) ? ee(t) : ht(t, a, i);
 }
-function K9(t, a, i, u, o) {
+function Kb(t, a, i, u, o) {
   const f = hn(u) ? a : u, m = hn(u) ? u : a, p = Ln(a), y = Ln(u);
   return !p && y ? Ce() : jt(Ve(t, f, m), (g) => $f(g, i, o), () => Ce());
 }
-function Y9(t, a, i, u) {
-  return be(u, (o, f) => K9(t, a, i, o, f), () => Ln(a) ? ee(t) : Ce());
+function Yb(t, a, i, u) {
+  return be(u, (o, f) => Kb(t, a, i, o, f), () => Ln(a) ? ee(t) : Ce());
 }
-function X9(t, a, i) {
-  return be(a, (u, o) => Y9(t, u, o, i), () => ee(t));
+function Xb(t, a, i) {
+  return be(a, (u, o) => Yb(t, u, o, i), () => ee(t));
 }
 function $f(t, a, i) {
-  return X9(t, a, i);
+  return Xb(t, a, i);
 }
 function xg(t, a, i) {
   return Cs(i) ? ee(t) : Ve(t, a, i);
 }
-function Z9(t, a, i, u) {
+function Zb(t, a, i, u) {
   return mn(u) || Cn(u) ? ee(t) : aa(u) ? jt($f(t, a, u.parameters), (o) => xg(o, i, u.instanceType), () => Ce()) : Ce();
 }
-function Q9(t, a, i, u, o) {
+function Qb(t, a, i, u, o) {
   return jt(Ve(t, a, o), () => Ve(t, i, o), () => Ve(t, u, o));
 }
-function P9(t, a, i) {
+function Pb(t, a, i) {
   const u = ua(a);
   return Ve(t, u, i);
 }
-function J9(t, a, i, u) {
+function Jb(t, a, i, u) {
   return mn(u) || Cn(u) ? ee(t) : la(u) ? jt($f(t, a, u.parameters), (o) => xg(o, i, u.returnType), () => Ce()) : Ce();
 }
-function W9(t, a, i) {
+function Wb(t, a, i) {
   return ci(i) || ia(i) ? ee(t) : ht(t, a, i);
 }
-function eb(t, a, i) {
+function e9(t, a, i) {
   const u = Gt(a);
   return Ve(t, u, i);
 }
 function Ss(t, a, i) {
   return a === i ? ee(t) : Ce();
 }
-function tb(t, a, i) {
+function t9(t, a, i) {
   return ct(i) ? Ss(t, a, i.const) : gs(i) ? ee(t) : ht(t, ye(a), i);
 }
-function nb(t, a, i) {
+function n9(t, a, i) {
   return ct(i) ? Ss(t, a, i.const) : Mr(i) ? ee(t) : ht(t, ye(a), i);
 }
-function ab(t, a, i) {
+function a9(t, a, i) {
   return ct(i) ? Ss(t, a, i.const) : ia(i) ? ee(t) : ht(t, ye(a), i);
 }
-function lb(t, a, i) {
+function l9(t, a, i) {
   return ct(i) ? Ss(t, a, i.const) : fi(i) ? ee(t) : ht(t, ye(a), i);
 }
-function ib(t, a, i) {
-  return wf(a.const) ? tb(t, a.const, i) : Df(a.const) ? nb(t, a.const, i) : pl(a.const) ? ab(t, a.const, i) : na(a.const) ? lb(t, a.const, i) : Rn();
+function i9(t, a, i) {
+  return wf(a.const) ? t9(t, a.const, i) : Df(a.const) ? n9(t, a.const, i) : pl(a.const) ? a9(t, a.const, i) : na(a.const) ? l9(t, a.const, i) : Rn();
 }
-function rb(t, a, i) {
+function r9(t, a, i) {
   return hn(i) ? ht(t, a, i) : ee(t);
 }
-function ub(t, a, i) {
+function u9(t, a, i) {
   return D0(i) ? ee(t) : ht(t, a, i);
 }
-function sb(t, a, i) {
+function s9(t, a, i) {
   return ia(i) ? ee(t) : ht(t, a, i);
 }
-function ob(t, a, i) {
+function o9(t, a, i) {
   return Ln(a) ? Ln(i) ? ee(t) : Ce() : ee(t);
 }
-function cb(t, a, i) {
+function c9(t, a, i) {
   return (
     // Right TInfer<TNever> is TExtendsFalse
-    hn(i) && Sr(i.extends) ? Ce() : jt(Ve(t, a, i), (u) => ob(u, a, i), () => Ce())
+    hn(i) && Sr(i.extends) ? Ce() : jt(Ve(t, a, i), (u) => o9(u, a, i), () => Ce())
   );
 }
-function fb(t, a) {
+function f9(t, a) {
   return t.reduce((i, u) => u in a && Wt(a[u]) ? { ...i, ...a[u].inferred } : Rn(), {});
 }
-function db(t, a, i) {
+function d9(t, a, i) {
   const u = {};
   for (const m of De(i))
-    u[m] = m in a ? cb({}, a[m], i[m]) : Ln(i[m]) ? hn(i[m]) ? ee(Ot(t, { [i[m].name]: i[m].extends })) : ee(t) : Ce();
-  const o = E0(u).every((m) => Wt(m)), f = o ? fb(De(u), u) : {};
+    u[m] = m in a ? c9({}, a[m], i[m]) : Ln(i[m]) ? hn(i[m]) ? ee(Ot(t, { [i[m].name]: i[m].extends })) : ee(t) : Ce();
+  const o = E0(u).every((m) => Wt(m)), f = o ? f9(De(u), u) : {};
   return o ? ee(f) : Ce();
 }
-function mb(t, a, i) {
-  const u = db(t, a, i);
+function m9(t, a, i) {
+  const u = d9(t, a, i);
   return Wt(u) ? ee(Ot(t, u.inferred)) : Ce();
 }
-function hb(t, a, i) {
-  return mb(t, a, i);
+function h9(t, a, i) {
+  return m9(t, a, i);
 }
-function pb(t, a) {
+function p9(t, a) {
   return De(a).reduce((i, u) => ({
     ...i,
     [u]: nt(t, u) ? Ae(i[u]) ? Ie([...i[u].anyOf, a[u]]) : Ie([t[u], a[u]]) : a[u]
   }), t);
 }
 function Tg(t, a, i, u) {
-  return be(a, (o, f) => jt(Ve({}, t[o], i), (m) => Tg(t, f, i, pb(u, m)), () => Ce()), () => ee(u));
+  return be(a, (o, f) => jt(Ve({}, t[o], i), (m) => Tg(t, f, i, p9(u, m)), () => Ce()), () => ee(u));
 }
-function gb(t, a, i, u) {
+function g9(t, a, i, u) {
   const o = De(a);
   return Tg(a, o, u, t);
 }
-function vb(t, a, i) {
-  return qa(i) ? gb(t, a, mi(i), gl(i)) : Mt(i) ? hb(t, a, i.properties) : ht(t, Se(a), i);
+function v9(t, a, i) {
+  return qa(i) ? g9(t, a, mi(i), gl(i)) : Mt(i) ? h9(t, a, i.properties) : ht(t, Se(a), i);
 }
-function yb(t, a) {
+function y9(t, a) {
   return I(De(a).length, 0) ? ee(t) : Ce();
 }
-function bb(t, a, i, u, o) {
+function b9(t, a, i, u, o) {
   return Ve(t, i, o);
 }
-function Cb(t, a, i, u) {
-  return qa(u) ? bb(t, cf(a), i, cf(mi(u)), gl(u)) : Mt(u) ? yb(t, u.properties) : mn(u) || Cn(u) ? ee(t) : Ce();
+function C9(t, a, i, u) {
+  return qa(u) ? b9(t, cf(a), i, cf(mi(u)), gl(u)) : Mt(u) ? y9(t, u.properties) : mn(u) || Cn(u) ? ee(t) : Ce();
 }
-function Sb(t, a, i) {
+function S9(t, a, i) {
   return fi(i) ? ee(t) : ht(t, a, i);
 }
-function xb(t, a, i) {
+function x9(t, a, i) {
   return _0(i) ? ee(t) : ht(t, a, i);
 }
-function Tb(t, a, i) {
+function T9(t, a, i) {
   const u = sa(a);
   return Ve(t, u, i);
 }
@@ -16121,7 +16121,7 @@ function Kf(t, a, i = []) {
   return be(t, (u, o) => jt(Ve({}, u, a), () => Kf(o, a, [...i, u]), () => {
   }), () => i);
 }
-function Eb(t, a, i, u) {
+function E9(t, a, i, u) {
   const o = Kf(i, u);
   return ms(o) ? ee(Ot(t, { [a]: ra(o) })) : Ce();
 }
@@ -16129,45 +16129,45 @@ function jg(t, a, i, u) {
   const o = Kf(i, u);
   return ms(o) ? ee(Ot(t, { [a]: Ie(o) })) : Ce();
 }
-function Ab(t) {
+function A9(t) {
   return [...t].reverse();
 }
 function gf(t, a) {
-  return a ? Ab(t) : t;
+  return a ? A9(t) : t;
 }
-function jb(t) {
+function j9(t) {
   const a = t.length > 0 ? t[0] : void 0, i = _a(a) ? Eg(a) : void 0;
   return _a(i);
 }
-function Mb(t, a, i, u, o, f) {
+function M9(t, a, i, u, o, f) {
   return jt(Ve(t, i, o), (m) => Mg(m, a, u, f), () => Ce());
 }
-function Nb(t, a, i, u, o) {
+function N9(t, a, i, u, o) {
   const f = Eg(u);
   return (
     // Rest Inferrable Right Means we delegate to TInferTupleResult to Generate a Result
-    Vf(f) ? Eb(t, f.name, gf(i, a), f.type) : be(i, (m, p) => Mb(t, a, m, p, u, o), () => Ce())
+    Vf(f) ? E9(t, f.name, gf(i, a), f.type) : be(i, (m, p) => M9(t, a, m, p, u, o), () => Ce())
   );
 }
-function Ob(t, a, i, u) {
-  return be(u, (o, f) => Nb(t, a, i, o, f), () => I(i.length, 0) ? ee(t) : Ce());
+function O9(t, a, i, u) {
+  return be(u, (o, f) => N9(t, a, i, o, f), () => I(i.length, 0) ? ee(t) : Ce());
 }
 function Mg(t, a, i, u) {
-  return Ob(t, a, i, u);
+  return O9(t, a, i, u);
 }
-function Lb(t, a, i) {
-  const u = zr(t, Dn([], []), i), o = jb(u);
+function L9(t, a, i) {
+  const u = zr(t, Dn([], []), i), o = j9(u);
   return Mg(t, o, gf(a, o), gf(u, o));
 }
 function Ng(t, a, i) {
   const u = Ag(i);
   return Vf(u) ? jg(t, u.name, a, u.type) : be(a, (o, f) => jt(Ve(t, o, i), (m) => Ng(m, f, i), () => Ce()), () => ee(t));
 }
-function Rb(t, a, i) {
+function R9(t, a, i) {
   const u = zr(t, Dn([], []), a);
-  return qt(i) ? Lb(t, u, i.items) : pn(i) ? Ng(t, u, i.items) : ht(t, ra(u), i);
+  return qt(i) ? L9(t, u, i.items) : pn(i) ? Ng(t, u, i.items) : ht(t, ra(u), i);
 }
-function wb(t, a, i) {
+function w9(t, a, i) {
   return Cs(i) || ig(i) ? ee(t) : ht(t, a, i);
 }
 function Og(t, a, i) {
@@ -16176,36 +16176,36 @@ function Og(t, a, i) {
 function vf(t, a, i) {
   return be(a, (u, o) => jt(Og(t, u, i), (f) => vf(f, o, i), () => Ce()), () => ee(t));
 }
-function Db(t, a, i) {
+function D9(t, a, i) {
   const u = Ag(i);
   return Vf(u) ? jg(t, u.name, a, u.type) : Ae(i) ? vf(t, a, i.anyOf) : vf(t, a, [i]);
 }
-function zb(t, a, i) {
+function z9(t, a, i) {
   return hn(i) ? ht(t, a, i) : mn(i) || Cn(i) ? ee(t) : Ce();
 }
-function _b(t, a, i) {
+function _9(t, a, i) {
   return Cs(i) ? ee(t) : ht(t, a, i);
 }
 function Ve(t, a, i) {
-  return mn(a) ? q9(t, a, i) : pn(a) ? F9(t, a, a.items, i) : gs(a) ? $9(t, a, i) : Mr(a) ? V9(t, a, i) : aa(a) ? Z9(t, a.parameters, a.instanceType, i) : xn(a) ? Q9(t, a.if, a.then, a.else, i) : Ia(a) ? P9(t, a.enum, i) : la(a) ? J9(t, a.parameters, a.returnType, i) : ci(a) ? W9(t, a, i) : bt(a) ? eb(t, a.allOf, i) : ct(a) ? ib(t, a, i) : Sr(a) ? rb(t, a, i) : D0(a) ? ub(t, a, i) : ia(a) ? sb(t, a, i) : Mt(a) ? vb(t, a.properties, i) : qa(a) ? Cb(t, mi(a), gl(a), i) : fi(a) ? Sb(t, a, i) : _0(a) ? xb(t, a, i) : Tn(a) ? Tb(t, a.pattern, i) : qt(a) ? Rb(t, a.items, i) : ig(a) ? wb(t, a, i) : Ae(a) ? Db(t, a.anyOf, i) : Cn(a) ? zb(t, a, i) : Cs(a) ? _b(t, a, i) : Ce();
+  return mn(a) ? qb(t, a, i) : pn(a) ? Fb(t, a, a.items, i) : gs(a) ? $b(t, a, i) : Mr(a) ? Vb(t, a, i) : aa(a) ? Zb(t, a.parameters, a.instanceType, i) : xn(a) ? Qb(t, a.if, a.then, a.else, i) : Ia(a) ? Pb(t, a.enum, i) : la(a) ? Jb(t, a.parameters, a.returnType, i) : ci(a) ? Wb(t, a, i) : bt(a) ? e9(t, a.allOf, i) : ct(a) ? i9(t, a, i) : Sr(a) ? r9(t, a, i) : D0(a) ? u9(t, a, i) : ia(a) ? s9(t, a, i) : Mt(a) ? v9(t, a.properties, i) : qa(a) ? C9(t, mi(a), gl(a), i) : fi(a) ? S9(t, a, i) : _0(a) ? x9(t, a, i) : Tn(a) ? T9(t, a.pattern, i) : qt(a) ? R9(t, a.items, i) : ig(a) ? w9(t, a, i) : Ae(a) ? D9(t, a.anyOf, i) : Cn(a) ? z9(t, a, i) : Cs(a) ? _9(t, a, i) : Ce();
 }
-function kb(t, a) {
+function k9(t, a) {
   return Gt([...t, Se(a)]);
 }
-function Ub(t, a, i) {
-  return Xe(t) ? de(kb(t, a), {}, i) : Bb(t, a, i);
+function U9(t, a, i) {
+  return Xe(t) ? de(k9(t, a), {}, i) : B9(t, a, i);
 }
-function Hb(t, a, i, u, o) {
+function H9(t, a, i, u, o) {
   const f = ea(t, a, i), m = ed(t, a, u);
-  return Ub(f, m, o);
+  return U9(f, m, o);
 }
-function Bb(t, a, i = {}) {
+function B9(t, a, i = {}) {
   return Ye("Interface", [t, a], i);
 }
 function Yf(t) {
   return _a(t) && nt(t, "action") && I(t.action, "Interface");
 }
-function Ib(t, a, i) {
+function I9(t, a, i) {
   return t.includes(i) ? !0 : Tr([...t, i], a, a[i]);
 }
 function Bp(t, a, i) {
@@ -16216,19 +16216,19 @@ function ol(t, a, i) {
   return be(i, (u, o) => Tr(t, a, u) ? !0 : ol(t, a, o), () => !1);
 }
 function Tr(t, a, i) {
-  return On(i) ? Ib(t, a, i.$ref) : pn(i) ? Tr(t, a, i.items) : aa(i) ? ol(t, a, [...i.parameters, i.instanceType]) : la(i) ? ol(t, a, [...i.parameters, i.returnType]) : Yf(i) ? Bp(t, a, i.parameters[1]) : bt(i) ? ol(t, a, i.allOf) : Mt(i) ? Bp(t, a, i.properties) : Ae(i) ? ol(t, a, i.anyOf) : qt(i) ? ol(t, a, i.items) : qa(i) ? Tr(t, a, gl(i)) : !1;
+  return On(i) ? I9(t, a, i.$ref) : pn(i) ? Tr(t, a, i.items) : aa(i) ? ol(t, a, [...i.parameters, i.instanceType]) : la(i) ? ol(t, a, [...i.parameters, i.returnType]) : Yf(i) ? Bp(t, a, i.parameters[1]) : bt(i) ? ol(t, a, i.allOf) : Mt(i) ? Bp(t, a, i.properties) : Ae(i) ? ol(t, a, i.anyOf) : qt(i) ? ol(t, a, i.items) : qa(i) ? Tr(t, a, gl(i)) : !1;
 }
-function qb(t, a, i) {
+function q9(t, a, i) {
   return Tr(t, a, i);
 }
-function Gb(t, a) {
-  return a.reduce((i, u) => qb([u], t, t[u]) ? [...i, u] : i, []);
+function G9(t, a) {
+  return a.reduce((i, u) => q9([u], t, t[u]) ? [...i, u] : i, []);
 }
-function Fb(t) {
+function F9(t) {
   const a = O0(t);
-  return Gb(t, a);
+  return G9(t, a);
 }
-function $b(t, a, i) {
+function $9(t, a, i) {
   return i.includes(a) ? i : a in t ? Er(t, t[a], [...i, a]) : Rn();
 }
 function Ip(t, a, i) {
@@ -16239,41 +16239,41 @@ function ai(t, a, i) {
   return a.reduce((u, o) => Er(t, o, u), i);
 }
 function Er(t, a, i) {
-  return On(a) ? $b(t, a.$ref, i) : pn(a) ? Er(t, a.items, i) : aa(a) ? ai(t, [...a.parameters, a.instanceType], i) : la(a) ? ai(t, [...a.parameters, a.returnType], i) : Yf(a) ? Ip(t, a.parameters[1], i) : bt(a) ? ai(t, a.allOf, i) : Mt(a) ? Ip(t, a.properties, i) : Ae(a) ? ai(t, a.anyOf, i) : qt(a) ? ai(t, a.items, i) : qa(a) ? Er(t, gl(a), i) : i;
+  return On(a) ? $9(t, a.$ref, i) : pn(a) ? Er(t, a.items, i) : aa(a) ? ai(t, [...a.parameters, a.instanceType], i) : la(a) ? ai(t, [...a.parameters, a.returnType], i) : Yf(a) ? Ip(t, a.parameters[1], i) : bt(a) ? ai(t, a.allOf, i) : Mt(a) ? Ip(t, a.properties, i) : Ae(a) ? ai(t, a.anyOf, i) : qt(a) ? ai(t, a.items, i) : qa(a) ? Er(t, gl(a), i) : i;
 }
-function Vb(t, a, i) {
+function V9(t, a, i) {
   return Er(t, i, [a]);
 }
-function Kb(t) {
+function K9(t) {
   return D4();
 }
-function Yb(t) {
+function Y9(t) {
   return De(t).reduce((a, i) => ({ ...a, [i]: cl(t[i]) }), {});
 }
 function fr(t) {
   return t.reduce((a, i) => [...a, cl(i)], []);
 }
 function cl(t) {
-  return On(t) ? Kb(t.$ref) : pn(t) ? fn(cl(t.items), M0(t)) : aa(t) ? Hf(fr(t.parameters), cl(t.instanceType)) : la(t) ? Bf(fr(t.parameters), cl(t.returnType)) : bt(t) ? jr(fr(t.allOf)) : Mt(t) ? Se(Yb(t.properties)) : qa(t) ? ag(lg(t), cl(gl(t))) : Ae(t) ? Ie(fr(t.anyOf)) : qt(t) ? ra(fr(t.items)) : t;
+  return On(t) ? K9(t.$ref) : pn(t) ? fn(cl(t.items), M0(t)) : aa(t) ? Hf(fr(t.parameters), cl(t.instanceType)) : la(t) ? Bf(fr(t.parameters), cl(t.returnType)) : bt(t) ? jr(fr(t.allOf)) : Mt(t) ? Se(Y9(t.properties)) : qa(t) ? ag(lg(t), cl(gl(t))) : Ae(t) ? Ie(fr(t.anyOf)) : qt(t) ? ra(fr(t.items)) : t;
 }
-function Xb(t, a) {
+function X9(t, a) {
   return a in t ? cl(t[a]) : hs();
 }
-function Zb(t) {
-  return Xb(t.$defs, t.$ref);
+function Z9(t) {
+  return X9(t.$defs, t.$ref);
 }
-function Qb(t, a, i) {
+function Q9(t, a, i) {
   const u = ea(t, Dn([], []), a), o = ed({}, Dn([], []), i);
   return Gt([...u, Se(o)]);
 }
-function Pb(t, a) {
+function P9(t, a) {
   return De(t).filter((u) => a.includes(u)).reduce((u, o) => {
-    const f = t[o], m = Yf(f) ? Qb(t, f.parameters[0], f.parameters[1]) : f;
+    const f = t[o], m = Yf(f) ? Q9(t, f.parameters[0], f.parameters[1]) : f;
     return { ...u, [o]: m };
   }, {});
 }
-function Jb(t, a, i) {
-  const u = Vb(t, a, i), o = Pb(t, u);
+function J9(t, a, i) {
+  const u = V9(t, a, i), o = P9(t, u);
   return ps(o, a);
 }
 function Lg(t, a) {
@@ -16283,7 +16283,7 @@ function Lr(t, a) {
   return Lg(t, a);
 }
 function qp(t) {
-  return Ba(t) ? Zb(t) : H4(t) ? hs() : t;
+  return Ba(t) ? Z9(t) : H4(t) ? hs() : t;
 }
 function Ua(t, a, i) {
   const u = qp(a), o = qp(i);
@@ -16300,7 +16300,7 @@ function yf(t, a, i = [], u = a) {
     return I(m, Zf) || I(m, Xf) ? u : I(m, Rg) ? yf(t, f, [...i, o], u) : yf(t, f, i, u);
   }, () => [...i, t]);
 }
-function Wb(t, a, i) {
+function W9(t, a, i) {
   const u = hl(t);
   return mn(u) ? [u] : (
     // terminate (always the most broad)
@@ -16317,7 +16317,7 @@ function Wb(t, a, i) {
   );
 }
 function ns(t, a = []) {
-  return be(t, (i, u) => Wb(i, u, a), () => a);
+  return be(t, (i, u) => W9(i, u, a), () => a);
 }
 function zg(t) {
   const a = ns(t);
@@ -16834,14 +16834,14 @@ function p7(t, a, i, u, o, f, m) {
 }
 function g7(t, a, i) {
   const u = Ot(t, a);
-  return De(a).filter((f) => i.includes(f)).reduce((f, m) => ({ ...f, [m]: Jb(u, m, a[m]) }), {});
+  return De(a).filter((f) => i.includes(f)).reduce((f, m) => ({ ...f, [m]: J9(u, m, a[m]) }), {});
 }
 function v7(t, a, i) {
   const u = Ot(t, a);
   return De(a).filter((f) => !i.includes(f)).reduce((f, m) => ({ ...f, [m]: Y(u, Dn([], []), a[m]) }), {});
 }
 function y7(t, a, i) {
-  const u = Fb(a), o = g7(t, a, u), f = v7(t, a, u), m = { ...o, ...f };
+  const u = F9(a), o = g7(t, a, u), f = v7(t, a, u), m = { ...o, ...f };
   return de(m, {}, i);
 }
 function b7(t, a, i, u) {
@@ -17075,7 +17075,7 @@ function CC(t, a, i, u, o) {
     // Modifiers
     I(i, "AddImmutable") ? TC(t, a, u[0], o) : I(i, "RemoveImmutable") ? j6(t, a, u[0], o) : I(i, "AddReadonly") ? M4(t, a, u[0], o) : I(i, "RemoveReadonly") ? o5(t, a, u[0], o) : I(i, "AddOptional") ? O4(t, a, u[0], o) : I(i, "RemoveOptional") ? d5(t, a, u[0], o) : (
       // Actions
-      I(i, "Capitalize") ? F6(t, a, u[0], o) : I(i, "Conditional") ? Q6(t, a, u[0], u[1], u[2], u[3], o) : I(i, "ConstructorParameters") ? e8(t, a, u[0], o) : I(i, "Evaluate") ? t6(t, a, u[0], o) : I(i, "Exclude") ? n8(t, a, u[0], u[1], o) : I(i, "Extract") ? u8(t, a, u[0], u[1], o) : I(i, "Index") ? q8(t, a, u[0], u[1], o) : I(i, "InstanceType") ? V8(t, a, u[0], o) : I(i, "Interface") ? Hb(t, a, u[0], u[1], o) : I(i, "KeyOf") ? n7(t, a, u[0], o) : I(i, "Lowercase") ? $6(t, a, u[0], o) : I(i, "Mapped") ? p7(t, a, u[0], u[1], u[2], u[3], o) : I(i, "Module") ? b7(t, a, u[0], o) : I(i, "NonNullable") ? T7(t, a, u[0], o) : I(i, "Pick") ? V7(t, a, u[0], u[1], o) : I(i, "Parameters") ? w7(t, a, u[0], o) : I(i, "Partial") ? I7(t, a, u[0], o) : I(i, "Omit") ? N7(t, a, u[0], u[1], o) : I(i, "ReadonlyObject") ? tC(t, a, u[0], o) : I(i, "Record") ? B5(t, a, u[0], u[1], o) : I(i, "Required") ? cC(t, a, u[0], o) : I(i, "ReturnType") ? hC(t, a, u[0], o) : I(i, "TemplateLiteral") ? w9(t, a, u[0], o) : I(i, "Uncapitalize") ? V6(t, a, u[0], o) : I(i, "Uppercase") ? K6(t, a, u[0], o) : I(i, "With") ? vC(t, a, u[0], u[1]) : Ye(i, u, o)
+      I(i, "Capitalize") ? F6(t, a, u[0], o) : I(i, "Conditional") ? Q6(t, a, u[0], u[1], u[2], u[3], o) : I(i, "ConstructorParameters") ? e8(t, a, u[0], o) : I(i, "Evaluate") ? t6(t, a, u[0], o) : I(i, "Exclude") ? n8(t, a, u[0], u[1], o) : I(i, "Extract") ? u8(t, a, u[0], u[1], o) : I(i, "Index") ? q8(t, a, u[0], u[1], o) : I(i, "InstanceType") ? V8(t, a, u[0], o) : I(i, "Interface") ? H9(t, a, u[0], u[1], o) : I(i, "KeyOf") ? n7(t, a, u[0], o) : I(i, "Lowercase") ? $6(t, a, u[0], o) : I(i, "Mapped") ? p7(t, a, u[0], u[1], u[2], u[3], o) : I(i, "Module") ? b7(t, a, u[0], o) : I(i, "NonNullable") ? T7(t, a, u[0], o) : I(i, "Pick") ? V7(t, a, u[0], u[1], o) : I(i, "Parameters") ? w7(t, a, u[0], o) : I(i, "Partial") ? I7(t, a, u[0], o) : I(i, "Omit") ? N7(t, a, u[0], u[1], o) : I(i, "ReadonlyObject") ? tC(t, a, u[0], o) : I(i, "Record") ? B5(t, a, u[0], u[1], o) : I(i, "Required") ? cC(t, a, u[0], o) : I(i, "ReturnType") ? hC(t, a, u[0], o) : I(i, "TemplateLiteral") ? wb(t, a, u[0], o) : I(i, "Uncapitalize") ? V6(t, a, u[0], o) : I(i, "Uppercase") ? K6(t, a, u[0], o) : I(i, "With") ? vC(t, a, u[0], u[1]) : Ye(i, u, o)
     )
   );
 }
@@ -19214,6 +19214,11 @@ const qT = `
 .composer-shell .prompt-box { box-shadow: none; }
 .composer-shell textarea { color: var(--text); }
 .composer-shell textarea::placeholder { color: var(--text-faint); }
+.composer-model-select {
+  height: 26px; padding: 0 6px; border: .5px solid var(--composer-border); border-radius: 7px;
+  background: var(--control-surface); color: var(--text-secondary); font-size: 11px; cursor: pointer;
+}
+.composer-model-select:hover { color: var(--text); }
 .composer-shell .send-button {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
   border: 0; border-radius: 50%; cursor: pointer;
@@ -19268,20 +19273,20 @@ function GT() {
   );
 }
 function FT(t) {
-  const { state: a, onChange: i, onSend: u } = t, o = R.useRef(null);
+  const { state: a, onChange: i, onSend: u, onModelChange: o } = t, f = R.useRef(null);
   R.useEffect(() => {
-    const m = o.current;
-    m && (m.style.height = "auto", m.style.height = Math.min(m.scrollHeight + 1, 132) + "px");
+    const p = f.current;
+    p && (p.style.height = "auto", p.style.height = Math.min(p.scrollHeight + 1, 132) + "px");
   }, [a.value]);
-  const f = () => {
+  const m = () => {
     a.disabled || !a.value.trim() || u();
   };
   return R.createElement(
     "form",
     {
       className: "composer composer-shell",
-      onSubmit: (m) => {
-        m.preventDefault(), f();
+      onSubmit: (p) => {
+        p.preventDefault(), m();
       }
     },
     R.createElement(
@@ -19294,15 +19299,15 @@ function FT(t) {
           "div",
           { className: "prompt-box-editor" },
           R.createElement("textarea", {
-            ref: o,
+            ref: f,
             rows: 1,
             value: a.value,
             disabled: a.disabled,
             placeholder: a.placeholder,
             "aria-label": a.placeholder,
-            onChange: (m) => i(m.target.value),
-            onKeyDown: (m) => {
-              m.key !== "Enter" || m.shiftKey || m.nativeEvent.isComposing || (m.preventDefault(), f());
+            onChange: (p) => i(p.target.value),
+            onKeyDown: (p) => {
+              p.key !== "Enter" || p.shiftKey || p.nativeEvent.isComposing || (p.preventDefault(), m());
             }
           })
         )
@@ -19310,7 +19315,21 @@ function FT(t) {
       R.createElement(
         "div",
         { className: "prompt-box-toolbar" },
-        R.createElement("div", { className: "prompt-box-leading" }),
+        R.createElement(
+          "div",
+          { className: "prompt-box-leading" },
+          a.models.length > 1 ? R.createElement(
+            "select",
+            {
+              className: "composer-model-select",
+              value: a.model,
+              title: "模型档位",
+              "aria-label": "模型档位",
+              onChange: (p) => o(p.target.value)
+            },
+            a.models.map((p) => R.createElement("option", { key: p.key, value: p.key }, p.label))
+          ) : null
+        ),
         R.createElement(
           "div",
           { className: "prompt-box-actions" },
@@ -19330,7 +19349,13 @@ function VT(t, a) {
   const u = N2(t, a.cssUrl);
   let o = u.querySelector(".composer-host");
   o || (o = document.createElement("div"), o.className = "composer-host", u.appendChild(o));
-  let f = { value: "", disabled: !1, placeholder: a.placeholder ?? "问点什么，回车发送" };
+  let f = {
+    value: "",
+    disabled: !1,
+    placeholder: a.placeholder ?? "问点什么，回车发送",
+    models: [],
+    model: ""
+  };
   const m = v0.createRoot(o), p = () => {
     m.render(
       R.createElement(FT, {
@@ -19341,6 +19366,9 @@ function VT(t, a) {
         onSend: () => {
           const g = f.value;
           f = { ...f, value: "" }, p(), a.onSend(g);
+        },
+        onModelChange: (g) => {
+          f = { ...f, model: g }, p(), a.onModelChange?.(g);
         }
       })
     );
@@ -19352,6 +19380,9 @@ function VT(t, a) {
     },
     setPlaceholder: (g) => {
       f.placeholder !== g && (f = { ...f, placeholder: g }, p());
+    },
+    setModels: (g, b) => {
+      f = { ...f, models: g, model: b || g[0]?.key || "" }, p();
     },
     clear: () => {
       f = { ...f, value: "" }, p();

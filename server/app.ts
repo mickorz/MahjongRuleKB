@@ -22,6 +22,7 @@ import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { READ_ONLY_TOOLS } from "../studio/assistant/tools.ts";
 import { keywordOf, runAssistant, type ChatMessage } from "../studio/assistant/runtime.ts";
+import { loadModelTiers } from "../studio/generate/model-tiers.ts";
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../studio/assistant/llm-client.ts";
 import { getConfig } from "../studio/query/configs.ts";
 import { searchRules } from "../studio/query/rules.ts";
@@ -52,6 +53,7 @@ export type ApiRoute =
   | { kind: "revisions"; variant: string }
   | { kind: "revision-diff"; variant: string; revisionId: string }
   | { kind: "gallery" }
+  | { kind: "assistant-models" }
   | { kind: "chat-widget"; name: "chat-lib.js" | "chat-lib.css" }
   | { kind: "fonts-css" }
   | { kind: "font-file"; name: string }
@@ -65,6 +67,7 @@ const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget
 export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/" || pathname === "/index.html") return { kind: "index" };
   if (pathname === "/gallery" || pathname === "/gallery.html") return { kind: "gallery" };
+  if (pathname === "/api/assistant/models") return { kind: "assistant-models" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
   if (pathname === "/fonts.css") return { kind: "fonts-css" };
@@ -258,6 +261,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       } catch (e) {
         return json(res, 404, { error: "revision_not_found", message: (e as Error).message });
       }
+    }
+    if (route.kind === "assistant-models") {
+      return assistantModels(res);
     }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -562,6 +568,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   const title = typeof body.title === "string" ? body.title : undefined;
   const excerpt = typeof body.excerpt === "string" ? body.excerpt.slice(0, 60000) : undefined;
+  const tier = typeof body.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(body.tier) ? body.tier : undefined;
   const sessionId = typeof body.session_id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(body.session_id)
     ? body.session_id
     : `AS-${Date.now().toString(36)}`;
@@ -584,7 +591,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   let client;
   try {
-    client = createChatClient(resolveChatModel());
+    client = createChatClient(resolveChatModel(tier));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable", message: e.message });
@@ -629,6 +636,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         variant,
         session_id: sessionId,
         model: client.model,
+        tier: (client as { tier?: string }).tier,
         text: result.text,
         claims: result.claims,
         grounded: result.grounded,
@@ -643,6 +651,23 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
       logAssistant(502, { error: "assistant_failed", message: e.message.slice(0, 200) });
       return json(res, 502, { error: "assistant_failed", message: e.message });
     });
+}
+
+/**
+ * GET /api/assistant/models：可选的模型档位（界面里的档位下拉用）。
+ * 只暴露档位名、实际模型与可用性，不暴露 key / baseUrl。
+ */
+function assistantModels(res: ServerResponse): void {
+  const file = loadModelTiers(process.cwd());
+  const items = Object.keys(file.tiers).map((key) => {
+    try {
+      const config = resolveChatModel(key);
+      return { key, model: config.model, available: true };
+    } catch {
+      return { key, model: null, available: false };
+    }
+  });
+  json(res, 200, { tiers: items, default: file.default ?? "fast" });
 }
 
 /**
@@ -664,6 +689,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   const title = typeof body.title === "string" ? body.title : undefined;
   const excerpt = typeof body.excerpt === "string" ? body.excerpt.slice(0, 60000) : undefined;
+  const tier = typeof body.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(body.tier) ? body.tier : undefined;
   const sessionId = typeof body.session_id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(body.session_id)
     ? body.session_id
     : `AS-${Date.now().toString(36)}`;
@@ -686,7 +712,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   let client;
   try {
-    client = createChatClient(resolveChatModel());
+    client = createChatClient(resolveChatModel(tier));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable" });
@@ -706,7 +732,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
 `);
   };
-  send({ type: "start", session_id: sessionId, model: client.model });
+  send({ type: "start", session_id: sessionId, model: client.model, tier: (client as { tier?: string }).tier });
 
   const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
@@ -745,6 +771,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         variant,
         session_id: sessionId,
         model: client.model,
+        tier: (client as { tier?: string }).tier,
         text: result.text,
         claims: result.claims,
         grounded: result.grounded,

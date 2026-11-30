@@ -652,6 +652,7 @@ export function baseStyles(): string {
 interface WidgetComposerHandle {
   setDisabled: (disabled: boolean) => void;
   setPlaceholder: (text: string) => void;
+  setModels: (models: Array<{ key: string; label: string }>, current: string) => void;
   clear: () => void;
   focus: () => void;
 }
@@ -945,6 +946,7 @@ const asst = {
   messages: [],
   // 流式进行中的那一轮：{ question, startedAt, tools: [{name, ok, code}] }
   live: null,
+  tier: null, // 模型档位：null = 按默认 fast
   editMode: false,
   busy: false,
   mode: "floating", // floating | docked
@@ -958,6 +960,7 @@ function asstSave() {
   try {
     localStorage.setItem(ASST_KEY, JSON.stringify({
       sessionId: asst.sessionId,
+      tier: asst.tier,
       mode: asst.mode,
       width: asst.width,
       height: asst.height,
@@ -974,6 +977,7 @@ function asstLoad() {
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (typeof saved.sessionId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(saved.sessionId)) asst.sessionId = saved.sessionId;
+    if (typeof saved.tier === "string" && /^[a-z0-9_-]{1,20}$/i.test(saved.tier)) asst.tier = saved.tier;
     if (saved.mode === "docked" || saved.mode === "floating") asst.mode = saved.mode;
     if (typeof saved.width === "number") asst.width = saved.width;
     if (typeof saved.height === "number") asst.height = saved.height;
@@ -1198,6 +1202,18 @@ function chatTurnsPayload() {
         timestamp: tool.at || live.startedAt + i,
       });
     });
+    if (live.text) {
+      // 流式正文：phase=final_answer 才会被当成回答渲染（进行中靠 status 走 shimmer）
+      items.push({
+        id: "live-answer",
+        turnId: "turn-live",
+        type: "agentMessage",
+        status: "inProgress",
+        phase: "final_answer",
+        text: live.text,
+        timestamp: Date.now(),
+      });
+    }
     turns.push({ id: "turn-live", conversationId: "conv-workbench", status: "inProgress", items });
   }
   return turns;
@@ -1228,13 +1244,35 @@ function composerHandle() {
   window.__xcComposerHandle = mountComposer(host, {
     cssUrl: "/chat-widget/chat-lib.css" + CHAT_WIDGET_V,
     placeholder: "问点什么，回车发送",
+    onModelChange: (key) => {
+      asst.tier = key;
+      asstSave();
+      toast("模型档位：" + key);
+    },
     onSend: (text) => {
       const value = String(text || "").trim();
       if (!value) return;
       if (asst.editMode) asstPropose(value); else asstAsk(value);
     },
   });
+  loadAssistantModels();
   return window.__xcComposerHandle;
+}
+
+/** 档位列表来自服务端（档位名 → 实际模型），选中的档位随请求带上 */
+async function loadAssistantModels() {
+  const composer = window.__xcComposerHandle;
+  if (!composer) return;
+  try {
+    const res = await fetch("/api/assistant/models");
+    if (!res.ok) return;
+    const data = await res.json();
+    const tiers = Array.isArray(data.tiers) ? data.tiers.filter((t) => t && t.available && t.key) : [];
+    if (tiers.length === 0) return;
+    const current = asst.tier && tiers.some((t) => t.key === asst.tier) ? asst.tier : (data.default || tiers[0].key);
+    asst.tier = current;
+    composer.setModels(tiers.map((t) => ({ key: t.key, label: t.key })), current);
+  } catch {}
 }
 
 /** 用预构建聊天框渲染整个会话；返回 false 表示不可用（调用方回退） */
@@ -1468,7 +1506,7 @@ async function asstPropose(text) {
     const res = await fetch("/api/assistant/edit", {
       method: "POST",
       headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
-      body: JSON.stringify({ variant: currentVariant, instruction, session_id: asstEnsureSession() }),
+      body: JSON.stringify({ variant: currentVariant, instruction, session_id: asstEnsureSession(), ...(asst.tier ? { tier: asst.tier } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1532,6 +1570,17 @@ async function asstApplyProposal(proposal, card) {
   }
 }
 
+/** 流式期间的重渲染节流：一帧最多一次，避免每个 token 都重建整棵时间线 */
+let liveRenderQueued = false;
+function scheduleLiveRender() {
+  if (liveRenderQueued) return;
+  liveRenderQueued = true;
+  setTimeout(() => {
+    liveRenderQueued = false;
+    if (asst.live) asstRender();
+  }, 80);
+}
+
 /** 逐帧读 SSE：把 data: {...} 块交给 onEvent */
 async function readSse(res, onEvent) {
   const reader = res.body.getReader();
@@ -1570,7 +1619,7 @@ async function asstAsk(text) {
   const sendHtml = send.innerHTML;
   const startedAt = Date.now();
   // 流式：先把这一轮登记成 inProgress，工具一跑就在时间线上冒出来
-  asst.live = { question: content, startedAt, tools: [] };
+  asst.live = { question: content, startedAt, tools: [], text: "" };
   asstRender();
   asstEl("asst-input").value = "";
   const composer = composerHandle();
@@ -1583,7 +1632,13 @@ async function asstAsk(text) {
   let assistantAt = 0;
   try {
     const ctx = asstContext();
-    const body = JSON.stringify({ variant: currentVariant, messages: asst.messages, session_id: asstEnsureSession(), ...ctx });
+    const body = JSON.stringify({
+      variant: currentVariant,
+      messages: asst.messages,
+      session_id: asstEnsureSession(),
+      ...(asst.tier ? { tier: asst.tier } : {}),
+      ...ctx,
+    });
     const res = await fetch("/api/assistant/stream", {
       method: "POST",
       headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
@@ -1613,12 +1668,17 @@ async function asstAsk(text) {
       } else if (event.type === "tool_end") {
         const slot = [...asst.live.tools].reverse().find((t) => t.name === event.name && t.ok === undefined);
         if (slot) Object.assign(slot, { ok: event.ok, code: event.code, ms: event.ms, at: Date.now() });
+      } else if (event.type === "text_delta") {
+        asst.live.text += String(event.text || "");
+      } else if (event.type === "text_reset") {
+        // 这一轮流出来的正文其实是在铺垫工具调用，丢掉
+        asst.live.text = "";
       } else if (event.type === "result") {
         result = event;
       } else if (event.type === "error") {
         result = { ok: false, message: event.message };
       }
-      asstRender();
+      scheduleLiveRender();
     });
 
     assistantAt = Date.now();
@@ -2257,6 +2317,7 @@ el("asst-mode").onclick = (ev) => { ev.stopPropagation(); asstToggleMode(); };
 el("asst-edit-mode").onclick = () => {
   asst.editMode = !asst.editMode;
   el("asst-edit-mode").setAttribute("aria-pressed", String(asst.editMode));
+  el("asst-edit-mode").title = asst.editMode ? "改稿模式：开" : "改稿模式：让助手给出改写提案";
   asstEl("asst-input").placeholder = asst.editMode ? "描述要怎么改，例如「把这段写得更简洁」" : "问点什么，回车发送";
   syncComposer();
   const liveComposer = composerHandle();

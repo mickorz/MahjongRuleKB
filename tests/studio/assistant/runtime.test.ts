@@ -413,3 +413,31 @@ describe("9) 流式进度事件", () => {
     expect(result.grounded).toBe(true);
   });
 });
+
+describe("10) 流式正文", () => {
+  it("chatStream 的正文逐字进事件，工具轮的正文被 text_reset 丢弃", async () => {
+    const events: Array<{ type: string; text?: string }> = [];
+    const streamClient: ChatClient = {
+      chat: async () => ({ content: "不应该被调用" }),
+      chatStream: async ({ onDelta }) => {
+        // 第一轮：先吐点字再决定调工具 → 前端应收到 text_reset
+        // 第二轮：纯正文
+        onDelta("让我查一下");
+        return streamRounds.shift() ?? { content: "" };
+      },
+    };
+    const streamRounds: ChatResponse[] = [
+      { tool_calls: [{ id: "c1", function: { name: "echo", arguments: "{}" } }] },
+      { content: answerWithClaims(["XS-R-TUODI"]) },
+    ];
+
+    const result = await runAssistant(
+      { messages: [{ role: "user", content: "x" }] },
+      { client: streamClient, tools: [echoTool("echo", 2)], onEvent: (event) => events.push(event) },
+    );
+
+    expect(events.some((e) => e.type === "text_delta" && e.text === "让我查一下")).toBe(true);
+    expect(events.some((e) => e.type === "text_reset")).toBe(true);
+    expect(result.grounded).toBe(true);
+  });
+});

@@ -63,6 +63,11 @@ const TOKENS = `
 .composer-shell .prompt-box { box-shadow: none; }
 .composer-shell textarea { color: var(--text); }
 .composer-shell textarea::placeholder { color: var(--text-faint); }
+.composer-model-select {
+  height: 26px; padding: 0 6px; border: .5px solid var(--composer-border); border-radius: 7px;
+  background: var(--control-surface); color: var(--text-secondary); font-size: 11px; cursor: pointer;
+}
+.composer-model-select:hover { color: var(--text); }
 .composer-shell .send-button {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
   border: 0; border-radius: 50%; cursor: pointer;
@@ -148,9 +153,15 @@ export function mountChat(
   return handle;
 }
 
+export interface ComposerModel {
+  key: string;
+  label: string;
+}
+
 export interface ComposerHandle {
   setDisabled: (disabled: boolean) => void;
   setPlaceholder: (text: string) => void;
+  setModels: (models: ComposerModel[], current: string) => void;
   clear: () => void;
   focus: () => void;
   dispose: () => void;
@@ -161,6 +172,8 @@ interface ComposerState {
   value: string;
   disabled: boolean;
   placeholder: string;
+  models: ComposerModel[];
+  model: string;
 }
 
 const composerMounted = new WeakMap<HTMLElement, ComposerHandle>();
@@ -174,8 +187,13 @@ function SendArrow() {
 }
 
 /** 参考项目输入框的外壳（.composer + .prompt-box），行为回调交给宿主 */
-function ChatComposer(props: { state: ComposerState; onChange: (value: string) => void; onSend: () => void }) {
-  const { state, onChange, onSend } = props;
+function ChatComposer(props: {
+  state: ComposerState;
+  onChange: (value: string) => void;
+  onSend: () => void;
+  onModelChange: (key: string) => void;
+}) {
+  const { state, onChange, onSend, onModelChange } = props;
   const areaRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useEffect(() => {
@@ -228,7 +246,23 @@ function ChatComposer(props: { state: ComposerState; onChange: (value: string) =
       React.createElement(
         "div",
         { className: "prompt-box-toolbar" },
-        React.createElement("div", { className: "prompt-box-leading" }),
+        React.createElement(
+          "div",
+          { className: "prompt-box-leading" },
+          state.models.length > 1
+            ? React.createElement(
+                "select",
+                {
+                  className: "composer-model-select",
+                  value: state.model,
+                  title: "模型档位",
+                  "aria-label": "模型档位",
+                  onChange: (event: React.ChangeEvent<HTMLSelectElement>) => onModelChange(event.target.value),
+                },
+                state.models.map((item) => React.createElement("option", { key: item.key, value: item.key }, item.label)),
+              )
+            : null,
+        ),
         React.createElement(
           "div",
           { className: "prompt-box-actions" },
@@ -249,7 +283,7 @@ function ChatComposer(props: { state: ComposerState; onChange: (value: string) =
  */
 export function mountComposer(
   el: HTMLElement,
-  options: { placeholder?: string; cssUrl?: string; onSend: (text: string) => void },
+  options: { placeholder?: string; cssUrl?: string; onSend: (text: string) => void; onModelChange?: (key: string) => void },
 ): ComposerHandle {
   const existing = composerMounted.get(el);
   if (existing) return existing;
@@ -262,7 +296,13 @@ export function mountComposer(
     shadow.appendChild(host);
   }
 
-  let state: ComposerState = { value: "", disabled: false, placeholder: options.placeholder ?? "问点什么，回车发送" };
+  let state: ComposerState = {
+    value: "",
+    disabled: false,
+    placeholder: options.placeholder ?? "问点什么，回车发送",
+    models: [],
+    model: "",
+  };
   const root = createRoot(host);
   const render = () => {
     root.render(
@@ -277,6 +317,11 @@ export function mountComposer(
           state = { ...state, value: "" };
           render();
           options.onSend(text);
+        },
+        onModelChange: (key) => {
+          state = { ...state, model: key };
+          render();
+          options.onModelChange?.(key);
         },
       }),
     );
@@ -293,6 +338,10 @@ export function mountComposer(
     setPlaceholder: (placeholder) => {
       if (state.placeholder === placeholder) return;
       state = { ...state, placeholder };
+      render();
+    },
+    setModels: (models, current) => {
+      state = { ...state, models, model: current || models[0]?.key || "" };
       render();
     },
     clear: () => {

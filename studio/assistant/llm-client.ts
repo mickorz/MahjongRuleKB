@@ -10,6 +10,8 @@ export interface ChatModelConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** 档位名：fast 等（用户可在界面里选） */
+  tier?: string;
 }
 
 export class ChatModelUnavailable extends Error {
@@ -19,10 +21,14 @@ export class ChatModelUnavailable extends Error {
   }
 }
 
-/** 依次尝试 fast → big → ultra，取第一个能解析出 provider 的模型 */
-export function resolveChatModel(): ChatModelConfig {
+/**
+ * 解析模型：给了档位就只用那一档（档位不可用时抛错，由界面提示换档）；
+ * 没给档位按 fast → big → ultra 依次尝试。
+ */
+export function resolveChatModel(preferredTier?: string): ChatModelConfig {
   const warnings: string[] = [];
-  for (const tier of ["fast", "big", "ultra"] as const) {
+  const order = preferredTier ? [preferredTier] : ["fast", "big", "ultra"];
+  for (const tier of order) {
     const resolved = resolveTierModel(tier);
     if (resolved.warning) warnings.push(resolved.warning);
     const modelString = resolved.model;
@@ -32,7 +38,7 @@ export function resolveChatModel(): ChatModelConfig {
     try {
       const config = resolveProviderConfig(modelString.slice(0, idx));
       if (config.baseUrl && config.apiKey) {
-        return { baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelString.slice(idx + 1) };
+        return { baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelString.slice(idx + 1), tier };
       }
     } catch {
       // 换下一档
@@ -71,9 +77,61 @@ export function toChatResponse(raw: RawResponse): ChatResponse {
 export function createChatClient(
   config: ChatModelConfig = resolveChatModel(),
   fetchImpl: typeof fetch = fetch,
-): ChatClient & { model: string } {
+): ChatClient & { model: string; tier?: string; chatStream?: (input: { messages: ChatMessage[]; tools?: unknown[]; onDelta: (text: string) => void }) => Promise<ChatResponse> } {
+  const endpoint = `${config.baseUrl.replace(/\/$/, "")}/chat/completions`;
   return {
     model: config.model,
+    tier: config.tier,
+    /** 流式：正文逐字吐给 onDelta；tool_calls 边到边拼，结束时一次性返回 */
+    async chatStream({ messages, tools, onDelta }) {
+      const body: Record<string, unknown> = {
+        model: config.model,
+        temperature: 0.2,
+        stream: true,
+        messages: messages.map(toWireMessage),
+      };
+      if (tools && tools.length > 0) {
+        body.tools = tools;
+        body.tool_choice = "auto";
+      }
+      const res = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok || !res.body) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`模型返回 ${res.status}：${text.slice(0, 300)}`);
+      }
+      const accumulator = createStreamAccumulator();
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const SEP = String.fromCharCode(10, 10);
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let cut = buffer.indexOf(SEP);
+        while (cut >= 0) {
+          const frame = buffer.slice(0, cut);
+          buffer = buffer.slice(cut + SEP.length);
+          for (const line of frame.split(String.fromCharCode(10))) {
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            try {
+              const added = accumulator.push(JSON.parse(payload) as RawStreamChunk);
+              if (added) onDelta(added);
+            } catch {
+              // 分片解析失败就跳过，不让单条坏数据打断整段回答
+            }
+          }
+          cut = buffer.indexOf(SEP);
+        }
+      }
+      return accumulator.finish();
+    },
     async chat({ messages, tools }) {
       const body: Record<string, unknown> = {
         model: config.model,
@@ -85,7 +143,7 @@ export function createChatClient(
         body.tool_choice = "auto";
       }
 
-      const res = await fetchImpl(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      const res = await fetchImpl(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
         body: JSON.stringify(body),
@@ -97,6 +155,49 @@ export function createChatClient(
       const raw = (await res.json()) as RawResponse;
       return toChatResponse(raw);
     },
+  };
+}
+
+interface RawStreamChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+    };
+  }>;
+}
+
+/** 把 OpenAI 兼容的流式分片拼成完整响应 */
+export function createStreamAccumulator() {
+  let content = "";
+  const calls = new Map<number, { id: string; name: string; args: string }>();
+  return {
+    push(chunk: RawStreamChunk): string {
+      const delta = chunk.choices?.[0]?.delta;
+      let added = "";
+      if (typeof delta?.content === "string" && delta.content.length > 0) {
+        content += delta.content;
+        added = delta.content;
+      }
+      for (const [index, call] of (delta?.tool_calls ?? []).entries()) {
+        const slot = call.index ?? index;
+        const current = calls.get(slot) ?? { id: call.id ?? `call_${slot}`, name: "", args: "" };
+        if (call.id) current.id = call.id;
+        if (call.function?.name) current.name += call.function.name;
+        if (call.function?.arguments) current.args += call.function.arguments;
+        calls.set(slot, current);
+      }
+      return added;
+    },
+    finish(): ChatResponse {
+      const toolCalls: ToolCall[] = [...calls.values()]
+        .filter((call) => call.name.length > 0)
+        .map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.args || "{}" } }));
+      return toolCalls.length > 0
+        ? { ...(content ? { content } : {}), tool_calls: toolCalls }
+        : { ...(content ? { content } : {}) };
+    },
+    content: () => content,
   };
 }
 

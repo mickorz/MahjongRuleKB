@@ -106,7 +106,7 @@ const AssetLoaderContext = React.createContext<((projectId: string, path: string
 
   // 4) 工作总结不使用「工作了 {{duration}}」前缀拼接「已完成」
   const LF2 = String.fromCharCode(10);
-  if (!src.includes("/* spike patch: 总结行直接给出终态 */")) {
+  if (!src.includes('display.durationMs < 1_000 ? "已完成"')) {
     const spanAnchor = '        <span>{t("timeline.workedFor", { duration: turnDuration(display) })}</span>' + LF2 + '        <ChevronRight className="work-chevron" size={13} />';
     if (!src.includes(spanAnchor)) throw new Error("patch 锚点缺失：work-activity 总结行");
     src = src.replace(
