@@ -5,8 +5,10 @@ import {
   applyMergeDecisions,
   assembleBatch,
   buildExtractionPrompt,
+  buildInterviewQuestions,
   parseModelJson,
   splitSourceIntoChunks,
+  toAskUserQuestionArgs,
 } from "../../../packages/studio-runtime/src/pipeline/extraction.ts";
 
 const H = "a".repeat(64);
@@ -234,5 +236,121 @@ describe("合并裁决", () => {
     const merged = applyMergeDecisions(batch, [[batch.requirements[0]!.requirement_id]]);
     expect(merged.requirements).toHaveLength(1);
     expect(merged.requirements[0]!.extraction_status).toBe("extracted");
+  });
+});
+
+describe("M4：提取 → 拷问串联", () => {
+  const base = {
+    changeId: "CHG-001",
+    variant: "tonglu",
+    sourceRecordId: "SRC-000001",
+    fileSha256: H,
+    idPrefix: "TL",
+  };
+
+  it("低置信需求生成「待澄清」问题", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [
+        {
+          statement: "某条不确定的规则表述",
+          category: "rule",
+          change_intent: "modify",
+          confidence: 0.3,
+          evidence: { heading_path: ["财神"], line_range: [3, 5], excerpt: "本局财神由翻牌确定。" },
+        },
+      ],
+    });
+    const drafts = buildInterviewQuestions(batch);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.header).toBe("待澄清");
+    expect(drafts[0]!.requirement_ids).toEqual(["TL-F-001"]);
+    expect(drafts[0]!.options.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("未映射需求生成「基座映射」问题", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [
+        {
+          statement: "本玩法新增一种结算方式",
+          category: "settlement",
+          change_intent: "modify",
+          base_rule_refs: [],
+          confidence: 0.9,
+          evidence: { line_range: [1, 2] },
+        },
+      ],
+    });
+    const drafts = buildInterviewQuestions(batch);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.header).toBe("基座映射");
+  });
+
+  it("未处理段落生成「范围确认」问题", () => {
+    const { batch } = assembleBatch({ ...base, items: [] });
+    const withUnhandled = {
+      ...batch,
+      unhandled_sections: [{ heading_path: ["附录 A"], reason: "属后续版本范围" }],
+    };
+    const drafts = buildInterviewQuestions(withUnhandled);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.header).toBe("范围确认");
+    expect(drafts[0]!.question).toContain("附录 A");
+  });
+
+  it("已有明确映射且高置信的需求不生成问题", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [
+        {
+          statement: "财神按翻牌确定",
+          category: "rule",
+          change_intent: "modify",
+          base_rule_refs: ["HJ-R-CAISHEN"],
+          confidence: 0.95,
+          evidence: { line_range: [1, 2] },
+        },
+      ],
+    });
+    expect(buildInterviewQuestions(batch)).toEqual([]);
+  });
+
+  it("maxQuestions 限制数量", () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      statement: `不确定的需求内容第 ${i} 条`,
+      category: "rule" as const,
+      change_intent: "modify" as const,
+      confidence: 0.2,
+      evidence: { line_range: [i, i + 1] as [number, number] },
+    }));
+    const { batch } = assembleBatch({ ...base, items });
+    expect(buildInterviewQuestions(batch, { maxQuestions: 3 })).toHaveLength(3);
+  });
+
+  it("转成 ask_user_question 参数时最多 4 题、header 截断到 16 字", () => {
+    const drafts = [
+      {
+        requirement_ids: [],
+        question: "q1",
+        header: "这是一个超级长的标题超过十六个字符限制了吧",
+        options: [
+          { label: "A", description: "a" },
+          { label: "B", description: "b" },
+        ],
+      },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        requirement_ids: [],
+        question: `q${i + 2}`,
+        header: "短",
+        options: [
+          { label: "A", description: "a" },
+          { label: "B", description: "b" },
+        ],
+      })),
+    ];
+    const args = toAskUserQuestionArgs(drafts);
+    expect(args.questions).toHaveLength(4);
+    expect(args.questions[0]!.header.length).toBeLessThanOrEqual(16);
   });
 });

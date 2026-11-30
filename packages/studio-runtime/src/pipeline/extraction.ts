@@ -261,3 +261,93 @@ export function applyMergeDecisions(
   const rest = batch.requirements.filter((r) => !mergedIds.has(r.requirement_id));
   return { ...batch, requirements: [...rest, ...merged] };
 }
+
+// ── FR-4 串联：从提取结果生成拷问问题清单（纯函数） ──
+
+export interface InterviewQuestionDraft {
+  /** 关联的原子需求（问题解决后回填决策用） */
+  requirement_ids: string[];
+  question: string;
+  header: string;
+  options: Array<{ label: string; description: string }>;
+  multiSelect?: boolean;
+}
+
+/**
+ * 从提取批次生成拷问问题清单。
+ *
+ * 三类来源（对应 v1.2 FR-3.3 的三类问题统计）：
+ * 1. 低置信需求（confidence < 0.5 或 change_intent=unknown）→ 问「这条原文到底是什么意思」
+ * 2. 未映射需求（有明确 intent 但没匹配到基座卡）→ 问「这是沿用/修改/新增哪张基座卡」
+ * 3. 未处理段落（unhandled_sections）→ 问「这段要不要纳入本期范围」
+ *
+ * 只产问题草稿，不做判定；问题最终由人工回答。
+ */
+export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQuestions?: number } = {}): InterviewQuestionDraft[] {
+  const maxQuestions = options.maxQuestions ?? 8;
+  const out: InterviewQuestionDraft[] = [];
+
+  // 1) 低置信 / 意图不明
+  for (const req of batch.requirements) {
+    if (out.length >= maxQuestions) break;
+    if (req.confidence >= 0.5 && req.change_intent !== "unknown") continue;
+    out.push({
+      requirement_ids: [req.requirement_id],
+      header: "待澄清",
+      question: `原文「${req.evidence_anchor.excerpt.slice(0, 80)}」这条需求，本玩法应如何处理？`,
+      options: [
+        { label: "沿用杭州", description: `该条与基座一致，不需要改动${req.base_rule_refs.length > 0 ? `（${req.base_rule_refs[0]}）` : ""}` },
+        { label: "修改杭州", description: "本玩法改变了这条规则的条件或结果" },
+        { label: "本玩法不适用", description: "本玩法没有这个机制，需说明理由" },
+        { label: "原文写错了", description: "该条表述有误，需要补充或重写" },
+      ],
+    });
+  }
+
+  // 2) 未映射
+  for (const req of batch.requirements) {
+    if (out.length >= maxQuestions) break;
+    if (req.base_rule_refs.length > 0 || req.change_intent === "add" || req.change_intent === "unknown") continue;
+    out.push({
+      requirement_ids: [req.requirement_id],
+      header: "基座映射",
+      question: `「${req.statement.slice(0, 60)}」对应杭州的哪条规则？`,
+      options: [
+        { label: "新增规则", description: "杭州没有对应规则，这是本玩法独有" },
+        { label: "我指定基座卡", description: "我会给出具体的基座卡 ID" },
+        { label: "暂不确定", description: "先记为未决，后续裁决" },
+      ],
+    });
+  }
+
+  // 3) 未处理段落
+  for (const section of batch.unhandled_sections) {
+    if (out.length >= maxQuestions) break;
+    out.push({
+      requirement_ids: [],
+      header: "范围确认",
+      question: `原文「${section.heading_path.join(" > ")}」这段没有提取出原子需求（原因：${section.reason}）。本期是否纳入？`,
+      options: [
+        { label: "本期不做", description: "属于后续版本范围，暂不处理" },
+        { label: "本期要做", description: "需要补充提取，我会再给一次说明" },
+      ],
+    });
+  }
+
+  return out;
+}
+
+/** 把问题草稿转成 ask_user_question 的参数形状（供 runtime 直接使用） */
+export function toAskUserQuestionArgs(drafts: readonly InterviewQuestionDraft[]): {
+  questions: Array<{ question: string; header: string; options: Array<{ label: string; description: string }>; multiSelect?: boolean }>;
+} {
+  return {
+    questions: drafts.slice(0, 4).map((d) => ({
+      question: d.question,
+      // header 上限 16 字符，超长截断避免整批被 Schema 拒绝
+      header: d.header.slice(0, 16),
+      options: d.options.slice(0, 4),
+      ...(d.multiSelect ? { multiSelect: true } : {}),
+    })),
+  };
+}
