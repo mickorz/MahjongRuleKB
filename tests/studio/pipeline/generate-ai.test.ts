@@ -14,8 +14,9 @@ import { generateDocumentWithProvider } from "../../../packages/studio-runtime/s
 import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { planChapters } from "../../../packages/studio-runtime/src/pipeline/plan.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 const outline = buildHangzhouOutline(ruleset);
 const plans = planChapters(ruleset, outline);
 

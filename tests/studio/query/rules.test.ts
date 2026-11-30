@@ -15,8 +15,11 @@ import {
   searchRules,
 } from "../../../packages/studio-runtime/src/query/rules.ts";
 import type { RuleMeta } from "../../../packages/schema/src/rule.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时本文件整体跳过
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 
 const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
   if (!result.ok) throw new Error(`期望成功，实际失败：${JSON.stringify(result)}`);
@@ -27,7 +30,7 @@ afterEach(() => {
   clearSnapshotCache();
 });
 
-describe("1) 基座卡：元数据齐全", () => {
+describe.skipIf(!hasWorkspace)("1) 基座卡：元数据齐全", () => {
   it("HJ-R-DINGZHUANG 带 origin=base，且无 change_type / base_rule_ref", () => {
     const res = searchRules({ variant: "hangzhou", id: "HJ-R-DINGZHUANG" }, { root: ROOT });
     const data = okData<{ total: number; items: Array<Record<string, unknown>> }>(res);
@@ -43,7 +46,7 @@ describe("1) 基座卡：元数据齐全", () => {
   });
 });
 
-describe("2) inherited 卡：继承关系与摘要", () => {
+describe.skipIf(!hasWorkspace)("2) inherited 卡：继承关系与摘要", () => {
   it("XS-R-ZHUANGJIA-01 是 inherited，摘要取「结果」而非「差异：沿用」", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-R-ZHUANGJIA-01" }, { root: ROOT });
     const detail = okData<Record<string, any>>(res);
@@ -63,7 +66,7 @@ describe("2) inherited 卡：继承关系与摘要", () => {
   });
 });
 
-describe("3) modified 卡：按 base_rule_ref 配对（ID 不同名）", () => {
+describe.skipIf(!hasWorkspace)("3) modified 卡：按 base_rule_ref 配对（ID 不同名）", () => {
   it("XS-R-ZHUANGJIA-02 ↔ HJ-R-LUNZHUANG，且两卡名称不同", () => {
     const variant = getRule({ variant: "xiaoshan", id: "XS-R-ZHUANGJIA-02" }, { root: ROOT });
     const v = okData<Record<string, any>>(variant);
@@ -78,7 +81,7 @@ describe("3) modified 卡：按 base_rule_ref 配对（ID 不同名）", () => {
   });
 });
 
-describe("4) added 卡：没有基座对应", () => {
+describe.skipIf(!hasWorkspace)("4) added 卡：没有基座对应", () => {
   it("XS-R-TUODI 的 base_rule_ref 与 compares_to 都为空", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-R-TUODI" }, { root: ROOT });
     const d = okData<Record<string, any>>(res);
@@ -88,7 +91,7 @@ describe("4) added 卡：没有基座对应", () => {
   });
 });
 
-describe("5) 未决卡：状态与阻塞项联动", () => {
+describe.skipIf(!hasWorkspace)("5) 未决卡：状态与阻塞项联动", () => {
   it("XS-K-LIANGANG 是 unresolved + release_blocker，且带 XS-U-002", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-K-LIANGANG" }, { root: ROOT });
     const d = okData<Record<string, any>>(res);
@@ -104,7 +107,7 @@ describe("5) 未决卡：状态与阻塞项联动", () => {
   });
 });
 
-describe("6) 非阻塞未决项也要带出（接口一致性）", () => {
+describe.skipIf(!hasWorkspace)("6) 非阻塞未决项也要带出（接口一致性）", () => {
   it("XS-A-JIAZHUANG 卡本身 confirmed，但 unresolved_refs 含非 blocker 的 XS-U-010/011", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-A-JIAZHUANG" }, { root: ROOT });
     const d = okData<Record<string, any>>(res);
@@ -115,7 +118,7 @@ describe("6) 非阻塞未决项也要带出（接口一致性）", () => {
   });
 });
 
-describe("7) 非法 ID", () => {
+describe.skipIf(!hasWorkspace)("7) 非法 ID", () => {
   it("不存在的 ID 返回 not_found 并给 hint", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-R-NOT-EXIST" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -132,7 +135,7 @@ describe("7) 非法 ID", () => {
   });
 });
 
-describe("8) 跨规则集误用：不静默回退", () => {
+describe.skipIf(!hasWorkspace)("8) 跨规则集误用：不静默回退", () => {
   it("在萧山视图查 HJ- 卡 → not_found，提示改用 hangzhou / base_rule_ref", () => {
     const res = getRule({ variant: "xiaoshan", id: "HJ-R-DINGZHUANG" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -149,7 +152,7 @@ describe("8) 跨规则集误用：不静默回退", () => {
   });
 });
 
-describe("9) 变体白名单", () => {
+describe.skipIf(!hasWorkspace)("9) 变体白名单", () => {
   it("未注册的规则集名 → unknown_variant，且不读盘", () => {
     const res = searchRules({ variant: "shaoxing", query: "财神" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -168,7 +171,7 @@ describe("9) 变体白名单", () => {
   });
 });
 
-describe("10) search_rules 必须带检索条件", () => {
+describe.skipIf(!hasWorkspace)("10) search_rules 必须带检索条件", () => {
   it("什么都不给 → invalid_params", () => {
     const res = searchRules({ variant: "hangzhou" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -201,7 +204,7 @@ describe("10) search_rules 必须带检索条件", () => {
   });
 });
 
-describe("11) 证据三态：可定位 / 章节号不可定位 / 占位符不可定位", () => {
+describe.skipIf(!hasWorkspace)("11) 证据三态：可定位 / 章节号不可定位 / 占位符不可定位", () => {
   it("萧山 R-BANK-02 锚点可定位并带行号", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-R-ZHUANGJIA-02" }, { root: ROOT });
     const d = okData<Record<string, any>>(res);
@@ -228,7 +231,7 @@ describe("11) 证据三态：可定位 / 章节号不可定位 / 占位符不可
     const meta = {
       id: "HJ-R-FIXTURE",
       name: "夹具",
-      sources: [{ source: "packages/rulebook/sources/hangzhou/hangzhou-core-flow.md", section: "{{IP_abc}}" }],
+      sources: [{ source: "rulebook/sources/hangzhou/hangzhou-core-flow.md", section: "{{IP_abc}}" }],
     } as unknown as RuleMeta;
     const [ev] = classifyEvidence(meta, ROOT);
     expect(ev).toBeDefined();
@@ -248,7 +251,7 @@ describe("11) 证据三态：可定位 / 章节号不可定位 / 占位符不可
   });
 });
 
-describe("12) 上下文与缓存指纹", () => {
+describe.skipIf(!hasWorkspace)("12) 上下文与缓存指纹", () => {
   it("变体上下文带 base 绑定，基座上下文带 content_hash", () => {
     const variant = buildSnapshot("xiaoshan", { root: ROOT });
     const v = okData<{ context: Record<string, any> }>(variant).context;
@@ -266,7 +269,7 @@ describe("12) 上下文与缓存指纹", () => {
 
   it("同版本但内容变了，指纹必须变（不能只靠 manifest.version 缓存）", () => {
     const dir = mkdtempSync(join(tmpdir(), "query-cache-"));
-    const baseDir = join(dir, "packages", "rulebook", "specs", "base", "hangzhou");
+    const baseDir = join(dir, "rulebook", "specs", "base", "hangzhou");
     mkdirSync(join(baseDir, "guize"), { recursive: true });
     writeFileSync(
       join(baseDir, "manifest.yaml"),
@@ -277,7 +280,7 @@ describe("12) 上下文与缓存指纹", () => {
         "  player_count: 4",
         "  room_type: friends",
         "sources:",
-        "  - packages/rulebook/sources/fixture/x.md",
+        "  - rulebook/sources/fixture/x.md",
         "",
       ].join("\n"),
       "utf8",
@@ -296,7 +299,7 @@ describe("12) 上下文与缓存指纹", () => {
         "name: 夹具规则",
         "scope: four_player_friend_room",
         "sources:",
-        "  - source: packages/rulebook/sources/fixture/x.md",
+        "  - source: rulebook/sources/fixture/x.md",
         "    section: 1",
         "---",
         "# 夹具规则",
@@ -334,7 +337,7 @@ describe("12) 上下文与缓存指纹", () => {
   });
 });
 
-describe("13) 工具互相指路：ID 类型走错时给 suggest", () => {
+describe.skipIf(!hasWorkspace)("13) 工具互相指路：ID 类型走错时给 suggest", () => {
   it("get_rule 收到配置 ID → invalid_params + suggest get_config", () => {
     const res = getRule({ variant: "xiaoshan", id: "XS-C-CAISHEN" }, { root: ROOT });
     expect(res.ok).toBe(false);

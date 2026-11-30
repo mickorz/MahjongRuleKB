@@ -1,6 +1,6 @@
 // W2：差异检查、继承复用、继承一致性、三视图
 import { afterEach, beforeAll, beforeEach, describe, it, expect } from "vitest";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, cpSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -17,8 +17,9 @@ import { DeterministicGenerator, parseChapterDraft, type ChapterRequest, type Ch
 import { buildHangzhouOutline } from "../../../packages/studio-runtime/src/pipeline/outline-hangzhou.ts";
 import { readBaseRuleSet } from "../../../packages/studio-runtime/src/pipeline/read-ruleset.ts";
 import { documentSchema } from "../../../packages/kb-domain/src/contracts/document.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const ruleset = readBaseRuleSet();
+const ruleset = readBaseRuleSet(ws.baseDir());
 const outline = buildHangzhouOutline(ruleset);
 
 class EchoGenerator implements Generator {
@@ -323,6 +324,8 @@ describe("runW2 端到端", () => {
       templateVersion: outline.template_version,
       variant: "hangzhou",
     });
+    // kbRoot 需是完整工作区（runW2 读 rulebook/specs）：拷规则资产 + 写基座文档
+    cpSync(join(ws.root(), "rulebook"), join(kb, "rulebook"), { recursive: true });
     writeFileSync(join(kb, "documents/hangzhou/document.json"), JSON.stringify(base.document, null, 2), "utf8");
     const res = await runW2({ kbRoot: kb, outDir: join(kb, "documents/xiaoshan"), taskId: "t2", generator: new EchoGenerator() });
     for (const p of [res.documentPath, res.markdownPath, res.diffViewPath, res.compareViewPath, res.changesPath]) {
@@ -340,5 +343,5 @@ describe("runW2 端到端", () => {
     expect(report.summary.failed + report.summary.warning).toBeGreaterThanOrEqual(0);
     expect(res.qualityStatus).toBe(report.status);
     expect(res.ok, res.reasons.join("；")).toBe(true);
-  });
+ }, 20000);
 });

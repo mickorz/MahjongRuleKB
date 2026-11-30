@@ -6,8 +6,11 @@ import { tmpdir } from "node:os";
 
 import { classifyConfigSource, displayValue, effectiveConfigs, getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
 import { buildSnapshot, clearSnapshotCache } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { devWorkspaceRoot } from "../../helpers/workspace.ts";
 
-const ROOT = process.cwd();
+// 工作区物理分离后仓库不含数据：未设置 RULE_STUDIO_WORKSPACE 时本文件整体跳过
+const ROOT = devWorkspaceRoot() ?? process.cwd();
+const hasWorkspace = devWorkspaceRoot() !== undefined;
 
 const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
   if (!result.ok) throw new Error(`期望成功，实际失败：${JSON.stringify(result)}`);
@@ -16,7 +19,7 @@ const okData = <T>(result: { ok: boolean } & Record<string, unknown>): T => {
 
 afterEach(() => clearSnapshotCache());
 
-describe("1) 基座配置：精确读取", () => {
+describe.skipIf(!hasWorkspace)("1) 基座配置：精确读取", () => {
   it("HJ-C-RENSHU = 4，origin=base，无继承来源", () => {
     const res = getConfig({ variant: "hangzhou", id: "HJ-C-RENSHU" }, { root: ROOT });
     const item = okData<{ total: number; items: Array<Record<string, any>> }>(res).items[0]!;
@@ -28,7 +31,7 @@ describe("1) 基座配置：精确读取", () => {
   });
 });
 
-describe("2) 变体 inherited 配置：值来自基座，状态来自变体", () => {
+describe.skipIf(!hasWorkspace)("2) 变体 inherited 配置：值来自基座，状态来自变体", () => {
   it("XS-C-CAISHEN：canonical 归并到 HJ-C-CAISHEN，值沿用基座，状态 disputed+blocker", () => {
     const res = getConfig({ variant: "xiaoshan", id: "XS-C-CAISHEN" }, { root: ROOT });
     const item = okData<{ items: Array<Record<string, any>> }>(res).items[0]!;
@@ -45,7 +48,7 @@ describe("2) 变体 inherited 配置：值来自基座，状态来自变体", ()
   });
 });
 
-describe("3) 变体 modified 配置：覆盖基座值并保留基座原值", () => {
+describe.skipIf(!hasWorkspace)("3) 变体 modified 配置：覆盖基座值并保留基座原值", () => {
   it("XS-C-QIANGGANGHU = disabled，base_value = enabled；用基座 ID 也能查到同一条", () => {
     const byVariantId = okData<{ items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", id: "XS-C-QIANGGANGHU" }, { root: ROOT }),
@@ -63,7 +66,7 @@ describe("3) 变体 modified 配置：覆盖基座值并保留基座原值", () 
   });
 });
 
-describe("4) 变体 added 配置：没有基座对应", () => {
+describe.skipIf(!hasWorkspace)("4) 变体 added 配置：没有基座对应", () => {
   it("XS-C-TUODI-EDU = 200，无 base_rule_ref / 无 inherited_from", () => {
     const item = okData<{ items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", id: "XS-C-TUODI-EDU" }, { root: ROOT }),
@@ -75,7 +78,7 @@ describe("4) 变体 added 配置：没有基座对应", () => {
   });
 });
 
-describe("5) 变体未覆盖的基座配置：仍然可见并标 inherited", () => {
+describe.skipIf(!hasWorkspace)("5) 变体未覆盖的基座配置：仍然可见并标 inherited", () => {
   it("萧山视图查 HJ-C-RENSHU：origin=base 且带 inherited_from", () => {
     const item = okData<{ items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", id: "HJ-C-RENSHU" }, { root: ROOT }),
@@ -87,7 +90,7 @@ describe("5) 变体未覆盖的基座配置：仍然可见并标 inherited", () 
   });
 });
 
-describe("6) include_base_fallback 开关", () => {
+describe.skipIf(!hasWorkspace)("6) include_base_fallback 开关", () => {
   it("默认包含基座回退项；关闭后只剩变体侧有记录的条目（含 inherited）", () => {
     const all = okData<{ total: number }>(getConfig({ variant: "xiaoshan", query: "e" }, { root: ROOT }));
     const own = okData<{ total: number; items: Array<Record<string, any>> }>(
@@ -98,7 +101,7 @@ describe("6) include_base_fallback 开关", () => {
   });
 });
 
-describe("7) 按名称检索：中文名可命中，结果带上变体身份", () => {
+describe.skipIf(!hasWorkspace)("7) 按名称检索：中文名可命中，结果带上变体身份", () => {
   it("萧山视图 query=底分 → canonical HJ-C-DIFEN，变体侧 XS-C-DIFEN inherited", () => {
     const data = okData<{ total: number; items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", query: "底分" }, { root: ROOT }),
@@ -113,7 +116,7 @@ describe("7) 按名称检索：中文名可命中，结果带上变体身份", (
   });
 });
 
-describe("8) 参数校验：id 与 query 至少一个", () => {
+describe.skipIf(!hasWorkspace)("8) 参数校验：id 与 query 至少一个", () => {
   it("都不给 → invalid_params", () => {
     const res = getConfig({ variant: "hangzhou" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -129,7 +132,7 @@ describe("8) 参数校验：id 与 query 至少一个", () => {
   });
 });
 
-describe("9) 不存在的配置", () => {
+describe.skipIf(!hasWorkspace)("9) 不存在的配置", () => {
   it("not_found + hint", () => {
     const res = getConfig({ variant: "xiaoshan", id: "XS-C-NOPE" }, { root: ROOT });
     expect(res.ok).toBe(false);
@@ -146,7 +149,7 @@ describe("9) 不存在的配置", () => {
   });
 });
 
-describe("10) 来源：路径可定位 / 标签不可定位", () => {
+describe.skipIf(!hasWorkspace)("10) 来源：路径可定位 / 标签不可定位", () => {
   it("真实数据里配置 source 都是标签 → 全部不可定位且原样展示", () => {
     const item = okData<{ items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", id: "XS-C-CAISHEN" }, { root: ROOT }),
@@ -157,19 +160,19 @@ describe("10) 来源：路径可定位 / 标签不可定位", () => {
   });
 
   it("classifyConfigSource 对仓库路径给出可定位 ref", () => {
-    const view = classifyConfigSource("packages/rulebook/sources/hangzhou/hangzhou-core-flow.md", ROOT);
+    const view = classifyConfigSource("rulebook/sources/hangzhou/hangzhou-core-flow.md", ROOT);
     expect(view.source_resolvable).toBe(true);
-    expect(view.source_ref?.file).toBe("packages/rulebook/sources/hangzhou/hangzhou-core-flow.md");
+    expect(view.source_ref?.file).toBe("rulebook/sources/hangzhou/hangzhou-core-flow.md");
     expect(view.source_ref?.line).toBeGreaterThan(0);
   });
 
   it("空来源与不存在的路径都不抛错", () => {
     expect(classifyConfigSource(undefined, ROOT).source_resolvable).toBe(false);
-    expect(classifyConfigSource("packages/rulebook/sources/nope.md", ROOT).source_resolvable).toBe(false);
+    expect(classifyConfigSource("rulebook/sources/nope.md", ROOT).source_resolvable).toBe(false);
   });
 });
 
-describe("11) 未决项联动：配置也有 unresolved_refs", () => {
+describe.skipIf(!hasWorkspace)("11) 未决项联动：配置也有 unresolved_refs", () => {
   it("XS-C-CAISHEN → XS-U-001", () => {
     const item = okData<{ items: Array<Record<string, any>> }>(
       getConfig({ variant: "xiaoshan", id: "XS-C-CAISHEN" }, { root: ROOT }),
@@ -178,11 +181,11 @@ describe("11) 未决项联动：配置也有 unresolved_refs", () => {
   });
 });
 
-describe("13) 变体缓存必须随基座内容变化失效", () => {
+describe.skipIf(!hasWorkspace)("13) 变体缓存必须随基座内容变化失效", () => {
   it("同版本下改基座配置值，变体视图立即读到新值", () => {
     const dir = mkdtempSync(join(tmpdir(), "query-base-fp-"));
-    const baseDir = join(dir, "packages", "rulebook", "specs", "base", "hangzhou");
-    const variantDir = join(dir, "packages", "rulebook", "specs", "variants", "fixture");
+    const baseDir = join(dir, "rulebook", "specs", "base", "hangzhou");
+    const variantDir = join(dir, "rulebook", "specs", "variants", "fixture");
     mkdirSync(join(baseDir, "guize"), { recursive: true });
     mkdirSync(variantDir, { recursive: true });
 
@@ -195,7 +198,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "  player_count: 4",
         "  room_type: friends",
         "sources:",
-        "  - packages/rulebook/sources/fixture/x.md",
+        "  - rulebook/sources/fixture/x.md",
         "",
       ].join(String.fromCharCode(10)),
       "utf8",
@@ -214,7 +217,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "name: A 规则",
         "scope: four_player_friend_room",
         "sources:",
-        "  - source: packages/rulebook/sources/fixture/x.md",
+        "  - source: rulebook/sources/fixture/x.md",
         "    section: 1",
         "---",
         "# A 规则",
@@ -236,7 +239,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
         "scope:",
         "  room_type: friends",
         "sources:",
-        "  - packages/rulebook/sources/fixture/x.md",
+        "  - rulebook/sources/fixture/x.md",
         "",
       ].join(String.fromCharCode(10)),
       "utf8",
@@ -272,7 +275,7 @@ describe("13) 变体缓存必须随基座内容变化失效", () => {
   });
 });
 
-describe("12) 值呈现与上下文", () => {
+describe.skipIf(!hasWorkspace)("12) 值呈现与上下文", () => {
   it("displayValue：布尔 / 数字 / 数组 / undefined", () => {
     expect(displayValue(true)).toBe("已启用");
     expect(displayValue(false)).toBe("已关闭");
@@ -304,7 +307,7 @@ describe("12) 值呈现与上下文", () => {
   });
 });
 
-describe("14) 工具互相指路：get_config 收到规则 ID", () => {
+describe.skipIf(!hasWorkspace)("14) 工具互相指路：get_config 收到规则 ID", () => {
   it("invalid_params + suggest get_rule", () => {
     const res = getConfig({ variant: "xiaoshan", id: "XS-R-TUODI" }, { root: ROOT });
     expect(res.ok).toBe(false);

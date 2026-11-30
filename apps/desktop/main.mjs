@@ -44,7 +44,18 @@ function looksLikeKb(dir) {
 function resolveKbRoot() {
   const config = loadConfig();
   if (config.kbDir && looksLikeKb(config.kbDir)) return config.kbDir;
-  if (!isPackaged) return repoRoot; // 开发模式：直接用仓库（数据最新）
+  if (!isPackaged) {
+    // 开发模式：RULE_STUDIO_WORKSPACE 指向开发工作区；没有则报错指引
+    const env = process.env.RULE_STUDIO_WORKSPACE;
+    if (env && looksLikeKb(env)) return env;
+    dialog.showErrorBox(
+      "缺少工作区",
+      "开发模式下需要 RULE_STUDIO_WORKSPACE 环境变量指向工作区目录（含 workspace.json）。" +
+        "初始化：node apps/cli/src/init-workspace.ts --from <旧仓库根> --to <工作区目录>\n当前值：" + (env ?? "（未设置）"),
+    );
+    app.quit();
+    return "";
+  }
   // 打包模式：首次启动把内嵌知识库拷到用户数据目录（可读写），之后一直在副本上工作
   const embedded = join(process.resourcesPath, "kb-default");
   const userKb = join(app.getPath("userData"), "kb");

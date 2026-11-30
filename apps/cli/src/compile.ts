@@ -8,6 +8,7 @@ import type { VariantRuleMeta } from "../../../packages/schema/src/rule.ts";
 import type { UnresolvedEntry } from "../../../packages/schema/src/unresolved.ts";
 import { compileBase, compileVariant, dirFor, type CompileResult } from "../../../packages/compiler/src/compile.ts";
 import { DEFAULT_PATHS, type CompilePaths } from "../../../packages/compiler/src/paths.ts";
+import { resolveWorkspaceRoot } from "./workspace-root.ts";
 import { validateRuleset } from "../../../packages/compiler/src/validate.ts";
 import { loadRuleset } from "./load-ruleset.ts";
 
@@ -99,4 +100,9 @@ export function main(paths: CompilePaths = DEFAULT_PATHS) {
 }
 
 // 直接运行时执行（argv[1] 是本文件路径）；被测试 import 时不跑主流程
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolveWorkspaceRoot();
+  const rel = (dir: string) => dir; // DEFAULT_PATHS 已是工作区相对路径
+  void rel;
+  main({ baseDir: join(root, DEFAULT_PATHS.baseDir), variantsDir: join(root, DEFAULT_PATHS.variantsDir), compiledDir: join(root, DEFAULT_PATHS.compiledDir) });
+}

@@ -14,10 +14,11 @@ import { assertRouteConsistency, routeEdit } from "../../../packages/studio-runt
 import { loadDiffReview } from "../../../packages/studio-runtime/src/pipeline/diff-review.ts";
 import { archiveDir } from "../../../packages/kb-domain/src/paths/registry.ts";
 import { renderDocument } from "../../../packages/studio-runtime/src/pipeline/render.ts";
+import { ws } from "../../helpers/workspace.ts";
 
-const baseRuleset = readBaseRuleSet();
+const baseRuleset = readBaseRuleSet(ws.baseDir());
 const outline = sharedOutline(baseRuleset);
-const { compiled, variant: variantRuleset } = compileXiaoshan();
+const { compiled, variant: variantRuleset } = compileXiaoshan(ws.root());
 const vm = compiled.manifest as { ruleset_id: string; version: string; base: { ruleset_id: string; version: string } };
 const unresolved = (variantRuleset.unresolved as never[]) ?? [];
 
@@ -101,7 +102,7 @@ describe("P1 变体全文", () => {
   it("runP1 端到端写出三个产物", () => {
     const out = join(tmpdir(), `p1-${process.pid}-${Date.now()}`);
     try {
-      const r = runP1(out);
+      const r = runP1(out, { kbRoot: ws.root() });
       expect(existsSync(r.documentPath)).toBe(true);
       expect(existsSync(r.markdownPath)).toBe(true);
       expect(existsSync(r.changesPath)).toBe(true);
@@ -164,7 +165,7 @@ describe("P2 Change Manager", () => {
     expect(() => advanceChange(kb, "CHG-003", "approved")).toThrow(/必须 confirmed/);
   });
 
-  it("Verify 通过后归档到 packages/rulebook/changes/archive 并清理活动目录", () => {
+  it("Verify 通过后归档到工作区 rulebook/changes/archive 并清理活动目录", () => {
     createChange({
       kbRoot: kb,
       changeId: "CHG-004",
@@ -187,8 +188,8 @@ describe("P2 Change Manager", () => {
     advanceChange(kb, "CHG-004", "verifying");
     advanceChange(kb, "CHG-004", "verified");
     const path = archiveChange(kb, "CHG-004", "2026-11-24");
-    expect(path).toBe("packages/rulebook/changes/archive/2026-11-24-CHG-004/change.json");
-    expect(existsSync(join(kb, "packages/rulebook/changes/archive/2026-11-24-CHG-004/change.json"))).toBe(true);
+    expect(path).toBe("rulebook/changes/archive/2026-11-24-CHG-004/change.json");
+    expect(existsSync(join(kb, "rulebook/changes/archive/2026-11-24-CHG-004/change.json"))).toBe(true);
     expect(existsSync(join(kb, ".rule-studio/changes/active/CHG-004"))).toBe(false);
   });
 
@@ -355,7 +356,7 @@ describe("W0-7 Change ID 契约", () => {
   });
 
   it("归档目录同样拒绝非法 Change ID", () => {
-    expect(archiveDir("2026-11-25", "CHG-001")).toBe("packages/rulebook/changes/archive/2026-11-25-CHG-001");
+    expect(archiveDir("2026-11-25", "CHG-001")).toBe("rulebook/changes/archive/2026-11-25-CHG-001");
     expect(() => archiveDir("2026-11-25", "CHG-2026-11-25-x")).toThrow(/Change ID 不合法/);
   });
 });

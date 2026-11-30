@@ -129,7 +129,7 @@ export function advanceChange(kbRoot: string, changeId: string, to: Change["stat
   return save(kbRoot, { ...change, status: to });
 }
 
-/** Verify 通过后归档：导出到 packages/rulebook/changes/archive/<date>-<id>/（入库审计） */
+/** Verify 通过后归档：导出到工作区 rulebook/changes/archive/<date>-<id>/（入库审计） */
 export function archiveChange(kbRoot: string, changeId: string, date = new Date().toISOString().slice(0, 10)): string {
   const change = readChange(kbRoot, changeId);
   if (change.status !== "verified") {

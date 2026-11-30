@@ -2,9 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 import { validateRuleset } from "../../packages/compiler/src/validate.ts";
+import { ws } from "../helpers/workspace.ts";
 
-describe("packages/rulebook/specs/base/hangzhou", () => {
-  const rs = loadRuleset("packages/rulebook/specs/base/hangzhou");
+describe("工作区 rulebook/specs/base/hangzhou", () => {
+  const rs = loadRuleset(ws.baseDir());
   const errs = validateRuleset(rs);
 
   it("通过全部结构校验", () => {

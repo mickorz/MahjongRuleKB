@@ -1,6 +1,6 @@
 // Rule Copilot 查询层：规则检索与详情（第一批）
 //
-// 数据源：compiler/validator.ts 的 loadRuleset()（读 packages/rulebook/specs/**），
+// 数据源：compiler/validator.ts 的 loadRuleset()（读工作区 rulebook/specs/**），
 // 槽位解析：studio/pipeline/read-ruleset.ts 的 cardSlots()。
 // 两者都是只读复用，不改编译器、不改文档生成流程。
 //
@@ -55,7 +55,7 @@ export interface RuleRecord {
   /** 原样保留的 front matter（ruleMetaSchema 解析结果） */
   meta: RuleMeta;
   body: string;
-  /** 仓库相对路径，如 packages/rulebook/specs/variants/xiaoshan/guize/xs-r-tuodi.md */
+  /** 工作区相对路径，如 rulebook/specs/variants/xiaoshan/guize/xs-r-tuodi.md */
   file: string;
   slots: Array<{ slot: string; text: string }>;
 }
@@ -331,7 +331,7 @@ const SECTION_ANCHOR_PATTERN = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$/;
 const SOURCE_PREFIX = `${PATHS.sourcesDir}/`;
 
 /**
- * source 必须是 packages/rulebook/sources/ 下的仓库相对路径；section 三种形态：
+ * source 必须是 rulebook/sources/ 下（工作区相对）的路径；section 三种形态：
  * 1) 锚点（萧山 R-BANK-02）→ 可定位，带行号
  * 2) 标题文本 → 可定位
  * 3) 章节号 / {{IP_xxx}} 占位符 → 不可定位，只给 label
@@ -339,7 +339,7 @@ const SOURCE_PREFIX = `${PATHS.sourcesDir}/`;
 export function classifyEvidence(meta: RuleMeta, root: string): EvidenceRef[] {
   const sources = (meta.sources ?? []) as Array<{ source: string; section?: string }>;
   return sources.map((item) => {
-    // 旧布局写作 rulebook/sources/...，实际文件在 packages/rulebook/sources/...
+    // 旧仓库布局写作 packages/rulebook/sources/...，升级为工作区布局 rulebook/sources/...
     const file = upgradeLegacyAssetPath(String(item.source));
     const section = item.section === undefined ? undefined : String(item.section);
     const labelBase = file.split("/").pop() ?? file;

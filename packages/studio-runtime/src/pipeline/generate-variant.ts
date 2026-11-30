@@ -16,6 +16,7 @@ import type { RuleSetView } from "./read-ruleset.ts";
 import { cardSlots, slotText } from "./read-ruleset.ts";
 import { emptyDiffReview, isDiffConfirmed, type DiffReviewIndex } from "./diff-review.ts";
 import { buildHangzhouOutline, sectionOfRule } from "./outline-hangzhou.ts";
+import { join } from "node:path";
 
 interface CompiledRuleLike {
   meta: Record<string, unknown> & {
@@ -204,10 +205,10 @@ export function generateVariantDocument(
   return { document, blockers, mapping: compiled.ruleAliases };
 }
 
-/** 读取并编译萧山变体（内部复用 compiler） */
-export function compileXiaoshan() {
-  const base = loadRuleset(PATHS.baseDir, "base");
-  const variant = loadRuleset(`${PATHS.variantsDir}/xiaoshan`, "variant");
+/** 读取并编译萧山变体（内部复用 compiler）；root 为工作区根（缺省 cwd 相对） */
+export function compileXiaoshan(root = ".") {
+  const base = loadRuleset(join(root, PATHS.baseDir), "base");
+  const variant = loadRuleset(join(root, `${PATHS.variantsDir}/xiaoshan`), "variant");
   const compiled = compileVariant(base, variant);
   return { base, variant, compiled };
 }

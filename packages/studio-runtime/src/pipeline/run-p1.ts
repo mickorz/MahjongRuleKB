@@ -11,8 +11,9 @@ import { readBaseRuleSet } from "./read-ruleset.ts";
 import { loadDiffReview } from "./diff-review.ts";
 import { isDocumentOutputDir, writeStageArtifact } from "../../../kb-domain/src/paths/stage-writer.ts";
 import { join as joinPath } from "node:path";
+import { PATHS } from "../../../compiler/src/paths.ts";
 
-export function runP1(outDir = "documents/xiaoshan"): {
+export function runP1(outDir = "documents/xiaoshan", options: { kbRoot?: string } = {}): {
   documentPath: string;
   markdownPath: string;
   changesPath: string;
@@ -22,9 +23,10 @@ export function runP1(outDir = "documents/xiaoshan"): {
   /** 已人工确认差异的规则数 */
   confirmedDiff: number;
 } {
-  const baseRuleset = readBaseRuleSet();
+  const kbRoot = options.kbRoot;
+  const baseRuleset = readBaseRuleSet(kbRoot ? join(kbRoot, PATHS.baseDir) : PATHS.baseDir);
   const outline = sharedOutline(baseRuleset);
-  const { compiled, variant } = compileXiaoshan();
+  const { compiled, variant } = compileXiaoshan(kbRoot ?? ".");
   const vm = compiled.manifest as { ruleset_id: string; version: string; base: { ruleset_id: string; version: string } };
 
   // 人工差异审核结果（文件不存在时等于一条都没确认）

@@ -25,7 +25,8 @@ export interface BaseUpgradeReport {
  * 只做检查，不改 manifest：升版必须由人确认（AGENTS.md 第 4 条）。
  */
 export function checkBaseUpgrade(
-  baseDir = PATHS.baseDir,
+  baseDir: string = PATHS.baseDir,
+  variantsDir: string = PATHS.variantsDir,
   variants: string[] = ["xiaoshan"],
 ): BaseUpgradeReport {
   const base = loadRuleset(baseDir, "base");
@@ -43,7 +44,7 @@ export function checkBaseUpgrade(
   };
 
   for (const name of variants) {
-    const variant = loadRuleset(`${PATHS.variantsDir}/${name}`, "variant");
+    const variant = loadRuleset(`${variantsDir}/${name}`, "variant");
     const vm = variant.manifest as { ruleset_id: string; version: string; base: { version: string; content_hash?: string } };
     const dangling: Array<{ rule_id: string; base_rule_ref: string }> = [];
     const seen = new Set<string>();

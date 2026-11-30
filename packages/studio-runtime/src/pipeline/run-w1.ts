@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PATHS } from "../../../compiler/src/paths.ts";
 import { checkCoverage, renderDocument } from "./gates.ts";
 import { applyMachineStatus, checkCoherence } from "./coherence.ts";
 import { generateDocumentWithProvider } from "./generate-ai.ts";
@@ -50,10 +51,10 @@ export interface RunW1Result {
 }
 
 export async function runW1(options: RunW1Options = {}): Promise<RunW1Result> {
-  const ruleset = readBaseRuleSet();
+  const kbRoot = options.kbRoot ?? ".";
+  const ruleset = readBaseRuleSet(join(kbRoot, PATHS.baseDir));
   const outline = buildHangzhouOutline(ruleset);
   const outDir = options.outDir ?? "documents/hangzhou";
-  const kbRoot = options.kbRoot ?? ".";
   // 显式 --model 优先；仅走真实模型时才解析缺省（providers.json default → 兑底；没配置时报人话错误）
   const def = options.model
     ? { model: options.model, warnings: [] as string[] }
@@ -80,7 +81,7 @@ export async function runW1(options: RunW1Options = {}): Promise<RunW1Result> {
     ruleset_id: ruleset.rulesetId,
     ruleset_version: ruleset.version,
     content_hash: (ruleset as { contentHash?: string }).contentHash ?? "0".repeat(64),
-    dir: "packages/rulebook/specs/base/hangzhou",
+    dir: PATHS.baseDir,
     outline,
     model: modelString ?? "none",
     prompt_version: "assemble-1",
@@ -215,8 +216,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const outFlag = process.argv.indexOf("--out");
   const modelFlag = process.argv.indexOf("--model");
   const useLlm = process.argv.includes("--llm");
+  const envWorkspace = process.env.RULE_STUDIO_WORKSPACE;
+  const kbRoot = envWorkspace && existsSync(join(envWorkspace, "workspace.json"))
+    ? envWorkspace
+    : process.cwd();
   const result = await runW1({
-    ...(outFlag >= 0 ? { outDir: process.argv[outFlag + 1] } : {}),
+    kbRoot,
+    ...(outFlag >= 0 ? { outDir: join(kbRoot, process.argv[outFlag + 1] ?? "documents/hangzhou") } : { outDir: join(kbRoot, "documents/hangzhou") }),
     ...(modelFlag >= 0 ? { model: process.argv[modelFlag + 1] } : {}),
     ...(useLlm ? { useLlm: true } : {}),
     goldset: !process.argv.includes("--no-goldset"),

@@ -9,6 +9,7 @@ import { parse as parseYaml } from "yaml";
 import { loadRuleset } from "../../apps/cli/src/load-ruleset.ts";
 import { splitFrontMatter } from "../../packages/compiler/src/front-matter.ts";
 import { DEFAULT_PATHS } from "../../packages/compiler/src/paths.ts";
+import { ws } from "../helpers/workspace.ts";
 import { main as compileTo } from "../../apps/cli/src/compile.ts";
 
 function walk(dir: string): string[] {
@@ -42,10 +43,10 @@ function loadCompiled(dir: string) {
   return { rules, config, configUi, manifest, index };
 }
 
-describe("packages/rulebook/compiled/xiaoshan", () => {
-  const c = loadCompiled("packages/rulebook/compiled/xiaoshan");
-  const base = loadRuleset("packages/rulebook/specs/base/hangzhou");
-  const variant = loadRuleset("packages/rulebook/specs/variants/xiaoshan");
+describe("工作区 rulebook/compiled/xiaoshan", () => {
+  const c = loadCompiled(ws.compiledVariant("xiaoshan"));
+  const base = loadRuleset(ws.baseDir());
+  const variant = loadRuleset(ws.variantSpec("xiaoshan"));
 
   it("规则总数 = 杭州 N + 萧山 added b（inherited 不生成新卡，modified 替换不加数）", () => {
     const added = variant.rules.filter((r) => r.meta.origin === "variant" && r.meta.change_type === "added").length;
@@ -138,9 +139,9 @@ describe("packages/rulebook/compiled/xiaoshan", () => {
   });
 });
 
-describe("packages/rulebook/compiled/hangzhou", () => {
+describe("工作区 rulebook/compiled/hangzhou", () => {
   it("pass-through：61 张卡，releasable=true", () => {
-    const c = loadCompiled("packages/rulebook/compiled/hangzhou");
+    const c = loadCompiled(ws.compiledVariant("hangzhou"));
     expect(c.rules.length).toBe(61);
     expect(c.manifest.releasable).toBe(true);
     expect(Object.keys(c.index.rule_aliases)).toHaveLength(0);
@@ -162,7 +163,7 @@ describe("编译产物一致性", () => {
 
   it("同一输入连续两次编译，产物逐文件 SHA256 一致", () => {
     const out = mkdtempSync(join(tmpdir(), "kb-compile-"));
-    const paths = { ...DEFAULT_PATHS, compiledDir: out };
+    const paths = { ...DEFAULT_PATHS, baseDir: ws.baseDir(), variantsDir: ws.variantsDir(), compiledDir: out };
     try {
       compileTo(paths);
       const first = hashTree(out);
@@ -173,13 +174,13 @@ describe("编译产物一致性", () => {
     }
   }, 30000);
 
-  it("仓库中的 rulebook/compiled 与当前 specs 重新编译结果逐文件一致", () => {
+  it("工作区中的 rulebook/compiled 与当前 specs 重新编译结果逐文件一致", () => {
     const out = mkdtempSync(join(tmpdir(), "kb-compile-"));
-    const paths = { ...DEFAULT_PATHS, compiledDir: out };
+    const paths = { ...DEFAULT_PATHS, baseDir: ws.baseDir(), variantsDir: ws.variantsDir(), compiledDir: out };
     try {
       compileTo(paths);
       const fresh = hashTree(out);
-      const committed = hashTree(DEFAULT_PATHS.compiledDir);
+      const committed = hashTree(ws.compiledDir());
 
       // 文件集合必须相同（不多不少），再逐个比对内容指纹
       expect(Object.keys(fresh).sort()).toEqual(Object.keys(committed).sort());

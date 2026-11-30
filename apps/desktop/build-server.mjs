@@ -39,14 +39,28 @@ for (const dir of ["chat-widget", "settings-widget", "fonts"]) {
 }
 
 // 内嵌知识库 staging（extraResources/kb-default）：
-// 结构与仓库根一致（服务端按 <kbRoot>/documents 与 <kbRoot>/packages/rulebook/{compiled,specs} 读写），
+// 结构 = 工作区契约（workspace.json + documents/ + rulebook/，见 dev-docs/design/2026-11-30-工作区物理分离设计.md）。
+// 数据源优先 RULE_STUDIO_WORKSPACE 开发工作区；打包机没有工作区时报错提醒。
 // 只带两个玩法工作区（杭州 + 萧山）；首次启动拷到 userData/kb。
 const kbStaging = join(here, "out", "kb-default");
 rmSync(kbStaging, { recursive: true, force: true });
-for (const rel of ["documents", join("packages/rulebook/compiled"), join("packages/rulebook/specs")]) {
-  const src = join(repoRoot, rel);
-  if (!existsSync(src)) throw new Error(`内嵌知识库缺少 ${rel}，先在仓库根生成产物再打包`);
-  cpSync(src, join(kbStaging, rel), { recursive: true });
+const wsRoot = process.env.RULE_STUDIO_WORKSPACE;
+const kbSrcDocs = wsRoot ? join(wsRoot, "documents") : join(repoRoot, "documents");
+const kbSrcRulebook = wsRoot ? join(wsRoot, "rulebook") : join(repoRoot, "rulebook");
+for (const rel of [kbSrcDocs, kbSrcRulebook]) {
+  if (!existsSync(rel)) {
+    throw new Error(
+      `内嵌知识库缺少 ${rel}。请在打包时设置 RULE_STUDIO_WORKSPACE 指向工作区，` +
+        `或先用 node apps/cli/src/init-workspace.ts 初始化工作区。`,
+    );
+  }
 }
-console.log("[desktop] 内嵌知识库就绪 → out/kb-default/（documents + compiled + specs）");
+cpSync(kbSrcDocs, join(kbStaging, "documents"), { recursive: true });
+cpSync(kbSrcRulebook, join(kbStaging, "rulebook"), { recursive: true });
+writeFileSync(
+  join(kbStaging, "workspace.json"),
+  JSON.stringify({ version: 1, name: "内置知识库", createdAt: new Date().toISOString(), variants: ["hangzhou", "xiaoshan"] }, null, 2) + "\n",
+  "utf8",
+);
+console.log("[desktop] 内嵌知识库就绪 → out/kb-default/（工作区结构：workspace.json + documents + rulebook）");
 console.log("[desktop] server bundle 就绪 → out/server/");
