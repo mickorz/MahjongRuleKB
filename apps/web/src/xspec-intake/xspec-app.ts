@@ -15,6 +15,7 @@ import { readAtomWorkspace, readAtomsText, saveAtoms } from "./atoms.ts";
 import { buildQuestionBoard, parseQuestions, readAnswers, saveAnswers, type AnswerSubmission } from "./questions.ts";
 import { commitCards, existingStageFiles, parseCandidates, planCommit, type CommitPlan } from "./cards.ts";
 import { runBaselineCandidates, runCheckCards } from "./check.ts";
+import { analyzeWithModel } from "./ai.ts";
 import { readAtomWorkspace as readAtomsWs } from "./atoms.ts";
 import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
 import { xspecPageHtml } from "./page.ts";
@@ -444,6 +445,26 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
       return json(res, 200, run);
     } catch (e) {
       return json(res, 400, { error: "check_failed", message: (e as Error).message });
+    }
+  }
+
+  if (url.pathname === "/api/xspec/intake/analyze") {
+    const body = await readJsonBody(req);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    if (!game) return json(res, 400, { error: "missing_game", message: "需要 target_game" });
+    const modelKey = typeof body.model === "string" && body.model ? body.model : undefined;
+    const overwrite = body.overwrite === true;
+    try {
+      const started = Date.now();
+      const result = await analyzeWithModel({ root, game, ...(modelKey ? { modelKey } : {}), overwrite });
+      console.log(
+        `[xspec] AI 拆解完成：${result.atoms} 条原子点 / ${result.modules} 个模块稿 / ${result.questions} 个问题` +
+          `（${result.chunks} 段，${result.model}，${((Date.now() - started) / 1000).toFixed(1)}s）`,
+      );
+      return json(res, 200, { ok: true, ...result });
+    } catch (e) {
+      const code = (e as XspecPathError).code ?? "analyze_failed";
+      return json(res, code === "internal_error" ? 500 : 400, { error: code, message: (e as Error).message });
     }
   }
 

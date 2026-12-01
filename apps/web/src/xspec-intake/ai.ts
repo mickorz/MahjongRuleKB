@@ -1,0 +1,429 @@
+// 第 2 步：用模型把原文拆成原子点 + 模块稿 + 待确认问题
+//
+// 设计取舍（重要）：
+// - **模型只输出 JSON，Markdown 由我们渲染**。让模型直接写 xspec 的 Markdown 会天天格式漂移
+//   （槽名、编号、模块名），而这些格式还要被目标工程的 baseline-candidates.js / check-cards.js 读。
+//   我们渲染就能保证输出一定过 parseAtoms/parseModule，模型只需负责「拆句」这件它擅长的事。
+// - **模型不给 ID**：编号由服务端按顺序重排（A001…），避免跨分片重复/跳号。
+// - **阶段名由代码给定**：把基线链里的阶段清单塞进提示词，模型只能从里面选，不能自造 ST-099。
+// - 拆不出来/信息不足的句子归「超出范围」并生成范围确认问题，不静默丢句（xspec 要求）。
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { createChatClient, resolveChatModel } from "../../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import type { ChatMessage } from "../../../../packages/studio-runtime/src/assistant/runtime.ts";
+import { providersPath } from "../providers-store.ts";
+import { parseAtoms, parseModule, readAtomWorkspace } from "./atoms.ts";
+import { readBaseline } from "./baseline.ts";
+import { resolveBaselineChain, scanKnowledge } from "./knowledge.ts";
+import { parseQuestions } from "./questions.ts";
+import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
+import { readSession } from "./session.ts";
+import { readSourceText } from "./upload.ts";
+
+/** 单次请求的原文上限（字符）：太大模型会截断或超时 */
+const CHUNK_CHARS = 12_000;
+/** 单次请求最多希望产出的原子点数，用于提醒 */
+const MAX_ATOMS_PER_CHUNK = 200;
+
+export interface RawAtom {
+  stage: string;
+  sentence: string;
+  lowConfidence?: boolean;
+}
+
+export interface RawQuestion {
+  category: string;
+  location: string;
+  ask: string;
+  options?: string[];
+  suggestion?: string;
+}
+
+export interface ModelOutput {
+  atoms: RawAtom[];
+  questions: RawQuestion[];
+}
+
+/** 允许的问题类别（与 xspec 5-diff-ask-skill 一致） */
+const QUESTION_CATEGORIES = ["逻辑问题", "漏项", "自动推荐", "范围确认", "待澄清"];
+/** 带固定选项的类别：必须至少 2 个选项 */
+const OPTION_CATEGORIES = new Set(["漏项", "自动推荐", "范围确认", "待澄清"]);
+/** 固定选项池（xspec 规定，只能从这里裁） */
+const OPTION_POOL = ["沿用基线", "修改基线", "新增规则", "本玩法不适用", "本期不做", "本期要做"];
+
+interface StageInfo {
+  code: string;
+  name: string;
+}
+
+/**
+ * 从「已确认基线的链」收集可用阶段（ST-002 + 阶段名）。
+ *
+ * 不能按目标玩法解析：目标只是 `knowledge/<玩法>/`，在写卡之前它并不存在，
+ * 拿它当库名会让链解析直接失败（真实踩过）。阶段清单要来自 baseline.md 指向的基线库及其上级链。
+ */
+export function collectStages(root: string, baselineLibName: string): StageInfo[] {
+  const scan = scanKnowledge(root);
+  const chain = resolveBaselineChain(scan, baselineLibName);
+  const stages = new Map<string, string>();
+  for (const lib of chain.libraries) {
+    for (const file of lib.stages) {
+      const code = (file.match(/^(ST-\d+)/) ?? [])[1];
+      if (!code) continue;
+      const path = resolveInside(root, `knowledge/${lib.name}/${file}`);
+      const firstLine = existsSync(path) ? (readFileSync(path, "utf8").split(/\r?\n/)[0] ?? "") : "";
+      const name = /^#\s+ST-\d+\s+(.+)$/.exec(firstLine)?.[1]?.trim() ?? file.replace(/^ST-\d+-/, "").replace(/\.md$/, "");
+      if (!stages.has(code)) stages.set(code, name);
+    }
+  }
+  return [...stages.entries()].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** 按二级标题切片，单片不超过 CHUNK_CHARS；超大段落再按行硬切 */
+export function chunkSource(text: string, limit = CHUNK_CHARS): string[] {
+  const lines = text.split(/\r?\n/);
+  const sections: string[] = [];
+  let current: string[] = [];
+  for (const line of lines) {
+    if (/^##\s/.test(line) && current.join("\n").length > 0) {
+      sections.push(current.join("\n"));
+      current = [];
+    }
+    current.push(line);
+  }
+  if (current.length > 0) sections.push(current.join("\n"));
+
+  const chunks: string[] = [];
+  let buffer = "";
+  for (const section of sections) {
+    if (section.length > limit) {
+      if (buffer) {
+        chunks.push(buffer);
+        buffer = "";
+      }
+      // 超长段按行硬切，保证不丢内容
+      let part = "";
+      for (const line of section.split(/\r?\n/)) {
+        if (part.length + line.length + 1 > limit && part) {
+          chunks.push(part);
+          part = "";
+        }
+        part += (part ? "\n" : "") + line;
+      }
+      if (part) chunks.push(part);
+      continue;
+    }
+    if (buffer.length + section.length + 2 > limit) {
+      chunks.push(buffer);
+      buffer = "";
+    }
+    buffer += (buffer ? "\n\n" : "") + section;
+  }
+  if (buffer) chunks.push(buffer);
+  return chunks.filter((c) => c.trim().length > 0);
+}
+
+function systemPrompt(stages: readonly StageInfo[]): string {
+  return [
+    "你是麻将规则需求的结构化助手。任务：把一段「变体玩法差异文档」拆成原子点，并为每个原子点选一个阶段。",
+    "",
+    "原子点定义：原文的每一句独立意思一个原子点；不合并两句，不改写句子，不漏句。",
+    "原文里与打牌流程无关的内容（包厢、重连、托管、战绩等）也要保留，阶段填「超出范围」。",
+    "",
+    "可用阶段（只能填这些 code，或「超出范围」）：",
+    ...stages.map((s) => `- ${s.code} ${s.name}`),
+    "",
+    "同时找出必须问人的问题，四类：",
+    "- 逻辑问题：原文互相矛盾，或条件/顺序说不通（无固定选项，靠自由回答）",
+    "- 漏项：有触发没结果、有配置没取值、有付分没写谁出",
+    "- 自动推荐：原文没写但你准备按基线补上的做法",
+    "- 待澄清：一句话含义不清，需要用哪种方式落地",
+    "",
+    "只输出 JSON，不要 Markdown 代码块，不要解释。格式：",
+    '{"atoms":[{"stage":"ST-002","sentence":"原句","lowConfidence":false}],',
+    ' "questions":[{"category":"漏项","location":"A001 或段落名","ask":"一句能直接回答的问话","options":["沿用基线","修改基线"],"suggestion":"推荐选项及理由","}]}',
+    "",
+    "要求：atoms 至少 1 条；sentence 必须来自原文（可去掉首尾空白）；没有问题时 questions 给空数组。",
+  ].join("\n");
+}
+
+/** 从模型回复里抠出 JSON（容忍 ```json 包裹、前后废话） */
+export function extractJson(reply: string): unknown {
+  const text = reply.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
+  const candidate = fenced ? fenced[1]! : text;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start === -1 || end <= start) throw new XspecPathError("model_no_json", "模型没有返回 JSON");
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch (e) {
+    throw new XspecPathError("model_bad_json", `模型返回的 JSON 解析失败：${(e as Error).message}`);
+  }
+}
+
+/** 校验并规整模型输出（纯函数，便于单测） */
+export function normalizeModelOutput(
+  raw: unknown,
+  options: { allowedStages: readonly StageInfo[]; sourceText: string },
+): { atoms: RawAtom[]; questions: RawQuestion[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const data = raw as { atoms?: unknown; questions?: unknown };
+  if (!Array.isArray(data.atoms)) throw new XspecPathError("model_shape", "模型输出缺少 atoms 数组");
+
+  const stageCodes = new Set(options.allowedStages.map((s) => s.code));
+  const flat = options.sourceText.replace(/\s+/g, "");
+  const atoms: RawAtom[] = [];
+
+  for (const item of data.atoms) {
+    const entry = item as Partial<RawAtom>;
+    const sentence = String(entry.sentence ?? "").trim();
+    if (!sentence) continue;
+    let stage = String(entry.stage ?? "").trim();
+    if (!stageCodes.has(stage) && !stage.startsWith("超出范围")) {
+      warnings.push(`阶段「${stage}」不在基线阶段清单里，改记「超出范围」：${sentence.slice(0, 20)}…`);
+      stage = "超出范围";
+    }
+    // 原句必须能在原文里找到（去掉空白后包含即可）；找不到仍然保留，但要报告
+    if (!flat.includes(sentence.replace(/\s+/g, ""))) {
+      warnings.push(`原句未在原文中逐字出现（可能是模型改写了）：${sentence.slice(0, 30)}…`);
+    }
+    atoms.push({ stage, sentence, ...(entry.lowConfidence ? { lowConfidence: true } : {}) });
+  }
+  if (atoms.length === 0) throw new XspecPathError("model_empty", "模型没有拆出任何原子点");
+
+  const questions: RawQuestion[] = [];
+  if (Array.isArray(data.questions)) {
+    for (const item of data.questions) {
+      const q = item as Partial<RawQuestion>;
+      const ask = String(q.ask ?? "").trim();
+      if (!ask) continue;
+      let category = String(q.category ?? "").trim();
+      if (!QUESTION_CATEGORIES.includes(category)) {
+        warnings.push(`问题类别「${category}」不在规定四类里，按「待澄清」处理：${ask.slice(0, 20)}…`);
+        category = "待澄清";
+      }
+      let options = Array.isArray(q.options) ? q.options.map((o) => String(o).trim()).filter(Boolean) : [];
+      if (OPTION_CATEGORIES.has(category)) {
+        options = options.filter((o) => OPTION_POOL.includes(o));
+        if (options.length < 2) {
+          warnings.push(`「${ask.slice(0, 16)}…」选项不足 2 个合法项，已补默认选项`);
+          options = category === "范围确认" ? ["本期不做", "本期要做"] : ["沿用基线", "修改基线"];
+        }
+      } else {
+        options = [];
+      }
+      questions.push({
+        category,
+        location: String(q.location ?? "全文").trim() || "全文",
+        ask,
+        ...(options.length > 0 ? { options } : {}),
+        ...(q.suggestion ? { suggestion: String(q.suggestion).trim() } : {}),
+      });
+    }
+  }
+
+  return { atoms, questions, warnings };
+}
+
+/** 反查原句所在阶段名（用于模块稿标题） */
+function stageTitle(stage: string, stages: readonly StageInfo[]): string {
+  if (stage.startsWith("超出范围")) return stage;
+  const hit = stages.find((s) => s.code === stage);
+  return hit ? `${hit.code} ${hit.name}` : stage;
+}
+
+/** 渲染 atoms.md / modules/*.md / questions.md */
+export function renderAtomFiles(
+  atoms: readonly RawAtom[],
+  questions: readonly RawQuestion[],
+  options: { sourcePath: string; stages: readonly StageInfo[] },
+): { atomsMd: string; modules: Array<{ fileName: string; text: string }>; questionsMd?: string; warnings: string[] } {
+  const warnings: string[] = [];
+  const atomsLines = ["# 原子点", "", `来源：\`${options.sourcePath}\``, `共 ${atoms.length} 条`, ""];
+  const byStage = new Map<string, Array<{ id: string; sentence: string }>>();
+
+  atoms.forEach((atom, index) => {
+    const id = `A${String(index + 1).padStart(3, "0")}`;
+    const title = stageTitle(atom.stage, options.stages);
+    atomsLines.push(`- **${id}**｜模块：${title}`);
+    atomsLines.push(`  - 原句：${atom.sentence}`);
+    const list = byStage.get(title) ?? [];
+    list.push({ id, sentence: atom.sentence });
+    byStage.set(title, list);
+  });
+  atomsLines.push("");
+
+  const modules: Array<{ fileName: string; text: string }> = [];
+  for (const [title, list] of byStage) {
+    // 阶段名 → 文件名：ST-002 开局前准备 → ST-002-开局前准备.md；超出范围 / 包厢 → 超出范围-包厢.md
+    // 只替换第一处空白，保证 check-cards.js 的 `^ST-\d+` 判据仍然命中
+    const fileName = /^ST-\d+/.test(title) ? `${title.replace(/\s+/, "-")}.md` : `${title.replace(/\s*\/\s*|\s+/g, "-")}.md`;
+    const text = [`# ${title}`, "", ...list.map((a) => `- **${a.id}** ${a.sentence}`), ""].join("\n");
+    modules.push({ fileName, text });
+  }
+
+  let questionsMd: string | undefined;
+  if (questions.length > 0) {
+    const lines = ["# 待确认问题", ""];
+    questions.forEach((q, index) => {
+      const id = `Q-${String(index + 1).padStart(2, "0")}`;
+      lines.push(`## ${id} ${q.ask.slice(0, 40)}`, "");
+      lines.push(`- 类别：${q.category}`);
+      lines.push(`- 位置：${q.location}`);
+      lines.push(`- 反问：${q.ask}`);
+      if (q.options && q.options.length > 0) lines.push(`- 选项：${q.options.join(" / ")}`);
+      lines.push(`- 建议：${q.suggestion ?? "无"}`);
+      lines.push("- 状态：待确认");
+      lines.push("");
+    });
+    questionsMd = lines.join("\n");
+  }
+
+  return { atomsMd: atomsLines.join("\n"), modules, ...(questionsMd ? { questionsMd } : {}), warnings };
+}
+
+/* ---------- 对外主流程 ---------- */
+
+export interface AnalyzeResult {
+  atoms: number;
+  modules: number;
+  questions: number;
+  chunks: number;
+  model: string;
+  modelKey?: string;
+  warnings: string[];
+  problems: string[];
+}
+
+export interface AnalyzeOptions {
+  root: string;
+  game: string;
+  /** 指定模型；缺省按 providers.json 默认 */
+  modelKey?: string;
+  /** 覆盖已有产物（默认拒绝，避免手改的 atoms.md 被冲掉） */
+  overwrite?: boolean;
+}
+
+/**
+ * 跑一次 AI 拆解。
+ *
+ * 顺序：读会话/基线 → 读原文 → 分片 → 逐片调用 → 校验 → 渲染 → 原子写。
+ * 任何一步失败都不写文件（避免留下半套产物让后续步骤以为已完成）。
+ */
+export async function analyzeWithModel(options: AnalyzeOptions): Promise<AnalyzeResult> {
+  const { root, game } = options;
+  const session = readSession(root, game);
+  if (!session) throw new XspecPathError("no_session", "还没有会话：先在第 1 步选原文与目标玩法");
+  const baseline = readBaseline(root, game);
+  if (baseline?.status !== "confirmed") {
+    throw new XspecPathError("baseline_not_confirmed", "基线未确认：xspec 第 1 步的 Gate 未通过，不能开始拆解");
+  }
+
+  const diffDir = resolveInside(root, xspecPaths.diffDir(game));
+  const atomsPath = resolveInside(root, `${xspecPaths.diffDir(game)}/atoms.md`);
+  if (existsSync(atomsPath) && !options.overwrite) {
+    throw new XspecPathError("atoms_exists", "已有 atoms.md：重新生成会覆盖（含人工修改），需显式确认");
+  }
+
+  const sourceText = readSourceText(root, session.source_path);
+  // baseline.md 里的推荐目录形如 knowledge/杭州麻将/ → 取库名
+  const baselineLibName = (baseline.recommendedPath ?? "").replace(/^knowledge\//, "").replace(/\/+$/, "");
+  if (!baselineLibName) throw new XspecPathError("baseline_bad", "baseline.md 缺少可用的推荐目录");
+  const stages = collectStages(root, baselineLibName);
+  if (stages.length === 0) {
+    throw new XspecPathError("no_stages", `基线库「${baselineLibName}」的链里没有 ST-xx 阶段文件，无法确定阶段清单`);
+  }
+
+  // providers.json 是用户级配置（API key 属于人，不属于某个知识库），
+  // 必须显式传 providersFile：默认只查 <kbRoot>/.rule-studio/providers.json，
+  // 而 xspec 项目根下没有这个文件，会静默掉进「全局兜底模型」。
+  const config = resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersPath(root) });
+  const client = createChatClient(config);
+
+  const chunks = chunkSource(sourceText);
+  const rawAtoms: RawAtom[] = [];
+  const rawQuestions: RawQuestion[] = [];
+  const warnings: string[] = [];
+
+  for (const [index, chunk] of chunks.entries()) {
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt(stages) },
+      {
+        role: "user",
+        content: [
+          `以下是原文第 ${index + 1}/${chunks.length} 段（来源 ${session.source_path}）。请按系统提示输出 JSON。`,
+          "",
+          chunk,
+        ].join("\n"),
+      },
+    ];
+    const reply = await client.chat({ messages });
+    const parsed = normalizeModelOutput(extractJson(reply.content ?? ""), { allowedStages: stages, sourceText: chunk });
+    rawAtoms.push(...parsed.atoms);
+    rawQuestions.push(...parsed.questions);
+    warnings.push(...parsed.warnings);
+    if (parsed.atoms.length > MAX_ATOMS_PER_CHUNK) {
+      warnings.push(`第 ${index + 1} 段拆出 ${parsed.atoms.length} 条原子点（超过 ${MAX_ATOMS_PER_CHUNK}），建议分段后重跑`);
+    }
+  }
+
+  if (config.warning) warnings.push(config.warning);
+
+  const rendered = renderAtomFiles(rawAtoms, rawQuestions, { sourcePath: session.source_path, stages });
+  warnings.push(...rendered.warnings);
+
+  // 写盘：先全部写 tmp，再统一 rename（和 P3 的提交同一策略）
+  mkdirSync(`${diffDir}/modules`, { recursive: true });
+  const writes: Array<{ tmp: string; target: string; text: string }> = [];
+  const push = (target: string, text: string): void => {
+    const tmp = `${target}.tmp`;
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(tmp, text, "utf8");
+    writes.push({ tmp, target, text });
+  };
+  push(atomsPath, rendered.atomsMd);
+  const modulesDir = resolveInside(root, `${xspecPaths.diffDir(game)}/modules`);
+  // 清掉上一轮多出来的模块稿：旧阶段文件留着会让第 3 步按过期内容生成卡片
+  const keep = new Set(rendered.modules.map((m) => m.fileName));
+  if (existsSync(modulesDir)) {
+    for (const name of readdirSync(modulesDir)) {
+      if (name.endsWith(".md") && !keep.has(name)) rmSync(`${modulesDir}/${name}`, { force: true });
+    }
+  }
+  for (const mod of rendered.modules) push(`${modulesDir}/${mod.fileName}`, mod.text);
+  if (rendered.questionsMd) {
+    push(resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`), rendered.questionsMd);
+  }
+  for (const { tmp, target } of writes) renameSync(tmp, target);
+
+  // 写后立刻用同一套解析器验证：格式必须能来回读通
+  const parsedAtoms = parseAtoms(readFileSync(atomsPath, "utf8"));
+  const problems: string[] = [];
+  if (parsedAtoms.atoms.length !== rawAtoms.length) {
+    problems.push(`atoms.md 解析出 ${parsedAtoms.atoms.length} 条，与生成 ${rawAtoms.length} 条不一致`);
+  }
+  for (const mod of rendered.modules) {
+    const parsed = parseModule(readFileSync(`${modulesDir}/${mod.fileName}`, "utf8"), mod.fileName);
+    if (parsed.atoms.length === 0) problems.push(`${mod.fileName} 没有解析到原子点`);
+  }
+  if (rendered.questionsMd) {
+    const q = parseQuestions(rendered.questionsMd);
+    if (q.questions.length !== rawQuestions.length) {
+      problems.push(`questions.md 解析出 ${q.questions.length} 条，与生成 ${rawQuestions.length} 条不一致`);
+    }
+  }
+  problems.push(...readAtomWorkspace(root, game).problems.filter((p) => !problems.includes(p)));
+
+  return {
+    atoms: rawAtoms.length,
+    modules: rendered.modules.length,
+    questions: rawQuestions.length,
+    chunks: chunks.length,
+    model: config.model,
+    ...(config.modelKey ? { modelKey: config.modelKey } : {}),
+    warnings,
+    problems,
+  };
+}

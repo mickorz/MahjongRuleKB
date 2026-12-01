@@ -219,10 +219,20 @@ function atomsBody(options: XspecPageOptions): string {
     )
     .join("");
 
+  const hasAtoms = Boolean(ws.atomFile);
   return `
   ${problemHtml}${warnHtml}
-  <p class="muted small">本阶段不接模型：产物由 <code>xtemp/${escapeHtml(options.session?.target_game ?? "<玩法>")}/diff/</code> 下的
-    <code>atoms.md</code> 与 <code>modules/</code> 提供，可在这里直接编辑保存。格式：
+  <div class="row" style="margin:0 0 12px">
+    <button class="btn gold" id="run-analyze" type="button"${hasAtoms ? ' data-overwrite="1"' : ""}>
+      ${hasAtoms ? "重新用 AI 拆解（覆盖现有产物）" : "用 AI 拆解原文"}
+    </button>
+    <span class="muted small" id="analyze-hint">
+      ${hasAtoms ? "会覆盖 atoms.md / modules / questions.md（含人工修改），确认后再点" : "按基线阶段清单拆句，并生成待确认问题"}
+    </span>
+  </div>
+  <p class="muted small">产物也可以手工维护：编辑器保存前会解析，格式不对直接拒绝。产物在
+    <code>xtemp/${escapeHtml(options.session?.target_game ?? "<玩法>")}/diff/</code> 下的
+    <code>atoms.md</code> 与 <code>modules/</code>。格式：
     <code>- **A001**｜模块：ST-002 …</code> 下一行缩进 <code>- 原句：…</code>；模块稿每行 <code>- **A001** 原句</code>。</p>
   ${ws.modules.length ? `<table class="tbl"><thead><tr><th>模块稿</th><th>阶段</th><th>原子点</th></tr></thead><tbody>${moduleRows}</tbody></table>` : ""}
   ${ws.atomFile && ws.atomFile.atoms.length > preview.length ? `<p class="muted small">下面只预览前 ${preview.length} 条，共 ${ws.atomFile.atoms.length} 条；全部内容见「编辑 atoms.md」。</p>` : ""}
@@ -550,6 +560,34 @@ ${fontLink}
   var start = document.getElementById("start");
   var hint = document.getElementById("hint");
   var picked = "";
+  // 第 2 步：AI 拆解
+  var analyzeBtn = document.getElementById("run-analyze");
+  if (analyzeBtn) {
+    analyzeBtn.addEventListener("click", function () {
+      var overwrite = analyzeBtn.getAttribute("data-overwrite") === "1";
+      if (overwrite && !confirm("重新生成会覆盖 atoms.md / modules / questions.md，包括你手改的内容。继续？")) return;
+      var hintEl = document.getElementById("analyze-hint");
+      analyzeBtn.disabled = true;
+      if (hintEl) hintEl.textContent = "正在调用模型拆解，长文档可能要一两分钟…";
+      postJson("/api/xspec/intake/analyze", { target_game: GAME, overwrite: overwrite })
+        .then(function (res) {
+          analyzeBtn.disabled = false;
+          if (!res.ok) {
+            if (hintEl) hintEl.textContent = (res.body && (res.body.message || res.body.error)) || "拆解失败";
+            return;
+          }
+          var b = res.body;
+          if (hintEl) {
+            hintEl.textContent = "完成：" + b.atoms + " 条原子点 / " + b.modules + " 个模块稿 / " +
+              b.questions + " 个问题（" + b.chunks + " 段，" + b.model + "）" +
+              (b.problems && b.problems.length ? "；校验问题 " + b.problems.length + " 项" : "");
+          }
+          setTimeout(function () { location.reload(); }, 900);
+        })
+        .catch(function (e) { analyzeBtn.disabled = false; if (hintEl) hintEl.textContent = "请求失败：" + e.message; });
+    });
+  }
+
   // 第 2 步：保存 atoms.md（服务端先解析，再写盘）
   var saveAtomsBtn = document.getElementById("save-atoms");
   if (saveAtomsBtn) {
