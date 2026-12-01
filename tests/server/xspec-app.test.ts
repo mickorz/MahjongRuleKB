@@ -1,0 +1,214 @@
+// xspec Intake 服务端装配测试（不需要打包，直接起本机服务）
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+
+import { createXspecServer } from "../../apps/web/src/xspec-intake/xspec-app.ts";
+import { computeXspecSteps } from "../../apps/web/src/xspec-intake/progress.ts";
+import { createSession, readSession, checkSource } from "../../apps/web/src/xspec-intake/session.ts";
+import { XSPEC_FLOW_FILE, XSPEC_RULES_FILE, XspecPathError } from "../../apps/web/src/xspec-intake/paths.ts";
+import { hostAllowed } from "../../apps/web/src/app.ts";
+
+const FULL_BASE = ["# 通用基座", "", "## 类型", "", "全文。", ""].join("\n");
+const HANGZHOU = ["# 杭州麻将", "", "## 基线", "", "- 目录：`knowledge/通用基座/`", "", "## 和基座不同的流程", "", "1. 开局等 5 秒。", ""].join("\n");
+
+let tmp: string;
+let root: string;
+let server: Server | undefined;
+let base = "";
+
+function makeProject(): string {
+  const proj = join(tmp, "proj");
+  mkdirSync(join(proj, ".opencode/skills/xspec-structure-diff/references/yaml"), { recursive: true });
+  writeFileSync(join(proj, XSPEC_FLOW_FILE), "version: 1\n", "utf8");
+  writeFileSync(join(proj, XSPEC_RULES_FILE), "# 差异规则\n", "utf8");
+  mkdirSync(join(proj, "knowledge/通用基座"), { recursive: true });
+  writeFileSync(join(proj, "knowledge/通用基座/index.md"), FULL_BASE, "utf8");
+  mkdirSync(join(proj, "knowledge/杭州麻将"), { recursive: true });
+  writeFileSync(join(proj, "knowledge/杭州麻将/index.md"), HANGZHOU, "utf8");
+  return proj;
+}
+
+beforeEach(() => {
+  tmp = join(tmpdir(), `xspec-app-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  mkdirSync(tmp, { recursive: true });
+  root = makeProject();
+});
+afterEach(async () => {
+  if (server) {
+    await new Promise<void>((r) => server!.close(() => r()));
+    server = undefined;
+  }
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+async function start(): Promise<void> {
+  server = createXspecServer({ projectRoot: root });
+  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+}
+
+const post = (path: string, body: unknown, withHeader = true) =>
+  fetch(base + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(withHeader ? { "x-rule-studio": "1" } : {}) },
+    body: JSON.stringify(body),
+  });
+
+describe("会话与状态（纯函数部分）", () => {
+  it("创建会话后第 2 步解锁、第 3 步起仍锁定", () => {
+    const s = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    expect(s.source_sha256).toHaveLength(64);
+    const state = computeXspecSteps(root, "新玩法");
+    expect(state.steps.map((x) => `${x.step}:${x.kind}`)).toEqual([
+      "select:done",
+      "atoms:current",
+      "confirm:locked",
+      "cards:locked",
+      "commit:locked",
+    ]);
+    expect(state.problems).toEqual([]);
+  });
+
+  it("原文改动后后续全部锁定并说明原因", () => {
+    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    writeFileSync(join(root, "knowledge/杭州麻将/index.md"), HANGZHOU + "\n补充一句。\n", "utf8");
+    const state = computeXspecSteps(root, "新玩法");
+    expect(state.steps[1]!.kind).toBe("locked");
+    expect(state.problems.join()).toContain("原文内容已变更");
+  });
+
+  it("目标玩法不能等于原文所在库", () => {
+    expect(() => createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "杭州麻将" })).toThrow(
+      /目标玩法与原文所在库相同/,
+    );
+  });
+
+  it("已有会话时需显式覆盖", () => {
+    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    expect(() => createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" })).toThrow(
+      /已有会话/,
+    );
+    const again = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法", overwrite: true });
+    expect(again.target_game).toBe("新玩法");
+  });
+
+  it("只能选 knowledge/ 下的原文", () => {
+    expect(() => createSession(root, { sourcePath: "xtemp/x/diff/session.json", targetGame: "新玩法" })).toThrow(
+      XspecPathError,
+    );
+  });
+
+  it("会话落盘在 xtemp 且是相对路径", () => {
+    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    const file = join(root, "xtemp/新玩法/diff/session.json");
+    expect(existsSync(file)).toBe(true);
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { source_path: string };
+    expect(raw.source_path).toBe("knowledge/杭州麻将/index.md");
+    expect(raw.source_path).not.toContain(root);
+  });
+
+  it("checkSource 报告原文消失", () => {
+    const s = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    rmSync(join(root, "knowledge/杭州麻将/index.md"));
+    const status = checkSource(root, s);
+    expect(status.sourceExists).toBe(false);
+    expect(status.reason).toContain("不存在");
+  });
+
+  it("没有会话时只有第 1 步可进", () => {
+    const state = computeXspecSteps(root, "不存在的玩法");
+    expect(state.steps[0]!.visitable).toBe(true);
+    expect(state.steps.slice(1).every((s) => !s.visitable)).toBe(true);
+    expect(state.problems.join()).toContain("还没有会话");
+  });
+});
+
+describe("HTTP 接口", () => {
+  it("library 返回库与基线分类", async () => {
+    await start();
+    const r = await fetch(`${base}/api/xspec/intake/library`);
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { libraries: Array<{ name: string; full: boolean }>; baseline: { full: string[]; variants: string[] } };
+    expect(body.libraries.map((l) => l.name)).toEqual(["杭州麻将", "通用基座"]);
+    expect(body.baseline.full).toEqual(["通用基座"]);
+    expect(body.baseline.variants).toEqual(["杭州麻将"]);
+  });
+
+  it("页面 200 并渲染五步", async () => {
+    await start();
+    const r = await fetch(`${base}/intake`);
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(text).toContain("选择原文");
+    expect(text).toContain("通用基座");
+    expect(text).toContain("项目根");
+  });
+
+  it("未带 X-Rule-Studio 头的写请求被拒", async () => {
+    await start();
+    const r = await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" }, false);
+    expect(r.status).toBe(403);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toBe("missing_csrf_header");
+  });
+
+  it("创建会话成功，并可用 state 读到", async () => {
+    await start();
+    const created = await post("/api/xspec/intake/session", {
+      source_path: "knowledge/杭州麻将/index.md",
+      target_game: "新玩法",
+    });
+    expect(created.status).toBe(200);
+    const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string }>;
+      session?: { target_game: string };
+    };
+    expect(state.session?.target_game).toBe("新玩法");
+    expect(state.steps[1]!.kind).toBe("current");
+  });
+
+  it("重复创建返回 409 并带回现有会话", async () => {
+    await start();
+    const body = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+    await post("/api/xspec/intake/session", body);
+    const again = await post("/api/xspec/intake/session", body);
+    expect(again.status).toBe(409);
+    const payload = (await again.json()) as { error: string; session: { target_game: string } };
+    expect(payload.error).toBe("session_exists");
+    expect(payload.session.target_game).toBe("新玩法");
+  });
+
+  it("覆盖时带 overwrite=true 可重建", async () => {
+    await start();
+    const body = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+    await post("/api/xspec/intake/session", body);
+    const again = await post("/api/xspec/intake/session", { ...body, overwrite: true });
+    expect(again.status).toBe(200);
+  });
+
+  it("非法玩法名被拒", async () => {
+    await start();
+    const r = await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "../evil" });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toBe("game_invalid");
+  });
+
+  it("越级访问后续步骤被重定向回第 1 步", async () => {
+    await start();
+    const r = await fetch(`${base}/intake/commit`, { redirect: "manual" });
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toContain("/intake/select");
+  });
+
+  it("Host 白名单判据与麻将工作台一致", () => {
+    // 注：fetch/undici 不允许覆盖 Host 头，这里直接验证纯函数
+    expect(hostAllowed("127.0.0.1:4273", ["127.0.0.1:4273"])).toBe(true);
+    expect(hostAllowed("evil.example.com", ["127.0.0.1:4273"])).toBe(false);
+    expect(hostAllowed(undefined, ["127.0.0.1:4273"])).toBe(false);
+  });
+});
