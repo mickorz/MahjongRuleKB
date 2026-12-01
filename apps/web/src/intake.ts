@@ -291,6 +291,54 @@ ${fontLink}
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
     });
   }
+  // ── 字段格式化：契约里是枚举与 0-1 小数，界面要说人话 ──
+  var CATEGORY_LABEL = {
+    rule: "判定", config: "配置", formula: "公式",
+    settlement: "结算", timing: "时序", ui: "界面",
+  };
+  var INTENT_LABEL = {
+    inherit: "沿用基座", modify: "修改基座", add: "新增规则",
+    not_applicable: "本玩法不适用", unknown: "待判定",
+  };
+  var INTENT_HINT = {
+    inherit: "与杭州一致，不需要改动",
+    modify: "改变了杭州已有规则",
+    add: "杭州没有这条规则",
+    not_applicable: "本玩法没有这个机制",
+    unknown: "提取时无法判断，会在第 3 步问你",
+  };
+  /**
+   * 置信度：0-1 小数对人没有意义，改成分档 + 百分比 + 颜色。
+   * <50% 的条目一定会进第 3 步的待确认列表（契约里强制 change_intent=unknown）。
+   */
+  var confidenceHtml = function (c) {
+    if (typeof c !== "number") return "";
+    var pct = Math.round(c * 100);
+    var level = c >= 0.8 ? "高" : c >= 0.5 ? "中" : "低";
+    var color = c >= 0.8 ? "#4F7A54" : c >= 0.5 ? "#8C6C22" : "#A34A3C";
+    var extra = c < 0.5 ? "（需确认）" : "";
+    return '<span style="color:' + color + '">置信 ' + level + " " + pct + "%" + extra + "</span>";
+  };
+  /**
+   * 元信息行：ID · 类型 · 变更意图 · 置信度 · 基座卡 · 证据位置
+   * 变更意图用中文 + title 解释；unknown 直接写成「待判定」并说明原因。
+   */
+  var metaHtml = function (r, loc) {
+    var parts = [];
+    parts.push(r.requirement_id);
+    parts.push(CATEGORY_LABEL[r.category] || r.category || "未知类型");
+    var intent = r.change_intent || "unknown";
+    parts.push(
+      '<span title="' + (INTENT_HINT[intent] || "") + '">' + (INTENT_LABEL[intent] || intent) + "</span>",
+    );
+    if (r.base_rule_refs && r.base_rule_refs.length) parts.push("基座 " + r.base_rule_refs[0]);
+    var out = parts.join(" · ");
+    var conf = confidenceHtml(r.confidence);
+    if (conf) out += " · " + conf;
+    if (loc) out += " · " + loc;
+    return out;
+  };
+
   function markAnswered(index, label, skipped) {
     return api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/answer", {
       index: index, choice: skipped ? "" : label, skipped: !!skipped,
@@ -411,10 +459,7 @@ ${fontLink}
         var ev = r.evidence_anchor || {};
         var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
         return '<div class="det-row"><div>' + r.statement + "</div>" +
-          '<div class="det-meta">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
-          (r.confidence != null ? " · 置信 " + r.confidence : "") +
-          (r.base_rule_refs && r.base_rule_refs.length ? " · 基座 " + r.base_rule_refs[0] : "") +
-          (loc ? " · " + loc : "") + "</div></div>";
+          '<div class="det-meta">' + metaHtml(r, loc) + "</div></div>";
       }).join("") || '<div class="det-empty">没有提取到需求</div>';
 
       var qRows = questions.map(function (q) {
@@ -625,8 +670,7 @@ ${fontLink}
         var ev = r.evidence_anchor || {};
         var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
         return '<div class="req"><div>' + r.statement + "</div>" +
-          '<div class="ev">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
-          (r.confidence != null ? " · 置信 " + r.confidence : "") + (loc ? " · " + loc : "") + "</div></div>";
+          '<div class="ev">' + metaHtml(r, loc) + "</div></div>";
       }).join("");
     }).catch(function (e) { toast("加载失败：" + e.message); });
   }
