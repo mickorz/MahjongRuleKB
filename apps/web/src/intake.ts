@@ -164,7 +164,19 @@ ${fontLink}
   .btn:hover { border-color: #A8842E; color: #8C6C22; }
   .btn.gold { background: #A8842E; border-color: #A8842E; color: #fff; }
   .btn.gold:hover { background: #8C6C22; color: #fff; }
+  /* 普通按钮禁用：半透明灰，够表达"不可点" */
   .btn[aria-disabled="true"], .btn:disabled { opacity: .45; cursor: not-allowed; border-color: rgba(34,29,22,.18); color: #938979; }
+  /* 金色按钮禁用：不能沿用上面的灰字 —— 灰字压在金底上再加半透明几乎看不见。
+     改成浅米底 + 深一点的灰字，明确"存在但未解锁"。 */
+  .btn.gold[aria-disabled="true"], .btn.gold:disabled {
+    /* #7A7164 on #EDE6D8 ≈ 3.6:1，过 WCAG 3:1；#9A9184 只有 2.4:1 偏弱 */
+    background: #EDE6D8; border-color: rgba(34,29,22,.12); color: #7A7164; opacity: 1;
+  }
+  /* 禁用态不响应 hover 变色（否则看着像可点） */
+  .btn.gold[aria-disabled="true"]:hover, .btn.gold:disabled:hover {
+    background: #EDE6D8; border-color: rgba(34,29,22,.12); color: #7A7164;
+  }
+  .btn[aria-disabled="true"]:hover, .btn:disabled:hover { border-color: rgba(34,29,22,.18); color: #938979; }
 
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
@@ -300,6 +312,11 @@ ${fontLink}
 
   // ── 第 1 步：上传 ──
   if (STEP === "upload") {
+    // 上传后刷新回来时给提示（刷新会清掉 toast，所以用 URL 参数带回）
+    var uploadedName = new URLSearchParams(location.search).get("uploaded");
+    if (uploadedName) {
+      setTimeout(function () { toast("已导入 " + uploadedName + "，可以点「下一步」了"); }, 200);
+    }
     var drop = el("drop");
     var fileInput = el("file");
     var loadSources = function () {
@@ -324,8 +341,10 @@ ${fontLink}
         return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
       }).then(function (res) {
         if (!res.ok) { toast("导入失败：" + (res.data.message || res.data.error || "未知错误")); return; }
-        toast("已导入 " + res.data.source.path);
-        loadSources();
+        // 服务端要重算 stepper 与「下一步」可用性，必须刷新一次；
+        // 只 loadSources() 只更新文件列表，按钮状态是服务端渲染的，不会变。
+        var q = "?v=" + encodeURIComponent(VARIANT) + "&uploaded=" + encodeURIComponent(file.name);
+        location.href = "/intake/upload" + q;
       }).catch(function (e) { toast("导入失败：" + e.message); });
     };
     if (drop) {
