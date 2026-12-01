@@ -195,9 +195,30 @@ function readdirSafe(dir: string): string[] {
 
 // ── 确认问题的回答（第 3 步的落盘） ──
 
+/**
+ * 决策动作。这是第 3 步结论的唯一事实源：
+ * 代码只认这个枚举，不再从选项文案里猜业务含义
+ * （「不要修改规则，沿用基座规则」同时含「修改」和「沿用」，
+ * 靠关键词判断迟早出错）。
+ */
+export const intakeActionValues = [
+  "inherit", // 沿用杭州现有规则
+  "modify", // 修改杭州现有规则
+  "add", // 新增本玩法规则
+  "not_applicable", // 本玩法不采用这项规则
+  "rewrite", // 原文有误，需要修正
+  "pending", // 暂不判断（保留未决）
+] as const;
+export type IntakeAction = (typeof intakeActionValues)[number];
+
 export interface IntakeAnswer {
-  /** 选中的选项标签；空串表示跳过 */
+  /** 决策动作；旧数据没有这个字段，读取时按 choice 兜底推断 */
+  action?: IntakeAction;
+  /** 选中的选项标签：只用于界面回显，不参与判定 */
   choice: string;
+  /** 补充说明：用户按所选操作填的具体内容（修改了什么 / 新增什么 / 为何不采用） */
+  note?: string;
+  /** 兼容旧数据：等价于 action=pending */
   skipped?: boolean;
   answered_at: string;
 }

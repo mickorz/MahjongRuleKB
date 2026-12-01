@@ -13,7 +13,7 @@ import type { CoverageEntry, CoverageStatus } from "../../../packages/kb-domain/
 import { buildCoverageSummary } from "../../../packages/kb-domain/src/contracts/coverage.ts";
 import { readExtraction } from "./extraction-runner.ts";
 import { answerKeyOf, readAnswers } from "./intake-progress.ts";
-import { actionOfChoice, intentToAction } from "./intake-proposals.ts";
+import { actionOfAnswer, intentToAction } from "./intake-proposals.ts";
 
 export interface IntakeCoverageFile {
   change_id: string;
@@ -96,7 +96,7 @@ export function syncCoverageFromAnswers(kbRoot: string, variant: string): Covera
   extraction.batch.requirements.forEach((req) => {
     const qIndex = questions.findIndex((q) => q.requirement_ids.includes(req.requirement_id));
     const answer = qIndex >= 0 ? answers[answerKeyOf(questions[qIndex]!, qIndex)] : undefined;
-    const action = qIndex < 0 ? intentToAction(req.change_intent) : actionOfChoice(answer?.choice, answer?.skipped);
+    const action = qIndex < 0 ? intentToAction(req.change_intent) : actionOfAnswer(answer);
 
     const baseRef = req.base_rule_refs[0];
     if (!baseRef) {

@@ -218,6 +218,42 @@ ${fontLink}
   .q-opt.on { border-color: #A8842E; background: #F1E9DA; }
   .q-opt .d { color: #7B7160; font-size: 11px; display: block; margin-top: 2px; }
   .q-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+  /* 第 3 步：分组卡片 */
+  .prog { height: 4px; background: rgba(34,29,22,.10); border-radius: 999px; margin-top: 8px; overflow: hidden; }
+  .prog div { height: 100%; background: #A8842E; transition: width .2s; }
+  .grp { border: 1px solid rgba(168,132,46,.35); border-left-width: 3px; border-radius: 8px; margin-bottom: 14px; overflow: hidden; }
+  .grp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    padding: 10px 14px; background: #FAF6EC; border-bottom: 1px solid rgba(168,132,46,.22); }
+  .grp-title { font-size: 13px; font-weight: 600; }
+  .grp-count { font-size: 11px; color: #8C8272; }
+  .grp-hint { padding: 8px 14px; font-size: 12px; color: #7B7160; border-bottom: 1px dashed rgba(34,29,22,.10); }
+  .ri { padding: 10px 14px; border-bottom: 1px solid rgba(34,29,22,.07); }
+  .ri:last-child { border-bottom: none; }
+  .ri.done { background: #FBFAF6; }
+  .ri-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .ri-text { font-size: 13px; }
+  .ri-id { font-size: 11px; color: #B8AFA2; font-family: ui-monospace, monospace; flex-shrink: 0; }
+  .ri-base { font-size: 11px; color: #8C8272; margin-top: 3px; }
+  .ri-ev { margin-top: 5px; font-size: 11px; color: #938979; }
+  .ri-ev summary { cursor: pointer; }
+  .ri-quote { margin-top: 5px; padding: 6px 8px; background: #F6F2E9; border-radius: 5px;
+    font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+  .ri-acts { display: flex; gap: 6px; align-items: center; margin-top: 9px; flex-wrap: wrap; }
+  .ri-acts-label { font-size: 11px; color: #B8AFA2; margin-right: 2px; }
+  .opt { padding: 5px 11px; font-size: 12px; font-family: inherit; color: inherit; cursor: pointer;
+    background: #fff; border: 1px solid rgba(34,29,22,.14); border-radius: 6px; }
+  .opt:hover { background: #F8F4EB; }
+  .opt.on { background: #F1E9DA; border-color: #A8842E; font-weight: 600; }
+  .aux { padding: 3px 8px; font-size: 11px; font-family: inherit; color: #938979; cursor: pointer;
+    background: transparent; border: 1px dashed rgba(34,29,22,.20); border-radius: 5px; }
+  .aux:hover { color: #6B6255; border-color: rgba(34,29,22,.35); }
+  .note { display: flex; gap: 8px; margin-top: 8px; }
+  .note input { flex: 1; min-width: 0; padding: 6px 10px; font-size: 12px; font-family: inherit;
+    color: inherit; background: #FEFCF8; border: 1px solid rgba(34,29,22,.18); border-radius: 6px; }
+  .note input:focus { outline: none; border-color: #A8842E; }
+  .note button { padding: 6px 12px; font-size: 12px; }
+  .pill.warn { background: #FFF4E0; color: #9A6B1F; }
+
   .q-custom { display: flex; gap: 8px; margin-top: 8px; }
   .q-custom input { flex: 1; min-width: 0; padding: 6px 10px; font-size: 12px; font-family: inherit;
     color: inherit; background: #FEFCF8; border: 1px solid rgba(34,29,22,.18); border-radius: 7px; }
@@ -664,26 +700,105 @@ ${fontLink}
   }
 
   // ── 第 3 步：确认问题 ──
+  //
+  // 界面结构：按原文段落分组的卡片，卡片内每条需求独立决策。
+  // 动作由按钮决定（不再从自然语言里猜），文字只作补充说明。
   if (STEP === "confirm") {
     var confirmQuestions = [];
     var confirmAnswers = {};
+    var confirmReqs = {};
+    var ruleTitles = {};
 
-    /** 底部「下一步」：未答完时显示还差几个，答完立刻变成可点链接 */
+    // 四个主选项：label 只用于回显，action 才是事实源
+    var MAIN_OPTIONS = [
+      { action: "inherit", label: "沿用杭州现有规则", short: "沿用", desc: "与杭州完全一致，不改动" },
+      { action: "modify", label: "修改杭州现有规则", short: "修改", desc: "改了条件、数值或结果" },
+      { action: "add", label: "新增本玩法规则", short: "新增", desc: "杭州没有这项规则" },
+      { action: "not_applicable", label: "本玩法不采用这项规则", short: "不采用", desc: "本玩法不启用这项机制" },
+    ];
+    // 补充说明输入框的提示，按动作变化
+    var NOTE_HINT = {
+      modify: "请说明与杭州相比具体修改了什么（例如：底分改为 2）",
+      add: "请补充新增玩法的规则说明（留空则生成待补骨架）",
+      not_applicable: "请说明不采用的原因",
+      rewrite: "请指出错误位置及正确内容",
+    };
+
+    var keyOf = function (q, index) { return answerKeyOf(q, index); };
+    var answerOf = function (q, index) {
+      var ans = confirmAnswers[keyOf(q, index)];
+      if (!ans) return null;
+      // 旧答案没有 action，按 choice 文案推断一次（只影响回显）
+      if (!ans.action) {
+        ans = Object.assign({}, ans, { action: legacyAction(ans.choice, ans.skipped) });
+      }
+      return ans;
+    };
+
+    /** 旧数据兜底：文案 → 动作（与 intake-proposals.ts 的映射保持一致） */
+    function legacyAction(choice, skipped) {
+      if (skipped) return "pending";
+      var c = String(choice || "").trim();
+      var map = {
+        "沿用杭州": "inherit",
+        "修改杭州": "modify",
+        "新增规则": "add",
+        "本玩法不适用": "not_applicable",
+        "沿用杭州现有规则": "inherit",
+        "修改杭州现有规则": "modify",
+        "新增本玩法规则": "add",
+        "本玩法不采用这项规则": "not_applicable",
+        "新增变体玩法规则": "add",
+        "覆盖基座规则": "modify",
+        "不要修改规则，沿用基座规则": "inherit",
+        "玩法规则有误，不纳入当前变体": "not_applicable",
+        "原文有误，需要修正": "rewrite",
+        "暂不判断": "pending",
+      };
+      if (map[c]) return map[c];
+      if (c.indexOf("不要修改") >= 0 || c.indexOf("沿用") >= 0) return "inherit";
+      if (c.indexOf("覆盖") >= 0 || c.indexOf("修改") >= 0) return "modify";
+      if (c.indexOf("新增") >= 0) return "add";
+      if (c.indexOf("不适用") >= 0 || c.indexOf("不纳入") >= 0) return "not_applicable";
+      return "pending";
+    }
+
+    /** 分组：同 group.key 的问题合成一张卡片 */
+    var groupedQuestions = function () {
+      var groups = [];
+      var index = {};
+      confirmQuestions.forEach(function (q, qi) {
+        var g = q.group || { key: "misc", title: "待确认", heading_path: [], line_range: [0, 0], size: 1 };
+        if (index[g.key] === undefined) {
+          index[g.key] = groups.length;
+          groups.push({ meta: g, items: [] });
+        }
+        groups[index[g.key]].items.push({ q: q, index: qi });
+      });
+      return groups;
+    };
+
+    var answeredCount = function () {
+      var n = 0;
+      confirmQuestions.forEach(function (q, qi) { if (confirmAnswers[keyOf(q, qi)]) n++; });
+      return n;
+    };
+
     var syncFooterNext = function () {
       var btn = document.querySelector(".foot .btn.gold");
       if (!btn) return;
       var total = confirmQuestions.length;
-      var answered = Object.keys(confirmAnswers).length;
-      if (total > 0 && answered >= total) {
+      var answered = answeredCount();
+      if (total === 0 || answered >= total) {
         if (btn.tagName !== "A") {
-          var a = document.createElement("a");
-          a.className = "btn gold";
-          a.href = "/intake/requirements?v=" + encodeURIComponent(VARIANT);
-          a.textContent = "下一步 →";
-          btn.replaceWith(a);
+          var link = document.createElement("a");
+          link.className = "btn gold";
+          link.href = "/intake/requirements?v=" + encodeURIComponent(VARIANT);
+          link.textContent = "下一步 →";
+          btn.replaceWith(link);
         }
       } else {
-        var label = total === 0 ? "待加载" : "还有 " + (total - answered) + " 个待确认";
+        var label = total === 0 ? "待加载" : "还有 " + (total - answered) + " 项待确认";
         if (btn.tagName === "A") {
           var sp = document.createElement("span");
           sp.className = "btn gold";
@@ -698,63 +813,114 @@ ${fontLink}
       }
     };
 
-    /** 批量：一次处理掉所有未答问题（问题多了逐个点不现实） */
-    var renderBulk = function () {
-      var bar = el("confirm-bulk");
-      if (!bar) return;
-      var total = confirmQuestions.length;
-      var left = confirmQuestions.filter(function (q, qi) { return !confirmAnswers[answerKeyOf(q, qi)]; });
-      if (!left.length) { bar.innerHTML = ""; return; }
-      bar.innerHTML =
-        '<button class="btn" id="bulk-inherit" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部沿用基座规则</button>" +
-        '<button class="btn" id="bulk-skip" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部跳过</button>" +
-        '<span class="muted" style="font-size:12px">批量只影响还没答的 ' + left.length + " 条</span>";
-      var doBulk = function (choice, skipped) {
-        var pending = left.slice();
-        var i = 0;
-        var step = function () {
-          if (i >= pending.length) {
-            toast("已批量处理 " + pending.length + " 条");
-            renderConfirmProgress();
-            syncFooterNext();
-            renderBulk();
-            return;
-          }
-          var q = pending[i];
-          var qi = confirmQuestions.indexOf(q);
-          var key = answerKeyOf(q, qi);
-          markAnswered(key, choice, skipped).then(function (ok) {
-            if (ok) {
-              confirmAnswers[key] = { choice: choice, skipped: skipped };
-              var card = document.querySelector('[data-key="' + encodeURIComponent(key) + '"]');
-              if (card) card.classList.add("done");
-            }
-            i++;
-            step();
-          });
-        };
-        step();
-      };
-      var bi = el("bulk-inherit");
-      if (bi) bi.addEventListener("click", function () { doBulk("不要修改规则，沿用基座规则", false); });
-      var bs = el("bulk-skip");
-      if (bs) bs.addEventListener("click", function () { doBulk("", true); });
-    };
-
-    var renderConfirmProgress = function () {
+    var renderProgress = function () {
       var box = el("confirm-progress");
       if (!box) return;
       var total = confirmQuestions.length;
-      var answered = Object.keys(confirmAnswers).length;
+      var answered = answeredCount();
       if (total === 0) { box.textContent = ""; return; }
+      var groups = groupedQuestions().length;
       var pct = Math.round((answered / total) * 100);
       box.innerHTML =
-        "已处理 <b>" + answered + "</b> / " + total + " 个问题" +
+        "已确认 <b>" + answered + "</b> / " + total + " 项，共 " + groups + " 组" +
         (answered >= total
-          ? ' <span class="pill ok">全部处理完，可以进入下一步</span>'
-          : "（还有 " + (total - answered) + " 个；答完或跳过才能进入下一步）") +
-        '<div style="height:4px;background:rgba(34,29,22,.10);border-radius:999px;margin-top:8px;overflow:hidden">' +
-        '<div style="height:100%;width:' + pct + '%;background:#A8842E;transition:width .2s"></div></div>';
+          ? ' <span class="pill ok">全部确认完，可以进入下一步</span>'
+          : "（逐项选完才能进入下一步）") +
+        '<div class="prog"><div style="width:' + pct + '%"></div></div>';
+    };
+
+    /** 单条需求的渲染 */
+    var itemHtml = function (q, qi) {
+      var key = keyOf(q, qi);
+      var ans = answerOf(q, qi);
+      var req = (q.requirement_ids || []).map(function (id) { return confirmReqs[id]; }).filter(Boolean)[0];
+      var statement = req ? req.statement : q.question;
+      var reqId = req ? req.requirement_id : (q.requirement_ids || [])[0] || "";
+      var refs = req && req.base_rule_refs ? req.base_rule_refs : [];
+      var baseText = refs.length
+        ? refs.map(function (r) { return (ruleTitles[r] || "") + "（" + r + "）"; }).join("、")
+        : "杭州没有对应规则";
+      var ev = req && req.evidence_anchor ? req.evidence_anchor : null;
+      var evText = ev
+        ? (ev.heading_path || []).join(" > ") + (ev.line_range ? " · 第 " + ev.line_range[0] + "-" + ev.line_range[1] + " 行" : "")
+        : "";
+      var excerpt = ev && ev.excerpt ? ev.excerpt : "";
+
+      var picked = ans ? ans.action : "";
+      var opts = MAIN_OPTIONS.map(function (o) {
+        var on = picked === o.action ? " on" : "";
+        return '<button class="opt' + on + '" data-act="' + o.action + '" data-key="' + encodeURIComponent(key) + '" title="' + o.desc + '">' + o.short + "</button>";
+      }).join("");
+
+      var noteHint = NOTE_HINT[picked] || "";
+      var noteVal = ans && ans.note ? ans.note : "";
+      var noteRow = noteHint
+        ? '<div class="note"><input type="text" data-note="' + encodeURIComponent(key) + '" maxlength="500" placeholder="' + noteHint + '" value="' + escAttr(noteVal) + '">' +
+          '<button class="btn" data-note-ok="' + encodeURIComponent(key) + '">保存说明</button></div>'
+        : "";
+
+      var aux = "";
+      if (picked === "rewrite" || picked === "pending") {
+        var auxLabel = picked === "rewrite" ? "原文有误" : "暂不判断";
+        aux = '<span class="pill warn">' + auxLabel + "</span>";
+      }
+
+      return '<div class="ri' + (picked ? " done" : "") + '" data-key="' + encodeURIComponent(key) + '">' +
+        '<div class="ri-head"><span class="ri-text">' + statement + "</span>" +
+        '<span class="ri-id">' + reqId + "</span></div>" +
+        '<div class="ri-base">杭州基座：' + baseText + "</div>" +
+        (evText ? '<details class="ri-ev"><summary>原文证据</summary><div>' + evText + "</div>" +
+          (excerpt ? '<div class="ri-quote">' + escAttr(excerpt.slice(0, 300)) + "</div>" : "") + "</details>" : "") +
+        '<div class="ri-acts"><span class="ri-acts-label">处理方式</span>' + opts +
+          '<button class="aux" data-act="rewrite" data-key="' + encodeURIComponent(key) + '">原文有误</button>' +
+          '<button class="aux" data-act="pending" data-key="' + encodeURIComponent(key) + '">暂不判断</button>' +
+          aux + "</div>" +
+        noteRow +
+        "</div>";
+    };
+
+    var renderAll = function () {
+      var box = el("questions");
+      if (!box) return;
+      if (!confirmQuestions.length) {
+        box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>';
+        renderProgress();
+        syncFooterNext();
+        return;
+      }
+      box.innerHTML = groupedQuestions().map(function (g) {
+        var confirmed = g.items.filter(function (it) { return confirmAnswers[keyOf(it.q, it.index)]; }).length;
+        var hint = g.meta.title.indexOf("找不到") >= 0
+          ? "AI 无法确定这些需求对应杭州的哪张卡，请逐项指定。"
+          : g.meta.title.indexOf("是否纳入") >= 0
+            ? "这段原文没有提取出原子需求，请确认是否纳入本次玩法。"
+            : "AI 从这段原文识别出 " + g.meta.size + " 项，请逐项确认与杭州基座的关系。";
+        return '<div class="grp">' +
+          '<div class="grp-head"><span class="grp-title">' + g.meta.title + "</span>" +
+          '<span class="grp-count">' + g.items.length + " 项 · 已确认 " + confirmed + "</span></div>" +
+          '<div class="grp-hint">' + hint + "</div>" +
+          g.items.map(function (it) { return itemHtml(it.q, it.index); }).join("") +
+          "</div>";
+      }).join("");
+      renderProgress();
+      syncFooterNext();
+    };
+
+    /** 保存一条决策 */
+    var saveAnswer = function (key, action, choice, note, skipped) {
+      return api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/answer", {
+        key: key,
+        action: action,
+        choice: choice || "",
+        note: note || "",
+        skipped: !!skipped,
+      }).then(function (res) {
+        if (!res.ok) {
+          toast("保存失败：" + (res.data.message || res.data.error || res.status));
+          return false;
+        }
+        return true;
+      });
     };
 
     api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
@@ -762,117 +928,53 @@ ${fontLink}
       if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成第 2 步</p>'; return; }
       confirmQuestions = res.data.questions || [];
       confirmAnswers = res.data.answers || {};
-      var questions = confirmQuestions;
-      var answers = confirmAnswers;
+      ruleTitles = res.data.base_rule_titles || {};
+      (res.data.batch && res.data.batch.requirements || []).forEach(function (r) { confirmReqs[r.requirement_id] = r; });
 
-      if (!questions.length) {
-        box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>';
-        syncFooterNext();
-        return;
-      }
+      renderAll();
 
-      box.innerHTML = questions.map(function (q, qi) {
-        var key = answerKeyOf(q, qi);
-        var picked = answers[key];
-        var pickedLabel = picked && !picked.skipped ? upgradeChoice(picked.choice) : "";
-        var cls = "q" + (picked ? " done" : "");
-        var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : pickedLabel) + "</span>" : "";
-        var opts = (q.options || []).map(function (o) {
-          var on = pickedLabel && pickedLabel === o.label ? " on" : "";
-          return '<button class="q-opt' + on + '" data-q="' + encodeURIComponent(key) + '" data-label="' + encodeURIComponent(o.label) + '">' +
-            o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
-        }).join("");
-        var ids = (q.requirement_ids || []);
-        var idsLine = ids.length
-          ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
-          : "";
-        // 自定义答案：已答内容不在预设选项里 → 回填输入框并标记选中
-        var isCustom = pickedLabel && !(q.options || []).some(function (o) { return o.label === pickedLabel; });
-        var customVal = isCustom ? pickedLabel : "";
-        var customRow =
-          '<div class="q-custom">' +
-            '<input type="text" data-custom="' + encodeURIComponent(key) + '" maxlength="200" ' +
-              'placeholder="其他（自己写，例如：底分改为 2）" value="' + escAttr(customVal) + '">' +
-            '<button class="btn" data-custom-ok="' + encodeURIComponent(key) + '">确认</button>' +
-          "</div>";
-        return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
-          (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
-          '<div class="q-title">' + q.question + "</div>" + idsLine +
-          '<div class="q-opts">' + opts + "</div>" + customRow +
-          '<div class="q-actions"><button class="btn" data-skip="' + encodeURIComponent(key) + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
-        "</div>";
-      }).join("");
-
-      renderConfirmProgress();
-      syncFooterNext();
-      renderBulk();
-
-      box.querySelectorAll(".q-opt").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          var key = decodeURIComponent(btn.getAttribute("data-q"));
-          var label = decodeURIComponent(btn.getAttribute("data-label"));
-          markAnswered(key, label, false).then(function (ok) {
+      box.addEventListener("click", function (e) {
+        var target = e.target.closest("button[data-act]");
+        if (target) {
+          var key = decodeURIComponent(target.getAttribute("data-key"));
+          var action = target.getAttribute("data-act");
+          var opt = null;
+          MAIN_OPTIONS.forEach(function (o) { if (o.action === action) opt = o; });
+          var label = opt ? opt.label : action === "rewrite" ? "原文有误，需要修正" : "暂不判断";
+          var prev = confirmAnswers[key];
+          var note = prev && prev.note ? prev.note : "";
+          // 换成需要说明的动作时清空旧说明，避免「沿用」的说明留在「新增」上
+          if (prev && prev.action !== action) note = "";
+          saveAnswer(key, action, label, note, action === "pending").then(function (ok) {
             if (!ok) return;
-            var card = btn.closest(".q");
-            card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
-            btn.classList.add("on");
-            card.classList.add("done");
-            var ci = card.querySelector("[data-custom]");
-            if (ci) ci.value = "";
-            confirmAnswers[key] = { choice: label, skipped: false };
-            renderConfirmProgress();
-            syncFooterNext();
-            renderBulk();
+            confirmAnswers[key] = { action: action, choice: label, note: note, skipped: action === "pending" };
+            renderAll();
           });
-        });
+          return;
+        }
+        var ok = e.target.closest("button[data-note-ok]");
+        if (ok) {
+          var nk = decodeURIComponent(ok.getAttribute("data-note-ok"));
+          var input = box.querySelector('[data-note="' + encodeURIComponent(nk) + '"]');
+          var val = input ? String(input.value || "").trim() : "";
+          var cur = confirmAnswers[nk] || {};
+          saveAnswer(nk, cur.action, cur.choice, val, cur.action === "pending").then(function (good) {
+            if (!good) return;
+            confirmAnswers[nk] = Object.assign({}, cur, { note: val });
+            toast("说明已保存");
+            renderAll();
+          });
+        }
       });
-      // 自定义答案：回车或点「确认」都提交
-      var submitCustom = function (key) {
-        var input = box.querySelector('[data-custom="' + encodeURIComponent(key) + '"]');
+
+      box.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        var input = e.target.closest("[data-note]");
         if (!input) return;
-        var text = String(input.value || "").trim();
-        if (!text) { toast("还没填内容"); input.focus(); return; }
-        markAnswered(key, text, false).then(function (ok) {
-          if (!ok) return;
-          var card = input.closest(".q");
-          card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
-          card.classList.add("done");
-          card.querySelectorAll(".q-actions .pill").forEach(function (n) { n.remove(); });
-          var actions = card.querySelector(".q-actions");
-          if (actions) {
-            var pill = document.createElement("span");
-            pill.className = "pill ok";
-            pill.textContent = text;
-            actions.appendChild(pill);
-          }
-          confirmAnswers[key] = { choice: text, skipped: false };
-          renderConfirmProgress();
-          syncFooterNext();
-          renderBulk();
-        });
-      };
-      box.querySelectorAll("[data-custom-ok]").forEach(function (btn) {
-        btn.addEventListener("click", function () { submitCustom(decodeURIComponent(btn.getAttribute("data-custom-ok"))); });
-      });
-      box.querySelectorAll("[data-custom]").forEach(function (input) {
-        input.addEventListener("keydown", function (e) {
-          if (e.key === "Enter") { e.preventDefault(); submitCustom(decodeURIComponent(input.getAttribute("data-custom"))); }
-        });
-      });
-
-      box.querySelectorAll("[data-skip]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          var key = decodeURIComponent(btn.getAttribute("data-skip"));
-          markAnswered(key, "", true).then(function (ok) {
-            if (!ok) return;
-            var card = btn.closest(".q");
-            card.classList.add("done");
-            confirmAnswers[key] = { choice: "", skipped: true };
-            renderConfirmProgress();
-            syncFooterNext();
-            renderBulk();
-          });
-        });
+        e.preventDefault();
+        var nk = decodeURIComponent(input.getAttribute("data-note"));
+        var btn = box.querySelector('[data-note-ok="' + encodeURIComponent(nk) + '"]');
+        if (btn) btn.click();
       });
     }).catch(function (e) { toast("加载失败：" + e.message); });
   }

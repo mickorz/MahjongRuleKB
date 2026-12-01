@@ -280,84 +280,148 @@ export function applyMergeDecisions(
 
 // ── FR-4 串联：从提取结果生成拷问问题清单（纯函数） ──
 
+/** 问题来源：决定用哪套选项，也决定界面标题怎么叫 */
+export type InterviewQuestionKind = "clarify" | "unmapped" | "scope";
+
+/** 原文段落分组：同一段原文里的多条需求合成一张卡片，但每条独立决策 */
+export interface InterviewQuestionGroup {
+  /** heading_path#L起-止 */
+  key: string;
+  /** 卡片标题，例如「配置差异确认」 */
+  title: string;
+  heading_path: string[];
+  line_range: [number, number];
+  /** 本组共几条需求（用于「5 项」的显示） */
+  size: number;
+}
+
 export interface InterviewQuestionDraft {
-  /** 关联的原子需求（问题解决后回填决策用） */
+  /** 关联的原子需求。一条需求一个问题，所以通常长度为 1 */
   requirement_ids: string[];
   question: string;
   header: string;
   options: Array<{ label: string; description: string }>;
   multiSelect?: boolean;
+  /** 问题来源 */
+  kind?: InterviewQuestionKind;
+  /** 原文段落分组；同一 key 的问题在界面上合成一张卡片 */
+  group?: InterviewQuestionGroup;
+}
+
+/** 四个主选项（文案与动作的对应关系写死在这里，界面只按 label 回显） */
+export const INTERVIEW_DECISION_OPTIONS = [
+  {
+    label: "沿用杭州现有规则",
+    action: "inherit" as const,
+    description: "这项规则与杭州完全一致，条件、数值和结果都不需要修改。直接继承，不生成新内容。",
+  },
+  {
+    label: "修改杭州现有规则",
+    action: "modify" as const,
+    description: "杭州已经有这项规则，但本玩法修改了条件、数值、触发时机或结算结果。生成修改草案。",
+  },
+  {
+    label: "新增本玩法规则",
+    action: "add" as const,
+    description: "杭州基座没有这项规则，这是本玩法独有的机制。新增规则卡。",
+  },
+  {
+    label: "本玩法不采用这项规则",
+    action: "not_applicable" as const,
+    description: "原文描述有效，但本玩法不启用这项机制。不生成规则卡，记录为不适用。",
+  },
+];
+
+/** 辅助操作（不占主选项位置） */
+export const INTERVIEW_AUX_OPTIONS = [
+  { label: "原文有误，需要修正", action: "rewrite" as const, description: "上传资料本身写错了。标记后不生成提案，修正文档再重新提取。" },
+  { label: "暂不判断", action: "pending" as const, description: "先保留为未决。不默认继承杭州，也不生成提案，之后可随时改判。" },
+];
+
+/** 按 category 给分组起个策划看得懂的标题 */
+function groupTitleOf(category: string, size: number): string {
+  const kindLabel =
+    category === "config"
+      ? "配置差异"
+      : category === "formula"
+        ? "算分公式差异"
+        : category === "settlement"
+          ? "结算差异"
+          : category === "timing"
+            ? "时序差异"
+            : category === "ui"
+              ? "界面差异"
+              : category === "counter" || category === "record"
+                ? "状态记录差异"
+                : "规则差异";
+  return size > 1 ? `${kindLabel}确认` : kindLabel;
 }
 
 /**
  * 从提取批次生成拷问问题清单。
  *
  * 三类来源（对应 v1.2 FR-3.3 的三类问题统计）：
- * 1. 低置信需求（confidence < 0.5 或 change_intent=unknown）→ 问「这条原文到底是什么意思」
- * 2. 未映射需求（有明确 intent 但没匹配到基座卡）→ 问「这是沿用/修改/新增哪张基座卡」
- * 3. 未处理段落（unhandled_sections）→ 问「这段要不要纳入本期范围」
+ * 1. 低置信需求（confidence < 0.5 或 change_intent=unknown）→ 让人确认与杭州的关系
+ * 2. 未映射需求（有明确 intent 但没匹配到基座卡）→ 让人指定或新增
+ * 3. 未处理段落（unhandled_sections）→ 问这段要不要纳入
  *
- * 只产问题草稿，不做判定；问题最终由人工回答。
+ * 一条需求一道题，但带上 group 信息：前端把同一段原文的问题聚成一张卡片，
+ * 卡片内逐条决策。绝不能把 5 条需求合成一个答案——
+ * 「底分沿用、拖底新增」这种混合情况会被强行统一。
  */
 export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQuestions?: number } = {}): InterviewQuestionDraft[] {
-  // 不设小上限：每条意图不明的需求都必须被问到，否则第 5 步永远无法
-  // 生成提案（intentToAction(unknown) 只能判成「未确认」）。
-  // 数量靠下面按原文段落聚类压下来，而不是靠截断。
-  const maxQuestions = options.maxQuestions ?? 500;
+  const maxQuestions = options.maxQuestions ?? 5000;
   const out: InterviewQuestionDraft[] = [];
 
-  // 1) 低置信 / 意图不明 —— 按原文段落聚类成一道题
-  //
-  // 一张表格常被提取成十几条需求（同一行不同格子），如果逐条出题，
-  // 人会看到十几个原文一模一样的提问。同一段落的需求归到一题，
-  // requirement_ids 一并带上——答案对整段一起生效，这也符合实情：
-  // 一行表格的取值方式本来就一致。
-  const pending = new Map<string, typeof batch.requirements>();
+  // 1) 低置信 / 意图不明：一条需求一道题，按原文段落分组
   for (const req of batch.requirements) {
+    if (out.length >= maxQuestions) break;
     if (req.confidence >= 0.5 && req.change_intent !== "unknown") continue;
     const anchor = req.evidence_anchor;
     const key = `${anchor.heading_path.join(" > ")}#L${anchor.line_range[0]}-${anchor.line_range[1]}`;
-    const bucket = pending.get(key);
-    if (bucket) bucket.push(req);
-    else pending.set(key, [req]);
-  }
-  for (const [, reqs] of pending) {
-    if (out.length >= maxQuestions) break;
-    const first = reqs[0]!;
-    const excerpt = first.evidence_anchor.excerpt.slice(0, 80);
-    const baseRefs = [...new Set(reqs.flatMap((r) => r.base_rule_refs))];
+    const size = batch.requirements.filter((r) => {
+      if (r.confidence >= 0.5 && r.change_intent !== "unknown") return false;
+      const a = r.evidence_anchor;
+      return `${a.heading_path.join(" > ")}#L${a.line_range[0]}-${a.line_range[1]}` === key;
+    }).length;
     out.push({
-      requirement_ids: reqs.map((r) => r.requirement_id),
-      header: "待澄清",
-      question: reqs.length > 1
-        ? `原文「${excerpt}」这一段提取出 ${reqs.length} 条需求（${reqs.map((r) => r.requirement_id).join("、")}），本玩法应如何处理？`
-        : `原文「${excerpt}」这条需求，本玩法应如何处理？`,
-      options: [
-        // 顺序按「最需要新提案」到「不需要提案」排；第一个是最常见的新增场景
-        { label: "新增变体玩法规则", description: "杭州没有这条规则，是本变体独有" },
-        { label: "覆盖基座规则", description: "本变体改变了基座已有规则的条件或结果" },
-        {
-          label: "不要修改规则，沿用基座规则",
-          description: `这些条目与基座一致，不改动${baseRefs.length > 0 ? `（${baseRefs[0]}）` : ""}`,
-        },
-        { label: "玩法规则有误，不纳入当前变体", description: "原文表述有误，或本变体不采用该机制，需说明理由" },
-        // 契约上限 4 个选项：更细的说明用输入框的自由输入表达
-      ],
+      requirement_ids: [req.requirement_id],
+      kind: "clarify",
+      header: req.category === "config" ? "配置差异确认" : "规则差异确认",
+      group: {
+        key,
+        title: groupTitleOf(req.category, size),
+        heading_path: anchor.heading_path,
+        line_range: anchor.line_range,
+        size,
+      },
+      // 问题本身就问「这条需求」，不再把整段原文塞进来
+      question: req.statement,
+      options: INTERVIEW_DECISION_OPTIONS.map((o) => ({ label: o.label, description: o.description })),
     });
   }
 
-  // 2) 未映射
+  // 2) 未映射：选项不同（不能问「是否沿用杭州」，因为杭州没有对应规则）
   for (const req of batch.requirements) {
     if (out.length >= maxQuestions) break;
     if (req.base_rule_refs.length > 0 || req.change_intent === "add" || req.change_intent === "unknown") continue;
+    const anchor = req.evidence_anchor;
     out.push({
       requirement_ids: [req.requirement_id],
-      header: "基座映射",
-      question: `「${req.statement.slice(0, 60)}」对应杭州的哪条规则？`,
+      kind: "unmapped",
+      header: "找不到杭州对应规则",
+      group: {
+        key: `${anchor.heading_path.join(" > ")}#L${anchor.line_range[0]}-${anchor.line_range[1]}`,
+        title: "找不到杭州对应规则",
+        heading_path: anchor.heading_path,
+        line_range: anchor.line_range,
+        size: 1,
+      },
+      question: req.statement,
       options: [
-        { label: "新增规则", description: "杭州没有对应规则，这是本玩法独有" },
-        { label: "我指定基座卡", description: "我会给出具体的基座卡 ID" },
-        { label: "暂不确定", description: "先记为未决，后续裁决" },
+        { label: "新增本玩法规则", description: "杭州没有这项规则，作为本玩法独有机制新增。" },
+        { label: "我来指定杭州对应规则", description: "你知道杭州哪张卡对应，稍后在说明里写出该卡 ID。" },
+        { label: "暂不判断", description: "先保留为未决，之后再裁决。" },
       ],
     });
   }
@@ -365,13 +429,23 @@ export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQu
   // 3) 未处理段落
   for (const section of batch.unhandled_sections) {
     if (out.length >= maxQuestions) break;
+    // unhandled_sections 只有 heading_path + reason，没有行号
+    const lineRange: [number, number] = [0, 0];
     out.push({
       requirement_ids: [],
-      header: "范围确认",
-      question: `原文「${section.heading_path.join(" > ")}」这段没有提取出原子需求（原因：${section.reason}）。本期是否纳入？`,
+      kind: "scope",
+      header: "是否纳入本次玩法",
+      group: {
+        key: `${section.heading_path.join(" > ")}#L${lineRange[0]}-${lineRange[1]}`,
+        title: "是否纳入本次玩法",
+        heading_path: section.heading_path,
+        line_range: lineRange,
+        size: 1,
+      },
+      question: `这段原文没有提取出原子需求（${section.reason}）。`,
       options: [
-        { label: "本期不做", description: "属于后续版本范围，暂不处理" },
-        { label: "本期要做", description: "需要补充提取，我会再给一次说明" },
+        { label: "本期纳入", description: "需要补充提取，请补充说明这段的内容。" },
+        { label: "本期不纳入", description: "属于后续版本范围，暂不处理。" },
       ],
     });
   }

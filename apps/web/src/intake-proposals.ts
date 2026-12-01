@@ -24,7 +24,7 @@ import type { RuleType } from "../../../packages/schema/src/rule.ts";
 import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
 import type { ConfigProposalInput, RuleProposalInput } from "../../../packages/kb-domain/src/contracts/rule-proposal.ts";
 
-export type DecisionAction = "inherit" | "modify" | "add" | "not_applicable" | "rewrite" | "unanswered";
+export type DecisionAction = "inherit" | "modify" | "add" | "not_applicable" | "rewrite" | "pending" | "unanswered";
 
 export interface ProposalPlanItem {
   requirement_id: string;
@@ -63,6 +63,7 @@ const ACTION_STRENGTH: Record<DecisionAction, number> = {
   inherit: 1,
   not_applicable: 0,
   rewrite: 0,
+  pending: 0,
   unanswered: 0,
 };
 
@@ -148,6 +149,22 @@ export function actionOfChoice(choice: string | undefined, skipped?: boolean): D
   if (text.includes("不适用") || text.includes("不纳入") || text.includes("有误")) return "not_applicable";
   if (text.includes("重写")) return "rewrite";
   return "unanswered";
+}
+
+/**
+ * 从结构化答案取动作。
+ *
+ * 优先读 action 字段：动作由界面的按钮决定，不进自然语言里猜。
+ * 只有旧数据（没有 action）才退回按 choice 文案推断。
+ */
+export function actionOfAnswer(answer: { action?: string; choice?: string; skipped?: boolean } | undefined): DecisionAction {
+  if (!answer) return "unanswered";
+  const action = answer.action;
+  if (action === "inherit" || action === "modify" || action === "add" || action === "not_applicable" || action === "rewrite" || action === "pending") {
+    return action;
+  }
+  if (answer.skipped) return "pending";
+  return actionOfChoice(answer.choice, answer.skipped);
 }
 
 /** ID 类型字母 → 规则卡类型（用于查槽位表） */
@@ -248,7 +265,7 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
     // 没有对应问题（提取时置信度足够）→ 按提取阶段判定的意图直接走
     const action: DecisionAction = questionIndex < 0
       ? intentToAction(req.change_intent)
-      : actionOfChoice(answer?.choice, answer?.skipped);
+      : actionOfAnswer(answer);
 
     // 提取阶段没匹配到基座卡时，这里按陈述补一次（只对需要基座的操作）
     const needsBase = action === "inherit" || action === "modify";
@@ -266,8 +283,8 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       statement: req.statement,
       ...(baseRef ? { base_rule_ref: baseRef } : {}),
       action,
-      basis: answer?.choice
-        ? `第 3 步回答：「${answer.choice}」`
+      basis: answer?.choice || answer?.note
+        ? `第 3 步：${answer.action ? `动作 ${answer.action}` : `「${answer.choice}」`}${answer.note ? `；说明「${answer.note}」` : ""}`
         : questionIndex < 0
           ? `提取阶段判定意图：${req.change_intent}（无需人工确认）`
           : "第 3 步未回答",
@@ -280,7 +297,11 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       return;
     }
     if (action === "rewrite") {
-      skipped.push({ ...item, blocked: "标记为原文有误，需重写原文后重新提取" });
+      skipped.push({ ...item, blocked: "原文有误，需修正资料后重新提取；本次不生成提案" });
+      return;
+    }
+    if (action === "pending") {
+      skipped.push({ ...item, blocked: "暂不判断（未决），本次不生成提案" });
       return;
     }
     if (action === "not_applicable") {

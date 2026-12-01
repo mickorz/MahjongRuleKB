@@ -263,9 +263,12 @@ describe("M4：提取 → 拷问串联", () => {
     });
     const drafts = buildInterviewQuestions(batch);
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]!.header).toBe("待澄清");
+    expect(drafts[0]!.header).toBe("规则差异确认");
+    expect(drafts[0]!.kind).toBe("clarify");
     expect(drafts[0]!.requirement_ids).toEqual(["TL-F-001"]);
     expect(drafts[0]!.options.length).toBeGreaterThanOrEqual(2);
+    // 问题就是需求陈述本身，不再拼整段原文
+    expect(drafts[0]!.question).toContain("不确定的规则表述");
   });
 
   it("未映射需求生成「基座映射」问题", () => {
@@ -284,7 +287,8 @@ describe("M4：提取 → 拷问串联", () => {
     });
     const drafts = buildInterviewQuestions(batch);
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]!.header).toBe("基座映射");
+    expect(drafts[0]!.header).toBe("找不到杭州对应规则");
+    expect(drafts[0]!.kind).toBe("unmapped");
   });
 
   it("未处理段落生成「范围确认」问题", () => {
@@ -295,8 +299,9 @@ describe("M4：提取 → 拷问串联", () => {
     };
     const drafts = buildInterviewQuestions(withUnhandled);
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]!.header).toBe("范围确认");
-    expect(drafts[0]!.question).toContain("附录 A");
+    expect(drafts[0]!.header).toBe("是否纳入本次玩法");
+    expect(drafts[0]!.kind).toBe("scope");
+    expect(drafts[0]!.group?.heading_path).toEqual(["附录 A"]);
   });
 
   it("已有明确映射且高置信的需求不生成问题", () => {
@@ -316,7 +321,7 @@ describe("M4：提取 → 拷问串联", () => {
     expect(buildInterviewQuestions(batch)).toEqual([]);
   });
 
-  it("同一段落的多条需求聚成一道题（一张表格不拆成十几问）", () => {
+  it("同一段落的多条需求：每条独立出题，但共用同一个分组", () => {
     const items = Array.from({ length: 4 }, (_, i) => ({
       statement: `同一表格行的第 ${i} 个取值`,
       category: "config" as const,
@@ -326,11 +331,18 @@ describe("M4：提取 → 拷问串联", () => {
     }));
     const { batch } = assembleBatch({ ...base, items });
     const qs = buildInterviewQuestions(batch);
-    expect(qs).toHaveLength(1);
-    expect(qs[0]!.requirement_ids).toHaveLength(4);
+    // 一条需求一道题：否则「底分沿用、拖底新增」会被强行统一成一个答案
+    expect(qs).toHaveLength(4);
+    qs.forEach((q) => {
+      expect(q.requirement_ids).toHaveLength(1);
+      expect(q.group?.title).toBe("配置差异确认");
+      expect(q.group?.size).toBe(4);
+    });
+    // 同组：分组 key 一致，界面据此合成一张卡片
+    expect(new Set(qs.map((q) => q.group?.key)).size).toBe(1);
   });
 
-  it("不同段落分开出题", () => {
+  it("不同段落分到不同分组", () => {
     const items = [5, 9].flatMap((line) =>
       Array.from({ length: 2 }, (_, i) => ({
         statement: `第 ${line} 行的第 ${i} 个取值`,
@@ -341,7 +353,19 @@ describe("M4：提取 → 拷问串联", () => {
       })),
     );
     const { batch } = assembleBatch({ ...base, items });
-    expect(buildInterviewQuestions(batch)).toHaveLength(2);
+    const qs = buildInterviewQuestions(batch);
+    expect(qs).toHaveLength(4);
+    expect(new Set(qs.map((q) => q.group?.key)).size).toBe(2);
+  });
+
+  it("主选项是评审定稿的四个动作，原文有误不在主选项里", () => {
+    const { batch } = assembleBatch({
+      ...base,
+      items: [{ statement: "某条要确认的规则", category: "rule", change_intent: "unknown", confidence: 0.3, evidence: { line_range: [1, 2] } }],
+    });
+    const labels = buildInterviewQuestions(batch)[0]!.options.map((o) => o.label);
+    expect(labels).toEqual(["沿用杭州现有规则", "修改杭州现有规则", "新增本玩法规则", "本玩法不采用这项规则"]);
+    expect(labels.some((l) => l.includes("有误"))).toBe(false);
   });
 
   it("maxQuestions 限制数量", () => {

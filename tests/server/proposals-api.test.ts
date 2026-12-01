@@ -290,3 +290,31 @@ describe("第 3 步选项文案 → 处置动作", () => {
     expect(actionOfChoice("随便写点无法归类的话")).toBe("unanswered");
   });
 });
+
+describe("答案结构化后按 action 生成提案", () => {
+  it("action 优先于 choice 文案", async () => {
+    const { actionOfAnswer } = await import("../../apps/web/src/intake-proposals.ts");
+    // 选了「新增」，但 choice 文案里含「沿用」——仍应按 action 走
+    expect(actionOfAnswer({ action: "add", choice: "沿用杭州现有规则" })).toBe("add");
+    expect(actionOfAnswer({ action: "rewrite", choice: "随便什么" })).toBe("rewrite");
+  });
+
+  it("旧数据没有 action 时按 choice 兜底", async () => {
+    const { actionOfAnswer } = await import("../../apps/web/src/intake-proposals.ts");
+    expect(actionOfAnswer({ choice: "沿用杭州", skipped: false })).toBe("inherit");
+    expect(actionOfAnswer({ choice: "本玩法不适用", skipped: false })).toBe("not_applicable");
+  });
+
+  it("跳过是 pending 而不是未确认", async () => {
+    const { actionOfAnswer } = await import("../../apps/web/src/intake-proposals.ts");
+    expect(actionOfAnswer({ skipped: true })).toBe("pending");
+    expect(actionOfAnswer({ action: "pending", skipped: true })).toBe("pending");
+    expect(actionOfAnswer(undefined)).toBe("unanswered");
+  });
+
+  it("补充说明不影响动作判定", async () => {
+    const { actionOfAnswer } = await import("../../apps/web/src/intake-proposals.ts");
+    // 用户按提示写了「底分改为 2」，动作仍是界面按钮决定的 modify
+    expect(actionOfAnswer({ action: "modify", choice: "修改杭州现有规则", note: "底分改为 2" })).toBe("modify");
+  });
+});

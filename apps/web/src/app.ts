@@ -180,7 +180,7 @@ import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/s
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
-import { searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { buildSnapshot, searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 const variantPattern = /^[a-z][a-z0-9-]*$/;
 /** 请求体里的 model key：provider/model-id（modelId 里允许出现点号与斜杠，如 a/b/c） */
@@ -416,6 +416,25 @@ function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string,
   res.end(payload);
 }
 
+/**
+ * 杭州基座卡的 ID → 中文名。
+ *
+ * 第 3 步要让人看懂「这条需求对应杭州哪张卡」，只给 HJ-K-GANGPIAO
+ * 这种 ID 等于没给。规则卡数量有限（62 张），每次请求现算也够快；
+ * 失败时返回空表，界面退回只显示 ID。
+ */
+function baseRuleTitles(kbRoot: string): Record<string, string> {
+  try {
+    const snap = buildSnapshot("hangzhou", { root: kbRoot });
+    if (!snap.ok) return {};
+    const out: Record<string, string> = {};
+    for (const rule of snap.data.rules.values()) out[rule.meta.id] = rule.meta.name;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
   const defaultKbRoot = options.kbRoot ?? ".";
   const resolveKb = options.kbResolver ?? (() => undefined);
@@ -599,7 +618,7 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       // 必须带上已保存的回答：第 3 步靠它回显「哪几条已经处理过」，
       // 少了这个字段刷新后全部显示成未答，用户会以为作答丢了。
       const answers = readAnswers(kbRoot, data.change_id ?? "CHG-001");
-      return json(res, 200, { ...data, answers });
+      return json(res, 200, { ...data, answers, base_rule_titles: baseRuleTitles(kbRoot) });
     }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -828,9 +847,16 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
           ? `idx:${Math.floor(body.index)}`
           : "";
     if (!key) return json(res, 400, { error: "bad_key", message: "缺少 key 或 index" });
+    const INTENT_ACTIONS = ["inherit", "modify", "add", "not_applicable", "rewrite", "pending"] as const;
+    const rawAction = typeof body.action === "string" ? body.action : "";
+    const action = (INTENT_ACTIONS as readonly string[]).includes(rawAction)
+      ? (rawAction as (typeof INTENT_ACTIONS)[number])
+      : undefined;
     const answers = writeAnswer(ctx.kbRoot, changeId, key, {
+      ...(action ? { action } : {}),
       choice: typeof body.choice === "string" ? body.choice.slice(0, 200) : "",
-      skipped: body.skipped === true,
+      ...(typeof body.note === "string" && body.note.trim() ? { note: body.note.trim().slice(0, 500) } : {}),
+      skipped: body.skipped === true || action === "pending",
       answered_at: new Date().toISOString(),
     });
     return json(res, 200, { ok: true, answers });
