@@ -49,7 +49,17 @@ const GOLD = "#A8842E";
 /** 目标玩法的默认值：新建时预填，用户可直接改前缀（如「萧山麻将」） */
 export const DEFAULT_TARGET_GAME = "新玩法麻将";
 
-function stepper(steps: readonly XspecStepState[], current: XspecStep): string {
+/**
+ * 步骤链接的查询串。
+ *
+ * 必须带上 game：服务端算步骤状态依赖它；丢了 game 就等价于「没有任何会话」，
+ * 于是越级访问被兜底重定向回第 1 步——这正是「第 2 步点下一步又回到第 1 步」的原因。
+ */
+function gameQuery(game?: string): string {
+  return game ? `?game=${encodeURIComponent(game)}` : "";
+}
+
+function stepper(steps: readonly XspecStepState[], current: XspecStep, game?: string): string {
   return steps
     .map((s, index) => {
       const isCurrent = s.step === current;
@@ -59,7 +69,7 @@ function stepper(steps: readonly XspecStepState[], current: XspecStep): string {
       const title = s.reason ? ` title="${escapeHtml(s.reason)}"` : "";
       const inner = `<span class="sno">${badge}</span><span class="st">${escapeHtml(s.label)}</span>${bar}`;
       return s.visitable
-        ? `<a class="${cls}" href="/intake/${s.step}"${title}>${inner}</a>`
+        ? `<a class="${cls}" href="/intake/${s.step}${gameQuery(game)}"${title}>${inner}</a>`
         : `<span class="${cls}" aria-disabled="true"${title}>${inner}</span>`;
     })
     .join("");
@@ -410,17 +420,20 @@ export function xspecPageHtml(options: XspecPageOptions): string {
   const currentIndex = options.steps.findIndex((s) => s.step === options.step);
   const prev = currentIndex > 0 ? options.steps[currentIndex - 1] : undefined;
   const next = currentIndex >= 0 && currentIndex < options.steps.length - 1 ? options.steps[currentIndex + 1] : undefined;
+  const activeGame = options.session?.target_game ?? options.gameParam;
   // 第 1 步的「下一步」由前端的三个勾选控制（建会话 + 写基线后才放行），其余步骤用链接/禁用态
   const nextHtml =
     options.step === "select"
       ? `<button class="btn gold" id="go-next" type="button" disabled>下一步 →</button>`
       : next
         ? next.visitable
-          ? `<a class="btn gold" href="/intake/${next.step}">下一步 →</a>`
+          ? `<a class="btn gold" href="/intake/${next.step}${gameQuery(activeGame)}">下一步 →</a>`
           : `<span class="btn gold" aria-disabled="true" title="${escapeHtml(next.reason ?? "")}">下一步 →</span>`
         : "";
   const footer = [
-    prev ? `<a class="btn" href="/intake/${prev.step}">← 上一步</a>` : `<span class="btn" aria-disabled="true">← 上一步</span>`,
+    prev
+      ? `<a class="btn" href="/intake/${prev.step}${gameQuery(activeGame)}">← 上一步</a>`
+      : `<span class="btn" aria-disabled="true">← 上一步</span>`,
     nextHtml,
   ].join("");
 
@@ -543,7 +556,7 @@ ${fontLink}
     <h1>差异结构化 · Intake</h1>
     <span class="root">项目根：${escapeHtml(options.projectRoot)}</span>
   </header>
-  <nav class="stepper">${stepper(options.steps, options.step)}</nav>
+  <nav class="stepper">${stepper(options.steps, options.step, options.session?.target_game ?? options.gameParam)}</nav>
   <div class="card">${body}</div>
   <footer class="nav">${footer}</footer>
 </div>

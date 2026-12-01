@@ -228,7 +228,8 @@ describe("HTTP 接口", () => {
 
   it("越级访问后续步骤被重定向回第 1 步", async () => {
     await start();
-    const r = await fetch(`${base}/intake/commit`, { redirect: "manual" });
+    // 带上 game：服务端能算出状态，越级才走 303 兜底（不带 game 时给会话选择页，见下一组用例）
+    const r = await fetch(`${base}/intake/commit?game=none`, { redirect: "manual" });
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toContain("/intake/select");
   });
@@ -556,5 +557,48 @@ describe("第 4/5 步：预览、二次确认写入与检查（HTTP）", () => {
     const body = (await r.json()) as { error: string; message: string };
     expect(body.error).toBe("check_failed");
     expect(body.message).toContain("check-cards.js");
+  });
+});
+
+describe("步骤跳转不能丢 game 参数（回归：第 2 步点下一步回到第 1 步）", () => {
+  it("第 2 步的页脚链接带着 game", async () => {
+    await start();
+    await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "新玩法" });
+    await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
+    const write = (rel: string, text: string) => {
+      const full = join(root, rel);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, text, "utf8");
+    };
+    write("xtemp/新玩法/diff/atoms.md", "# 原子点\n\n共 1 条\n\n- **A001**｜模块：ST-007 吃碰杠胡\n  - 原句：第 3 次吃牌起禁手。\n");
+    write("xtemp/新玩法/diff/modules/ST-007-吃碰杠胡.md", "# ST-007 吃碰杠胡\n\n- **A001** 第 3 次吃牌起禁手。\n");
+
+    const page = await (await fetch(`${base}/intake/atoms?game=${encodeURIComponent("新玩法")}`)).text();
+    // 所有 /intake/<step> 链接都必须带 game，否则服务端算不出状态会兜底回第 1 步
+    const hrefs = [...page.matchAll(/href="\/intake\/([a-z]+)([^"]*)"/g)];
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const [, , query] of hrefs) {
+      expect(query).toContain("game=");
+    }
+    expect(page).toContain(`/intake/confirm?game=${encodeURIComponent("新玩法")}`);
+  });
+
+  it("不带 game 访问中间步骤时给出会话选择页，而不是静默回第 1 步", async () => {
+    await start();
+    await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "新玩法" });
+
+    const r = await fetch(`${base}/intake/confirm`, { redirect: "manual" });
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(text).toContain("要继续哪个玩法");
+    expect(text).toContain("新玩法");
+    expect(text).toContain(`/intake/confirm?game=${encodeURIComponent("新玩法")}`);
+  });
+
+  it("完全没有会话时不带 game 访问仍回到第 1 步", async () => {
+    await start();
+    const r = await fetch(`${base}/intake/confirm`, { redirect: "manual" });
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("还没有任何会话");
   });
 });

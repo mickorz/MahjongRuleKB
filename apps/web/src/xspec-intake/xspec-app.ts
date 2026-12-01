@@ -3,7 +3,7 @@
 // 独立于麻将版 app.ts 的理由：两边的数据根、路由语义、产物格式完全不同。
 // 复用只发生在「同源写保护 / 只监听 127.0.0.1 / 静态资源服务」这些与领域无关的薄层，
 // 一旦把 xspec 塞进 app.ts，麻将的 /api/variant/* 与 xspec 的 /api/xspec/* 会互相污染。
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import { runBaselineCandidates, runCheckCards } from "./check.ts";
 import { analyzeWithModel } from "./ai.ts";
 import { readAtomWorkspace as readAtomsWs } from "./atoms.ts";
 import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
-import { xspecPageHtml } from "./page.ts";
+import { escapeHtml, xspecPageHtml } from "./page.ts";
 import { computeXspecSteps, fallbackStep, isXspecStep, type XspecStep } from "./progress.ts";
 import { createSession, readSession } from "./session.ts";
 import { INTAKE_MAX_BYTES, listUploadedSources, saveUploadedSource } from "./upload.ts";
@@ -268,6 +268,16 @@ export function createXspecServer(options: XspecServerOptions): Server {
       const game = url.searchParams.get("game") ?? undefined;
       const state = computeXspecSteps(root, game);
       const wanted: XspecStep = rawStep && isXspecStep(rawStep) ? rawStep : "select";
+      // 没带 game 访问具体步骤：不静默跳回第 1 步（那样看起来像"点击没生效"），
+      // 而是把已存在的会话列出来让人选一个继续，避免用户以为流程丢了。
+      if (rawStep && isXspecStep(rawStep) && rawStep !== "select" && !game) {
+        const sessions = listExistingSessions(root);
+        return html(
+          res,
+          200,
+          pickSessionHtml({ step: rawStep, sessions, projectRoot: root }),
+        );
+      }
       const step = fallbackStep(state, wanted);
       if (step !== wanted) {
         const q = new URLSearchParams({ blocked: wanted });
@@ -584,4 +594,51 @@ function slimPlan(plan: CommitPlan): Omit<CommitPlan, "files"> & { files: Array<
     ...plan,
     files: plan.files.map(({ target: _target, ...rest }) => rest),
   };
+}
+
+/* ---------- 缺少 game 时让人选会话 ---------- */
+
+/** 列出 xtemp/<玩法>/diff/session.json 里已有的玩法（按更新时间倒序） */
+function listExistingSessions(root: string): Array<{ game: string; sourcePath: string; updatedAt: string }> {
+  const xtemp = resolveInside(root, "xtemp");
+  if (!existsSync(xtemp)) return [];
+  const out: Array<{ game: string; sourcePath: string; updatedAt: string }> = [];
+  for (const name of readdirSync(xtemp)) {
+    try {
+      const session = readSession(root, name);
+      if (session) out.push({ game: name, sourcePath: session.source_path, updatedAt: session.updated_at });
+    } catch {
+      // 目录名不合法或没有会话：跳过
+    }
+  }
+  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function pickSessionHtml(input: {
+  step: string;
+  sessions: Array<{ game: string; sourcePath: string; updatedAt: string }>;
+  projectRoot: string;
+}): string {
+  const rows = input.sessions.length
+    ? input.sessions
+        .map(
+          (s) =>
+            `<li><a href="/intake/${encodeURIComponent(input.step)}?game=${encodeURIComponent(s.game)}">${escapeHtml(s.game)}</a>
+              <span class="muted small">${escapeHtml(s.sourcePath)}</span></li>`,
+        )
+        .join("")
+    : `<li class="muted">还没有任何会话：先回第 1 步选原文。</li>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
+<title>选择继续哪个玩法</title>
+<style>body{font:14px/1.6 "Noto Sans SC",-apple-system,"Segoe UI",sans-serif;color:#2A2420;background:#FBF8F1;margin:0}
+main{max-width:720px;margin:60px auto;padding:0 20px}
+h1{font:600 20px/1.3 "Noto Serif SC",serif}
+ul{padding-left:18px}li{margin:8px 0}a{color:#A8842E}
+.muted{color:#7B7160}.small{font-size:12px}code{background:#F4EFE4;padding:1px 5px;border-radius:4px}</style>
+</head><body><main>
+<h1>要继续哪个玩法？</h1>
+<p class="muted small">这个链接没有带玩法参数；项目根：<code>${escapeHtml(input.projectRoot)}</code></p>
+<ul>${rows}</ul>
+<p><a href="/intake">回到第 1 步</a></p>
+</main></body></html>`;
 }
