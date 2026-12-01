@@ -45,3 +45,7 @@
 [submodule "thirdparties/cc-switch"]
 	path = thirdparties/cc-switch
 	url = https://github.com/farion1231/cc-switch.git
+[submodule "thirdparties/openworkbuddy"]
+	path = thirdparties/openworkbuddy
+	url = https://github.com/CatCatUncle/openworkbuddy.git
+	branch = main
