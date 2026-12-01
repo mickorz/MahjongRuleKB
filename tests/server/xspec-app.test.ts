@@ -75,6 +75,7 @@ describe("会话与状态（纯函数部分）", () => {
       "cards:locked",
       "commit:locked",
     ]);
+    // 第 3 步（问答）的解锁条件是第 2 步产物成立，见下方 P2 用例
     expect(state.problems).toEqual([]);
   });
 
@@ -127,6 +128,7 @@ describe("会话与状态（纯函数部分）", () => {
   it("没有会话时只有第 1 步可进", () => {
     const state = computeXspecSteps(root, "不存在的玩法");
     expect(state.steps[0]!.visitable).toBe(true);
+    expect(state.steps[0]!.done).toBe(false);
     expect(state.steps.slice(1).every((s) => !s.visitable)).toBe(true);
     expect(state.problems.join()).toContain("还没有会话");
   });
@@ -345,13 +347,12 @@ describe("第 2 步产物与问答 Gate（HTTP）", () => {
     write("xtemp/新玩法/diff/atoms.md", ATOMS_MD);
     write("xtemp/新玩法/diff/modules/ST-002-开局前准备.md", MOD);
     const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
-      steps: Array<{ step: string; kind: string; summary?: string; reason?: string; done: boolean }>;
+      steps: Array<{ step: string; kind: string; summary?: string; reason?: string; done: boolean; visitable: boolean }>;
     };
     expect(state.steps[1]!.done).toBe(true);
-    // 没有 questions.md = 没有待确认问题，第 3 步直接视为完成；第 4 步属 P3，仍锁定
+    // 没有 questions.md = 没有待确认问题，第 3 步直接视为完成；第 4 步（卡片预览）可进
     expect(state.steps[2]!.done).toBe(true);
-    expect(state.steps[3]!.kind).toBe("locked");
-    expect(state.steps[3]!.reason).toContain("P3");
+    expect(state.steps[3]!.visitable).toBe(true);
     expect(state.steps[1]!.summary).toContain("2 条原子点");
   });
 
@@ -395,7 +396,7 @@ describe("第 2 步产物与问答 Gate（HTTP）", () => {
     write("xtemp/新玩法/diff/questions.md", QUESTIONS_MD);
 
     const before = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
-      steps: Array<{ step: string; kind: string; reason?: string; done: boolean }>;
+      steps: Array<{ step: string; kind: string; reason?: string; done: boolean; visitable: boolean }>;
     };
     // 第 3 步本身要能进（否则没法逐条答复），锁的是后面的卡片预览
     expect(before.steps[2]!.kind).toBe("current");
@@ -410,11 +411,12 @@ describe("第 2 步产物与问答 Gate（HTTP）", () => {
     expect(submitted.status).toBe(200);
 
     const after = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
-      steps: Array<{ step: string; kind: string; reason?: string; done: boolean }>;
+      steps: Array<{ step: string; kind: string; reason?: string; done: boolean; visitable: boolean }>;
     };
     // 提交即视为可继续（无 AI 模式下 questions.md 状态翻转要靠 Skill，见执行报告）
     expect(after.steps[2]!.done).toBe(true);
-    expect(after.steps[3]!.reason).toContain("P3");
+    expect(after.steps[3]!.visitable).toBe(true);
+    expect(after.steps[4]!.kind).toBe("locked");
   });
 
   it("answers.json 形状与 ask-board.js 一致（option/accept/custom 拼接）", async () => {
@@ -438,5 +440,106 @@ describe("第 2 步产物与问答 Gate（HTTP）", () => {
     expect(r.status).toBe(400);
     const body = (await r.json()) as { error: string };
     expect(body.error).toBe("no_questions");
+  });
+});
+
+describe("第 4/5 步：预览、二次确认写入与检查（HTTP）", () => {
+  const CARD = [
+    "# ST-007 吃碰杠胡",
+    "",
+    "#### R-NEW-01 新增判定",
+    "",
+    "- **差异**：新增",
+    "- **基座**：无",
+    "- **触发**：玩家吃牌",
+    "- **条件**：第 3 次",
+    "- **否则**：不限制",
+    "- **结果**：拦截",
+    "- **验收**：被拦截",
+    "",
+  ].join("\n");
+
+  async function setupToConfirm(): Promise<void> {
+    await start();
+    await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" });
+    await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
+    const writeFile = (rel: string, text: string) => {
+      const full = join(root, rel);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, text, "utf8");
+    };
+    writeFile("xtemp/新玩法/diff/atoms.md", "# 原子点\n\n共 1 条\n\n- **A001**｜模块：ST-007 吃碰杠胡\n  - 原句：第 3 次吃牌起禁手。\n");
+    writeFile("xtemp/新玩法/diff/modules/ST-007-吃碰杠胡.md", "# ST-007 吃碰杠胡\n\n- **A001** 第 3 次吃牌起禁手。\n");
+  }
+
+  it("preview 只算不写，返回指纹与 diff", async () => {
+    await setupToConfirm();
+    const r = await post("/api/xspec/intake/cards/preview", {
+      target_game: "新玩法",
+      drafts: [{ fileName: "ST-007-吃碰杠胡.md", text: CARD }],
+    });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { plan: { previewId: string; changedCount: number; problems: unknown[]; files: Array<{ target?: string; diff: unknown[] }> } };
+    expect(body.plan.changedCount).toBe(1);
+    expect(body.plan.problems).toEqual([]);
+    expect(body.plan.previewId).toHaveLength(64);
+    // 绝对路径不下发到浏览器
+    expect(body.plan.files[0]!.target).toBeUndefined();
+    expect(existsSync(join(root, "knowledge/新玩法"))).toBe(false);
+  });
+
+  it("commit 缺 confirm 或 preview_id 被拒", async () => {
+    await setupToConfirm();
+    const noConfirm = await post("/api/xspec/intake/cards/commit", {
+      target_game: "新玩法",
+      preview_id: "x",
+      drafts: [{ fileName: "ST-007-吃碰杠胡.md", text: CARD }],
+    });
+    expect(noConfirm.status).toBe(400);
+    expect(((await noConfirm.json()) as { error: string }).error).toBe("not_confirmed");
+
+    const noId = await post("/api/xspec/intake/cards/commit", {
+      target_game: "新玩法",
+      confirm: true,
+      drafts: [{ fileName: "ST-007-吃碰杠胡.md", text: CARD }],
+    });
+    expect(noId.status).toBe(400);
+  });
+
+  it("正确指纹写入成功；错误指纹被拒", async () => {
+    await setupToConfirm();
+    const drafts = [{ fileName: "ST-007-吃碰杠胡.md", text: CARD }];
+    const preview = (await (await post("/api/xspec/intake/cards/preview", { target_game: "新玩法", drafts })).json()) as {
+      plan: { previewId: string };
+    };
+
+    const stale = await post("/api/xspec/intake/cards/commit", { target_game: "新玩法", drafts, preview_id: "0".repeat(64), confirm: true });
+    expect(stale.status).toBe(400);
+    expect(((await stale.json()) as { error: string }).error).toBe("preview_stale");
+
+    const ok = await post("/api/xspec/intake/cards/commit", { target_game: "新玩法", drafts, preview_id: preview.plan.previewId, confirm: true });
+    expect(ok.status).toBe(200);
+    expect(readFileSync(join(root, "knowledge/新玩法/ST-007-吃碰杠胡.md"), "utf8")).toContain("R-NEW-01");
+  });
+
+  it("不合规卡片在 preview 阶段就报错，不写文件", async () => {
+    await setupToConfirm();
+    const r = await post("/api/xspec/intake/cards/preview", {
+      target_game: "新玩法",
+      drafts: [{ fileName: "ST-007-吃碰杠胡.md", text: "# ST-007 吃碰杠胡\n\n#### R-X-01 缺槽\n\n- **差异**：新增\n" }],
+    });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { plan: { problems: Array<{ message: string }> } };
+    expect(body.plan.problems.length).toBeGreaterThan(0);
+    expect(existsSync(join(root, "knowledge/新玩法"))).toBe(false);
+  });
+
+  it("没有 check-cards.js 时检查接口报错而不是假装通过", async () => {
+    await setupToConfirm();
+    const r = await post("/api/xspec/intake/check", { target_game: "新玩法" });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: string; message: string };
+    expect(body.error).toBe("check_failed");
+    expect(body.message).toContain("check-cards.js");
   });
 });

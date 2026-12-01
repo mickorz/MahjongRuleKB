@@ -10,6 +10,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { readAtomWorkspace } from "./atoms.ts";
 import { readBaseline } from "./baseline.ts";
 import { buildQuestionBoard, parseQuestions, readAnswers } from "./questions.ts";
+import { existingStageFiles } from "./cards.ts";
+import { existsSync as fsExists } from "node:fs";
 import { resolveInside, xspecPaths } from "./paths.ts";
 import { checkSource, readSession, type XspecSession } from "./session.ts";
 
@@ -114,13 +116,20 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
     : undefined;
   const confirmReady = !hasQuestions || (questionBoard?.ready ?? false);
 
+  // 第 4 步（卡片预览）：有阶段卡产物即视为完成（写入后天然满足）
+  const stageFiles = session ? existingStageFiles(root, game) : [];
+  const cardsDone = confirmReady && stageFiles.length > 0;
+  // 第 5 步（检查与写入）：机械检查报告存在即视为「已跑过」
+  const checkReportPath = `${xspecPaths.diffDir(game)}/check-mechanical.md`;
+  const checkRan = session ? fsExists(resolveInside(root, checkReportPath)) : false;
+
   const done: Record<XspecStep, boolean> = {
     // 第 1 步 = 选原文 + 确认基线（xspec 的基线 Gate）
     select: Boolean(session) && sourceValid && baselineConfirmed,
     atoms: atomsValid,
     confirm: atomsValid && confirmReady,
-    cards: false,
-    commit: false,
+    cards: atomsValid && cardsDone,
+    commit: atomsValid && cardsDone && checkRan,
   };
 
   const summary: Record<XspecStep, string | undefined> = {
@@ -141,8 +150,8 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
     confirm: hasQuestions
       ? `${questionBoard?.answeredCount ?? 0}/${questionBoard?.questions.length ?? 0} 已确认 · ${questionBoard?.submittedCount ?? 0} 待重算`
       : "没有待确认问题",
-    cards: undefined,
-    commit: undefined,
+    cards: stageFiles.length > 0 ? `已写入 ${stageFiles.length} 张阶段卡` : "待预览与写入",
+    commit: checkRan ? "机械检查已跑过" : "待运行 check-cards.js",
   };
 
   const steps: XspecStepState[] = XSPEC_STEPS.map((step) => ({
@@ -169,8 +178,14 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
         ? "先修好原子点与模块稿的交叉校验问题"
         : "先准备 atoms.md 与 modules/（xspec 第 2 步产物）"
       : undefined,
-    cards: confirmReady ? "P3 未开放：卡片预览待实现" : "先答完待确认问题",
-    commit: "P4 未开放：先完成卡片预览",
+    cards: !atomsValid ? "先完成原子点与模块稿" : !confirmReady ? "先答完待确认问题" : undefined,
+    commit: !atomsValid
+      ? "先完成原子点与模块稿"
+      : !confirmReady
+        ? "先答完待确认问题"
+        : !cardsDone
+          ? "先完成卡片预览与写入"
+          : undefined,
   };
 
   for (const step of steps) {

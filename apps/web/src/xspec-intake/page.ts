@@ -8,6 +8,8 @@ import type { KnowledgeLibrary } from "./knowledge.ts";
 import type { BaselineView } from "./baseline.ts";
 import type { AtomWorkspace } from "./atoms.ts";
 import type { QuestionBoard } from "./questions.ts";
+import type { CandidateCard, CommitPlan } from "./cards.ts";
+import type { CheckRun } from "./check.ts";
 
 export interface XspecPageOptions {
   step: XspecStep;
@@ -25,7 +27,17 @@ export interface XspecPageOptions {
   questions?: QuestionBoard;
   /** 当前编辑中的 atoms.md 原文 */
   atomsText?: string;
-  /** 状态级问题（会话缺失、原文变更等） */
+  /** 第 4 步：候选清单与草稿 */
+  cards?: {
+    stages: Array<{ stage: string; fileName: string; atoms: number; current: string; candidates: CandidateCard[]; candidateError?: string }>;
+    /** 上一次预览（由 POST /cards/preview 生成后重定向参数带回时展示） */
+    plan?: CommitPlan;
+    /** 目标目录已有但本次没提交的阶段卡（阻断项） */
+    unmanaged: string[];
+  };
+  /** 第 5 步：检查结果 */
+  check?: CheckRun & { ranAt?: string };
+  /** 状�级问题（会话缺失、原文变更等） */
   problems?: readonly string[];
   localFonts?: boolean;
   projectRoot: string;
@@ -248,6 +260,107 @@ function confirmBody(options: XspecPageOptions): string {
   <div class="row"><button class="btn gold" id="submit-answers" type="button">提交本轮答复</button>
     <span class="muted small" id="q-hint"></span></div>`;
 }
+
+/** 第 4 步：候选清单 + 草稿编辑 + diff 预览（写入前必须看到 diff） */
+function cardsBody(options: XspecPageOptions): string {
+  const data = options.cards;
+  if (!data) return `<div class="note warn">还没有读取到第 4 步数据。</div>`;
+  const plan = data.plan;
+
+  const planHtml = plan
+    ? `<div class="note ${plan.problems.length ? "warn" : "ok"}">
+        <div><strong>${plan.problems.length ? `有 ${plan.problems.length} 项问题，不能写入` : `将写入 ${plan.changedCount} 个文件`}</strong></div>
+        ${plan.problems.map((p) => `<div>· ${escapeHtml(p.file)}：${escapeHtml(p.message)}</div>`).join("")}
+      </div>
+      ${plan.files
+        .filter((f) => f.changed)
+        .map(
+          (f) => `<details class="filediff" open>
+            <summary><code>${escapeHtml(f.path)}</code>${f.isNew ? ' <span class="tag">新建</span>' : ""}</summary>
+            <pre class="diff">${f.diff
+              .map(
+                (h) =>
+                  `<span class="${h.kind}">${h.kind === "add" ? "+" : h.kind === "del" ? "-" : " "} ${escapeHtml(h.text)}</span>`,
+              )
+              .join("\n")}</pre>
+          </details>`,
+        )
+        .join("")}
+      ${
+        plan.problems.length === 0 && plan.changedCount > 0
+          ? `<div class="row"><button class="btn gold" id="confirm-write" data-preview="${escapeHtml(plan.previewId)}" type="button">确认写入 knowledge/</button>
+              <span class="muted small" id="write-hint">写入前会重算指纹：中途有人改过文件就会拒绝</span></div>`
+          : ""
+      }`
+    : "";
+
+  if (data.unmanaged.length > 0) {
+    // 旧卡保护：存在但本次没提交的阶段卡，必须让用户知道
+    return `<div class="note warn">目标目录已有这些阶段卡，但本次草稿没有包含它们：
+      ${data.unmanaged.map((n) => `<div>· <code>${escapeHtml(n)}</code></div>`).join("")}
+      <div>请把它们的正文一并提交，或先人工确认，避免索引与卡不一致。</div></div>`;
+  }
+
+  const stageBlocks = data.stages
+    .map((st) => {
+      // 候选清单按需生成：脚本要读基线库全部卡片，一次跑 11 个阶段会拖慢首屏
+      const candHtml = `<div class="row" style="margin:0 0 8px">
+          <button class="btn" type="button" data-cand="${escapeHtml(st.stage)}">生成候选基线卡</button>
+          <span class="muted small" data-cand-hint="${escapeHtml(st.stage)}">标「修改」的卡 ID 只能从候选里选</span>
+        </div>
+        <div class="cand-host" data-stage="${escapeHtml(st.stage)}"></div>`;
+
+      return `<div class="stage" data-stage="${escapeHtml(st.stage)}">
+        <div class="stagehead"><strong>${escapeHtml(st.fileName)}</strong>
+          <span class="muted small">${st.atoms} 条原子点 · ${st.current ? "已有卡片" : "尚无卡片"}</span></div>
+        ${candHtml}
+        <textarea class="card-text" data-file="${escapeHtml(st.fileName)}" spellcheck="false">${escapeHtml(st.current)}</textarea>
+      </div>`;
+    })
+    .join("");
+
+  return `
+  <div class="note warn">
+    <div>本阶段不生成卡正文：请把按 xspec 规则写好的阶段卡贴进各阶段编辑框（可先在 <code>knowledge/${escapeHtml(options.session?.target_game ?? "<玩法>")}/</code> 里手写，这里会读出来）。</div>
+    <div>写入前会校验卡头、槽名与顺序、差异取值、修改卡是否在候选内，并把 diff 摆给你确认。</div>
+  </div>
+  ${planHtml}
+  ${stageBlocks}
+  <div class="row" style="margin-top:12px">
+    <button class="btn" id="preview-btn" type="button">生成预览（diff）</button>
+    <span class="muted small" id="preview-hint">预览不会写任何文件</span>
+  </div>`;
+}
+
+/** 第 5 步：跑权威检查并展示报告 */
+function commitBody(options: XspecPageOptions): string {
+  const check = options.check;
+  const reportHtml = check
+    ? `<div class="note ${check.ok ? "ok" : "warn"}">
+        <div><strong>${check.ok ? "check-cards.js 通过" : "check-cards.js 未通过"}</strong>${check.ranAt ? ` · ${escapeHtml(check.ranAt)}` : ""}</div>
+        ${check.error ? `<div>· ${escapeHtml(check.error)}</div>` : ""}
+      </div>
+      <pre class="out">${escapeHtml(check.output || "(无输出)")}</pre>
+      ${(
+        [
+          ["机械检查", check.reports.mechanical],
+          ["基线覆盖", check.reports.coverage],
+          ["逐条结论", check.reports.conclusions],
+        ] as Array<[string, string | undefined]>
+      )
+        .filter(([, text]) => text)
+        .map(
+          ([label, text]) =>
+            `<details class="filediff"><summary>${label}</summary><pre class="diff">${escapeHtml(text!)}</pre></details>`,
+        )
+        .join("")}`
+    : `<div class="note warn">还没有运行检查。检查会跑目标工程的 <code>scripts/check-cards.js</code>，它的判定是权威口径。</div>`;
+
+  return `
+  ${reportHtml}
+  <div class="row"><button class="btn gold" id="run-check" type="button">运行 check-cards.js</button>
+    <span class="muted small" id="check-hint">会写 check-mechanical.md / base-coverage.md（xtemp 内，可丢弃）</span></div>`;
+}
 /** 已开放但未实现的步骤：明确写清"未开放"，不假装可用 */
 function placeholderBody(step: XspecStep): string {
   return `<div class="note warn">「${escapeHtml(step)}」在 P0 阶段未开放。当前可完成第 1 步：选择原文与目标玩法。</div>`;
@@ -264,7 +377,11 @@ export function xspecPageHtml(options: XspecPageOptions): string {
         ? atomsBody(options)
         : options.step === "confirm"
           ? confirmBody(options)
-          : placeholderBody(options.step);
+          : options.step === "cards"
+            ? cardsBody(options)
+            : options.step === "commit"
+              ? commitBody(options)
+              : placeholderBody(options.step);
 
   const currentIndex = options.steps.findIndex((s) => s.step === options.step);
   const prev = currentIndex > 0 ? options.steps[currentIndex - 1] : undefined;
@@ -347,6 +464,16 @@ ${fontLink}
   .ans.ok { color:#4F7A54; }
   .ans.warn { color:#8C6C22; }
   .qidx { margin-top:6px; }
+  .stage { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; background:#FEFCF8; }
+  .stagehead { display:flex; align-items:baseline; gap:10px; margin-bottom:8px; }
+  .card-text { min-height:200px; }
+  .filediff { margin:10px 0; }
+  .filediff summary { cursor:pointer; font-size:13px; }
+  pre.diff, pre.out { margin:8px 0 0; padding:10px; border-radius:8px; background:#1F1D1A; color:#E8E2D6;
+    font:12px/1.5 ui-monospace,Consolas,monospace; overflow:auto; max-height:420px; }
+  pre.diff .add { color:#9BD08F; display:block; }
+  pre.diff .del { color:#E39B9B; display:block; }
+  pre.diff .ctx { color:#B9B2A4; display:block; }
   .tag { font-size:11px; color:var(--gold); border:1px solid rgba(168,132,46,.4);
          border-radius:999px; padding:0 6px; margin-left:6px; }
   .listbox li.muted { cursor:default; }
@@ -372,6 +499,14 @@ ${fontLink}
 <script>
 (function () {
   var GAME = document.body.getAttribute("data-game") || "";
+
+  function postJson(url, payload) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-rule-studio": "1" },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); });
+  }
   var lib = document.getElementById("lib");
   var game = document.getElementById("game");
   var files = document.getElementById("files");
@@ -437,6 +572,134 @@ ${fontLink}
           setTimeout(function () { location.reload(); }, 600);
         })
         .catch(function (e) { submitBtn.disabled = false; var h = document.getElementById("q-hint"); if (h) h.textContent = "请求失败：" + e.message; });
+    });
+  }
+
+  // 第 4 步：草稿 → 预览 diff → 确认写入
+  var previewBtn = document.getElementById("preview-btn");
+  if (previewBtn) {
+    previewBtn.addEventListener("click", function () {
+      var drafts = [];
+      [].forEach.call(document.querySelectorAll(".card-text"), function (area) {
+        drafts.push({ fileName: area.getAttribute("data-file"), text: area.value });
+      });
+      previewBtn.disabled = true;
+      postJson("/api/xspec/intake/cards/preview", { target_game: GAME, drafts: drafts })
+        .then(function (res) {
+          previewBtn.disabled = false;
+          if (!res.ok) { alert((res.body && (res.body.message || res.body.error)) || "预览失败"); return; }
+          renderPreview(res.body.plan);
+        })
+        .catch(function (e) { previewBtn.disabled = false; alert("请求失败：" + e.message); });
+    });
+  }
+
+  function renderPreview(plan) {
+    var host = document.createElement("div");
+    var head = document.createElement("div");
+    head.className = "note " + (plan.problems.length ? "warn" : "ok");
+    head.innerHTML = "<div><strong>" + (plan.problems.length ? "有 " + plan.problems.length + " 项问题，不能写入" : "将写入 " + plan.changedCount + " 个文件") + "</strong></div>";
+    plan.problems.forEach(function (p) {
+      var d = document.createElement("div");
+      d.textContent = "· " + p.file + "：" + p.message;
+      head.appendChild(d);
+    });
+    host.appendChild(head);
+
+    plan.files.filter(function (f) { return f.changed; }).forEach(function (f) {
+      var box = document.createElement("details");
+      box.className = "filediff";
+      box.open = true;
+      var sum = document.createElement("summary");
+      sum.textContent = f.path + (f.isNew ? "（新建）" : "");
+      box.appendChild(sum);
+      var pre = document.createElement("pre");
+      pre.className = "diff";
+      f.diff.forEach(function (h) {
+        var span = document.createElement("span");
+        span.className = h.kind;
+        span.textContent = (h.kind === "add" ? "+ " : h.kind === "del" ? "- " : "  ") + h.text;
+        pre.appendChild(span);
+      });
+      box.appendChild(pre);
+      host.appendChild(box);
+    });
+
+    if (!plan.problems.length && plan.changedCount > 0) {
+      var row = document.createElement("div");
+      row.className = "row";
+      var btn = document.createElement("button");
+      btn.className = "btn gold";
+      btn.type = "button";
+      btn.textContent = "确认写入 knowledge/";
+      btn.addEventListener("click", function () {
+        btn.disabled = true;
+        var drafts = [];
+        [].forEach.call(document.querySelectorAll(".card-text"), function (area) {
+          drafts.push({ fileName: area.getAttribute("data-file"), text: area.value });
+        });
+        postJson("/api/xspec/intake/cards/commit", { target_game: GAME, drafts: drafts, preview_id: plan.previewId, confirm: true })
+          .then(function (res) {
+            btn.disabled = false;
+            if (!res.ok) { alert((res.body && (res.body.message || res.body.error)) || "写入失败"); return; }
+            location.href = "/intake/commit?game=" + encodeURIComponent(GAME);
+          })
+          .catch(function (e) { btn.disabled = false; alert("请求失败：" + e.message); });
+      });
+      row.appendChild(btn);
+      host.appendChild(row);
+    }
+
+    var old = document.getElementById("preview-host");
+    if (old) old.remove();
+    host.id = "preview-host";
+    previewBtn.parentNode.parentNode.insertBefore(host, previewBtn.parentNode);
+    host.scrollIntoView({ block: "start" });
+  }
+
+  // 第 4 步：按阶段懒加载候选基线卡
+  [].forEach.call(document.querySelectorAll('button[data-cand]'), function (btn) {
+    btn.addEventListener("click", function () {
+      var stage = btn.getAttribute("data-cand");
+      var host = document.querySelector('.cand-host[data-stage="' + stage + '"]');
+      var hint = document.querySelector('[data-cand-hint="' + stage + '"]');
+      btn.disabled = true;
+      if (hint) hint.textContent = "正在运行 baseline-candidates.js…";
+      fetch("/api/xspec/intake/candidates?game=" + encodeURIComponent(GAME) + "&stage=" + encodeURIComponent(stage))
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+        .then(function (res) {
+          btn.disabled = false;
+          if (!res.ok) { if (hint) hint.textContent = (res.body && (res.body.message || res.body.error)) || "生成失败"; return; }
+          var rows = (res.body.candidates || []).map(function (c) {
+            return "<tr><td><code>" + c.id + "</code></td><td>" + c.name + "</td><td>" + c.stage + "</td><td>" + c.matchedAtoms + "</td><td>" + c.score + "</td></tr>";
+          }).join("");
+          if (host) {
+            host.innerHTML = res.body.ok
+              ? (rows
+                  ? "<details open><summary>候选 " + res.body.candidates.length + " 张</summary><table class='tbl'><thead><tr><th>基线卡</th><th>名称</th><th>阶段</th><th>命中原子点</th><th>分数</th></tr></thead><tbody>" + rows + "</tbody></table></details>"
+                  : "<div class='note warn'>该阶段没有候选基线卡；若判断为「修改」，需转第 5 步说明。</div>")
+              : "<div class='note warn'>脚本未通过：" + (res.body.error || "") + "</div>";
+          }
+          if (hint) hint.textContent = res.body.ok ? "已生成（" + (res.body.candidates || []).length + " 张）" : "脚本未通过";
+        })
+        .catch(function (e) { btn.disabled = false; if (hint) hint.textContent = "请求失败：" + e.message; });
+    });
+  });
+
+  // 第 5 步：运行权威检查
+  var checkBtn = document.getElementById("run-check");
+  if (checkBtn) {
+    checkBtn.addEventListener("click", function () {
+      checkBtn.disabled = true;
+      var hint = document.getElementById("check-hint");
+      if (hint) hint.textContent = "正在运行 check-cards.js…";
+      postJson("/api/xspec/intake/check", { target_game: GAME })
+        .then(function (res) {
+          checkBtn.disabled = false;
+          if (!res.ok) { if (hint) hint.textContent = (res.body && (res.body.message || res.body.error)) || "检查失败"; return; }
+          location.reload();
+        })
+        .catch(function (e) { checkBtn.disabled = false; if (hint) hint.textContent = "请求失败：" + e.message; });
     });
   }
 

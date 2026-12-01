@@ -13,6 +13,9 @@ import { baselineCandidates, listStageFiles, scanKnowledge } from "./knowledge.t
 import { baselineView, confirmBaseline, readBaseline, writeBaseline } from "./baseline.ts";
 import { readAtomWorkspace, readAtomsText, saveAtoms } from "./atoms.ts";
 import { buildQuestionBoard, parseQuestions, readAnswers, saveAnswers, type AnswerSubmission } from "./questions.ts";
+import { commitCards, existingStageFiles, parseCandidates, planCommit, type CommitPlan } from "./cards.ts";
+import { runBaselineCandidates, runCheckCards } from "./check.ts";
+import { readAtomWorkspace as readAtomsWs } from "./atoms.ts";
 import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
 import { xspecPageHtml } from "./page.ts";
 import { computeXspecSteps, fallbackStep, isXspecStep, type XspecStep } from "./progress.ts";
@@ -95,7 +98,9 @@ async function readJsonBody(req: IncomingMessage, limit = 64 * 1024): Promise<Re
 export function createXspecServer(options: XspecServerOptions): Server {
   const root = options.projectRoot;
 
-  const server = createServer((req, res) => {
+  // 回调声明成 async：候选/检查要 spawn 脚本，handler 内部 await；抛错统一兜成 500
+  const server = createServer(async (req, res) => {
+    try {
     const port = (server.address() as { port: number } | null)?.port ?? 0;
     const allowed = (options.allowedHosts ?? [`127.0.0.1:${port}`, `localhost:${port}`]).map((h) => h.toLowerCase());
     if (!hostAllowed(req.headers.host, allowed)) {
@@ -182,6 +187,18 @@ export function createXspecServer(options: XspecServerOptions): Server {
       }
     }
 
+    if (path === "/api/xspec/intake/candidates") {
+      const game = url.searchParams.get("game") ?? "";
+      const stage = url.searchParams.get("stage") ?? "";
+      if (!game || !stage) return json(res, 400, { error: "missing_params", message: "需要 game 与 stage" });
+      try {
+        const run = await runBaselineCandidates(root, game, stage);
+        return json(res, 200, { ...run, candidates: run.markdown ? parseCandidates(run.markdown) : [] });
+      } catch (e) {
+        return json(res, 400, { error: "candidates_failed", message: (e as Error).message });
+      }
+    }
+
     if (path === "/api/xspec/intake/questions") {
       const game = url.searchParams.get("game") ?? "";
       if (!game) return json(res, 400, { error: "missing_game" });
@@ -191,6 +208,17 @@ export function createXspecServer(options: XspecServerOptions): Server {
         return json(res, 200, buildQuestionBoard(parsed, readAnswers(root, game)));
       } catch (e) {
         return json(res, 400, { error: (e as XspecPathError).code ?? "questions_error", message: (e as Error).message });
+      }
+    }
+
+    if (path === "/api/xspec/intake/check") {
+      const game = url.searchParams.get("game") ?? "";
+      if (!game) return json(res, 400, { error: "missing_game" });
+      try {
+        const run = await runCheckCards(root, game);
+        return json(res, 200, run);
+      } catch (e) {
+        return json(res, 400, { error: "check_failed", message: (e as Error).message });
       }
     }
 
@@ -232,8 +260,12 @@ export function createXspecServer(options: XspecServerOptions): Server {
       const libName = url.searchParams.get("lib") ?? state.session?.source_path.split("/")[1];
       const scan = scanKnowledge(root);
       const baseline = game ? baselineView(scan, game) : undefined;
-      const atomsView = game ? readAtomWorkspace(root, game) : undefined;
+      const atomsView = game ? readAtomsWs(root, game) : undefined;
       const questionsFile = game ? resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`) : "";
+      const cardsView = atomsView && game ? await buildCardsView(root, game, atomsView) : undefined;
+      const checkView = game && existsSync(resolveInside(root, `${xspecPaths.diffDir(game)}/check-mechanical.md`))
+        ? await runCheckCards(root, game).catch(() => undefined)
+        : undefined;
       const questionsView =
         game && questionsFile && existsSync(questionsFile)
           ? buildQuestionBoard(parseQuestions(readFileSync(questionsFile, "utf8")), readAnswers(root, game))
@@ -252,6 +284,8 @@ export function createXspecServer(options: XspecServerOptions): Server {
           ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
           ...(atomsView ? { atoms: atomsView, atomsText: readAtomsText(root, game!) ?? undefined } : {}),
           ...(questionsView ? { questions: questionsView } : {}),
+          ...(cardsView ? { cards: cardsView } : {}),
+          ...(checkView ? { check: { ...checkView, ranAt: new Date().toISOString() } } : {}),
           ...(state.session ? { session: { source_path: state.session.source_path, target_game: state.session.target_game } } : {}),
           ...(activeLibrary ? { activeLibrary: { name: activeLibrary.name, files: libName ? listStageFiles(root, libName) : [] } } : {}),
         }),
@@ -270,6 +304,13 @@ export function createXspecServer(options: XspecServerOptions): Server {
     }
 
     json(res, 404, { error: "not_found" });
+    } catch (e) {
+      if (!res.headersSent) {
+        json(res, 500, { error: (e as XspecPathError).code ?? "internal_error", message: (e as Error).message });
+      } else {
+        res.end();
+      }
+    }
   });
 
   return server;
@@ -296,6 +337,52 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
       return json(res, 400, { error: err.code ?? "session_error", message: err.message });
     }
   }
+  if (url.pathname === "/api/xspec/intake/cards/preview") {
+    const body = await readJsonBody(req, 2 * 1024 * 1024);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    const drafts = Array.isArray(body.drafts) ? (body.drafts as Array<{ fileName: string; text: string }>) : [];
+    if (!game) return json(res, 400, { error: "missing_game" });
+    if (drafts.length === 0) return json(res, 400, { error: "no_drafts", message: "没有要预览的卡片" });
+    try {
+      const plan = planCommit({ root, game, drafts, candidateIdsByStage: await candidateIds(root, game, drafts) });
+      return json(res, 200, { ok: true, plan: slimPlan(plan) });
+    } catch (e) {
+      return json(res, 400, { error: (e as XspecPathError).code ?? "preview_failed", message: (e as Error).message });
+    }
+  }
+
+  if (url.pathname === "/api/xspec/intake/cards/commit") {
+    const body = await readJsonBody(req, 2 * 1024 * 1024);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    const previewId = typeof body.preview_id === "string" ? body.preview_id : "";
+    const drafts = Array.isArray(body.drafts) ? (body.drafts as Array<{ fileName: string; text: string }>) : [];
+    if (!game || !previewId) return json(res, 400, { error: "missing_params", message: "需要 target_game 与 preview_id" });
+    if (body.confirm !== true) return json(res, 400, { error: "not_confirmed", message: "写入必须显式 confirm: true" });
+    try {
+      // 重新算计划：中途数据变了就拒绝（这就是二次确认的服务端落实）
+      const plan = planCommit({ root, game, drafts, candidateIdsByStage: await candidateIds(root, game, drafts) });
+      const result = commitCards(plan, previewId);
+      console.log(`[xspec] 写入 knowledge/${game}/：${result.written.length} 个文件`);
+      return json(res, 200, { ok: true, ...result });
+    } catch (e) {
+      const code = (e as XspecPathError).code ?? "commit_failed";
+      return json(res, 400, { error: code, message: (e as Error).message });
+    }
+  }
+
+  if (url.pathname === "/api/xspec/intake/check") {
+    const body = await readJsonBody(req);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    if (!game) return json(res, 400, { error: "missing_game" });
+    try {
+      const run = await runCheckCards(root, game);
+      console.log(`[xspec] check-cards.js 跑完：${run.ok ? "通过" : "未通过"}（${game}）`);
+      return json(res, 200, run);
+    } catch (e) {
+      return json(res, 400, { error: "check_failed", message: (e as Error).message });
+    }
+  }
+
   if (url.pathname === "/api/xspec/intake/atoms") {
     const body = await readJsonBody(req, 1024 * 1024);
     const game = typeof body.target_game === "string" ? body.target_game : "";
@@ -355,4 +442,62 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
   }
 
   return json(res, 404, { error: "not_found" });
+}
+
+/* ---------- 第 4 步辅助 ---------- */
+
+/** 每阶段跑一次候选脚本，取「修改」卡允许的 ID 集合 */
+async function candidateIds(
+  root: string,
+  game: string,
+  drafts: Array<{ fileName: string; text: string }>,
+): Promise<Record<string, Set<string>>> {
+  const stages = drafts
+    .filter((d) => /^ST-\d+/.test(d.fileName))
+    .map((d) => (d.fileName.match(/^(ST-\d+)/) ?? [])[1]!)
+    .filter((v, i, a) => a.indexOf(v) === i);
+  const out: Record<string, Set<string>> = {};
+  for (const stage of stages) {
+    try {
+      const run = await runBaselineCandidates(root, game, stage);
+      if (run.ok && run.markdown) out[stage] = new Set(parseCandidates(run.markdown).map((c) => c.id));
+    } catch {
+      // 脚本缺失或失败：不阻断预览，但 cards.ts 在有候选集时才校验「修改卡归属」
+    }
+  }
+  return out;
+}
+
+/**
+ * 页面渲染用的卡视图：只读当前卡片与阶段清单。
+ *
+ * 候选脚本按阶段懒加载（/api/xspec/intake/candidates）：11 个阶段 × ~1.5s 会让首屏等十几秒，
+ * 而用户一次只看一两个阶段。
+ */
+async function buildCardsView(
+  root: string,
+  game: string,
+  atoms: { modules: Array<{ stage: string; fileName: string; atoms: Array<{ id: string }> }> },
+): Promise<{
+  stages: Array<{ stage: string; fileName: string; atoms: number; current: string; candidates: ReturnType<typeof parseCandidates>; candidateError?: string }>;
+  unmanaged: string[];
+}> {
+  const existing = existingStageFiles(root, game);
+  const stages = [];
+  for (const mod of atoms.modules) {
+    if (!/^ST-\d+/.test(mod.fileName)) continue; // 超出范围.md 不写卡
+    const target = resolveInside(root, `${xspecPaths.knowledge(game)}/${mod.fileName}`);
+    const current = existsSync(target) ? readFileSync(target, "utf8") : "";
+    stages.push({ stage: mod.stage, fileName: mod.fileName, atoms: mod.atoms.length, current, candidates: [] });
+  }
+  const draftedNames = new Set(stages.map((s) => s.fileName));
+  return { stages, unmanaged: existing.filter((name) => !draftedNames.has(name)) };
+}
+
+/** 预览回给浏览器时去掉绝对路径（不把服务器文件系统路径交给前端） */
+function slimPlan(plan: CommitPlan): Omit<CommitPlan, "files"> & { files: Array<Omit<CommitPlan["files"][number], "target">> } {
+  return {
+    ...plan,
+    files: plan.files.map(({ target: _target, ...rest }) => rest),
+  };
 }
