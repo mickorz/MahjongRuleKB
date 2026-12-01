@@ -56,3 +56,7 @@ thirdparties/bishuxiezuo
 # dev-examples 单文件 exe 验证产物（87MB，不入库）
 dev-examples/bun-exe-spike/*.exe
 dev-examples/bun-exe-spike/assets/
+
+# Bun 单文件打包：assets 与产物不入库
+apps/desktop/assets/
+apps/desktop/dist-bun/

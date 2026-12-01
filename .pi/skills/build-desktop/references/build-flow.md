@@ -1,47 +1,106 @@
 # 打包流程与失败诊断
 
-五步固定顺序。脚本 `scripts/build-desktop.mjs` 已实现前五步；本文件说明每一步在做什么、失败时是什么症状、该改哪里。
+两种形态，固定顺序。脚本 `scripts/build-desktop.mjs` 已实现全部步骤；本文件说明每步在做什么、失败时是什么症状、该改哪里。
+
+默认形态是 **Bun 单文件**；`--electron` 切到安装版；`--both` 两种都出。
+
+---
 
 ## 前置条件
 
 | 条件 | 检查方式 | 不满足时的修法 |
 | --- | --- | --- |
 | 工作区可用 | `RULE_STUDIO_WORKSPACE` 指向含 `workspace.json` 的目录 | `node apps/cli/src/init-workspace.ts --from <旧仓库根> --to <工作区目录>` |
-| 桌面端依赖已装 | `apps/desktop/node_modules/electron` 存在 | `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install` |
-| Electron 二进制就位 | `apps/desktop/node_modules/electron/dist/electron.exe` 存在 | 同上；只装 wrapper 没下二进制时会缺 dist |
+| 预构建静态资源 | `apps/web/src/{chat-widget,settings-widget}` 存在 | `node vendor/xc-chat/build.mjs` |
+| bun（Bun 形态） | `bun --version` | 安装 Bun，或改用 `--electron` |
+| 桌面端依赖（Electron 形态） | `apps/desktop/node_modules/electron/dist/electron.exe` 存在 | `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install` |
 
-## 第 1 步 — 预检
+---
 
-脚本检查上面三项，并报告 `apps/desktop/package.json` 的版本号。任一项缺失即中止，**不做降级兜底**（没工作区就打空包是最坏的失败方式）。
+## 形态一：Bun 单文件 exe（默认）
 
-## 第 2 步 — 构建内嵌服务 bundle 与内嵌知识库
+### 第 2 步 — 准备 assets
 
-执行 `node apps/desktop/build-server.mjs`，产出：
+`scripts/stage-bun-assets.mjs` 产出 `apps/desktop/assets/`：
+
+```
+apps/desktop/assets/
+├── chat-widget/          ← 724KB，来自 apps/web/src/chat-widget
+├── settings-widget/      ← 332KB
+└── kb-default.zip        ← 523KB，工作区数据（291 文件，排除 .rule-studio）
+```
+
+为什么要打 zip 而不是逐个 `import with { type: "file" }`：内嵌知识库有 291 个文件，逐个 import 会让入口代码爆炸并拖慢编译。zip 复用仓库已有的 `apps/web/src/zip.ts`（零依赖），运行时用同一个实现解开。
+
+### 第 3 步 — 编译
+
+```bash
+bun build --compile --target=bun-windows-x64 --outfile=<out> apps/desktop/bun-entry.ts
+```
+
+`bun-entry.ts` 在启动时做四件事：
+
+1. 把嵌入的 4 个静态文件写到 `%LOCALAPPDATA%/RuleStudio/static/`（每次启动覆盖，换版本必须跟着更新）
+2. 首次运行把 `kb-default.zip` 解到 `RuleStudio/kb/`（有 `workspace.json` 就跳过）
+3. 设环境变量：`RULE_STUDIO_STATIC_DIR` / `RULE_STUDIO_KB` / `RULE_STUDIO_USER_DATA` / `WORKSPACES_DIR` / `TEMPLATE` / `EXPORT_DIR`
+4. `await import("apps/web/src/index.ts")` 起服务，然后打开默认浏览器（`--no-open` 可关）
+
+关键前提是服务端的静态目录支持覆盖（`apps/web/src/app.ts`）：
+
+```ts
+const staticRoot = process.env.RULE_STUDIO_STATIC_DIR ?? dirname(fileURLToPath(import.meta.url));
+```
+
+没有这个覆盖，编译产物里 `import.meta.url` 是合成路径，静态资源全部 404。
+
+失败症状：
+
+| 症状 | 原因 / 修法 |
+| --- | --- |
+| `缺少预构建产物 apps/web/src/chat-widget` | 先跑 `node vendor/xc-chat/build.mjs` |
+| `内嵌知识库缺少 workspace.json` | `RULE_STUDIO_WORKSPACE` 指错了 |
+| 编译报 `with { type: "file" }` 语法 | bun 版本过低（需 ≥1.1） |
+| 产物 < 40MB | assets 没进去，检查 `assets/` 内容 |
+
+### 第 4 步 — 冒烟
+
+脚本用 `--no-open --port <随机>` 启动**编译产物**，逐个请求：
+
+| 请求 | 期望 |
+| --- | --- |
+| `/api/onboarding` | 200（服务起来了） |
+| `/workbench` | 200（页面可渲染） |
+| `/chat-widget/chat-lib.js` | 200（嵌入的静态资源正确解出并伺服） |
+| `/api/doc/hangzhou` | 200（内嵌知识库解出且可读） |
+
+第 3 条最容易漏：静态资源解不出来时页面能开但组件全丢，只有单独请求才能发现。
+
+数据目录用 `dist-bun/.smoke-data`，不碰用户真实数据。
+
+---
+
+## 形态二：Electron 安装版（`--electron`）
+
+### 第 2 步 — 服务 bundle + 内嵌知识库
+
+`node apps/desktop/build-server.mjs` 产出：
 
 ```
 apps/desktop/out/
 ├── server/
-│   ├── index.mjs          # esbuild 打的单文件 ESM bundle（apps/web 全链）
-│   ├── chat-widget/       # 预构建产物，服务端按 import.meta.url 相对定位
+│   ├── index.mjs          # esbuild 单文件 ESM bundle
+│   ├── chat-widget/       # 静态目录（服务端按 import.meta.url 相对定位）
 │   ├── settings-widget/
 │   └── fonts/
-└── kb-default/            # 内嵌知识库：workspace.json + documents/ + rulebook/
+└── kb-default/            # workspace.json + documents/ + rulebook/
 ```
 
-要点：
+两个必须的细节：
 
-- **必须是 ESM**：服务端代码用 `import.meta.url` 定位静态目录，打成 CJS 时该值是 undefined，启动即 `ERR_INVALID_ARG_TYPE`。
-- **需要 createRequire banner**：bundle 里的 CJS 依赖（`yaml` 等）会动态 `require` 内置模块，ESM 下必须注入 `const require = createRequire(import.meta.url)`，否则 `Dynamic require of "process" is not supported`。
-- 内嵌知识库只带 `workspace.json` / `documents` / `rulebook`，**不带 `.rule-studio`**（会话、审计、快照是本机运行痕迹，打进安装包既臃肿又泄漏历史）。
+- **必须是 ESM**：服务端用 `import.meta.url` 定位静态目录，CJS 下是 `undefined`，启动即 `ERR_INVALID_ARG_TYPE`
+- **需要 createRequire banner**：bundle 里的 CJS 依赖（`yaml`）会动态 `require` 内置模块，ESM 下必须注入 `const require = createRequire(import.meta.url)`
 
-失败症状对照：
-
-| 症状 | 原因 |
-| --- | --- |
-| `内嵌知识库缺少 ...` | `RULE_STUDIO_WORKSPACE` 没设或指向的目录不完整 |
-| `Cannot find module 'esbuild'` | `apps/desktop/node_modules` 未安装 |
-
-## 第 3 步 — electron-builder 出安装包
+### 第 3 步 — electron-builder
 
 ```bash
 cd apps/desktop
@@ -50,49 +109,40 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 npx electron-builder --win nsis
 ```
 
-- 配置读 `apps/desktop/electron-builder.yml`：`files` 只收 `main.mjs` + `package.json`（代码在 asar 里），`extraResources` 带 `out/server` 与 `out/kb-default`。
-- 打包模式：默认 `--win nsis` 出安装包；`--dir` 只出 `win-unpacked/`（结构验证用，快很多）。
-- 首次打包会下载 NSIS 工具链（约 2MB），走上面的 binaries 镜像。
-
-失败症状对照：
+失败症状：
 
 | 症状 | 原因 / 修法 |
 | --- | --- |
 | 卡在 `downloading url=https://github.com/...` | 没走镜像，设 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` |
-| `default Electron icon is used` | 无害警告：当前未配应用图标，用 Electron 默认图标 |
-| `signing with signtool.exe` 报错 | `electron-builder.yml` 已设 `signAndEditExecutable: false`，若仍报错检查该项是否被改动 |
+| `remove ... Access is denied` | **有正在运行的 exe 占着 dist**：`Get-CimInstance Win32_Process \| Where-Object { $_.ExecutablePath -like '*win-unpacked*' } \| ForEach-Object { Stop-Process -Id $_.ProcessId -Force }` |
+| `default Electron icon is used` | 无害警告：未配应用图标 |
+| 签名报错 | `electron-builder.yml` 已设 `signAndEditExecutable: false`，检查是否被改 |
 
-## 第 4 步 — 校验产物
+### 第 4 步 — 校验产物 + 绿色版标记
 
-| 检查 | 期望 |
-| --- | --- |
-| `dist/RuleStudio-<version>-win-x64.exe` 存在 | 是（`--dir` 模式不产安装包） |
-| 安装包体积 | 90–120 MB（含 Electron 运行时；明显偏小说明 extraResources 没带进去） |
-| `dist/win-unpacked/resources/kb-default/workspace.json` | 存在 |
-| `dist/win-unpacked/resources/server/index.mjs` | 存在 |
+除体积检查外，脚本会往 `dist/win-unpacked/` 写 `portable.txt`：
 
-体积明显偏小是最典型的静默失败：安装包能生成但打开后没有数据。
+- 有它 → 运行时数据写 `win-unpacked/data/`（绿色版，可整目录拷走）
+- 安装版不含它 → 数据写 `%APPDATA%/mahjong-rule-studio-desktop`
 
-## 第 5 步 — 冒烟（关键证据）
+### 第 5 步 — 冒烟
 
-用**打包后**的那份 bundle 起服务，而不是源码：
+用 `ELECTRON_RUN_AS_NODE=1` 跑 `dist/win-unpacked/resources/server/index.mjs`，检查表同上。
 
-```bash
-ELECTRON_RUN_AS_NODE=1 PORT=4321 RULE_STUDIO_KB=<打包内的 kb-default> \
-  node apps/desktop/dist/win-unpacked/resources/server/index.mjs
-```
+---
 
-然后请求：
+## 产物结构对照
 
-| 请求 | 期望 |
-| --- | --- |
-| `GET /api/onboarding` | 200，JSON 含 `status` |
-| `GET /workbench` | 200 |
-| `GET /api/doc/hangzhou` 或 `/api/doc/xiaoshan` | 200（证明内嵌知识库被正确读） |
+| | Bun 单文件 | Electron |
+| --- | --- | --- |
+| 程序 | 一个 exe（内嵌 Bun 运行时 + 服务 + 静态资源 + 知识库） | exe + `resources/app.asar` + `resources/{server,kb-default}` |
+| 数据 | `%LOCALAPPDATA%/RuleStudio` | `%APPDATA%/mahjong-rule-studio-desktop`（绿色版在 `data/`） |
+| 首次启动 | 解出静态资源与知识库到数据目录 | 从 `resources/kb-default` 拷到 userData |
+| 升级方式 | 换文件 | NSIS 安装器（见升级方案文档） |
 
-任一失败说明打包内容有问题——最常见是 `extraResources` 路径与 `main.mjs` 里 `join(process.resourcesPath, "server", "index.mjs")` 不一致。
+---
 
 ## 装完后要提醒用户的两件事
 
-1. **数据在用户目录**：安装版首次启动把内嵌知识库拷到 `%APPDATA%/mahjong-rule-studio-desktop/kb`，之后编辑都作用在副本上，不写回仓库。想改真实仓库走菜单「知识库 → 切换到本地目录」。
+1. **数据在用户目录**：安装/Bun 版首次启动都把内嵌知识库拷到自己数据目录，之后编辑作用在副本上，不写回仓库。想改真实仓库走菜单（Electron）或「工作区」页（Bun）切到本地目录。
 2. **版本号要升**：`apps/desktop/package.json` 的 `version` 不变时，新包装出来还是同名，用户无法区分新旧。
