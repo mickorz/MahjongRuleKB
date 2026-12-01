@@ -58,7 +58,37 @@ export interface ExtractionRunInput {
   maxChunkChars?: number;
   /** 最多处理多少块（防止超大文档一次跑爆）；省略不限 */
   maxChunks?: number;
+  /** 实时进度回调（SSE 用）；抛错不影响主流程 */
+  onProgress?: (event: ExtractionProgressEvent) => void;
 }
+
+/** 提取过程中的进度事件 */
+export type ExtractionProgressEvent =
+  | { type: "start"; model: string; chunks: number; sourcePath: string; bytes: number; warning?: string }
+  | {
+      type: "chunk_start";
+      index: number;
+      total: number;
+      headingPath: string[];
+      chars: number;
+      /** 候选基座卡：带名称，日志里要能读懂而不只是一串 ID */
+      candidates: Array<{ id: string; name: string }>;
+      /** 本段原文前 200 字，便于核对切块是否合理 */
+      preview: string;
+    }
+  | {
+      type: "chunk_done";
+      index: number;
+      total: number;
+      requirements: number;
+      rawLength: number;
+      ms: number;
+      /** 本段提取到的条目陈述，日志按列表展示 */
+      items: string[];
+    }
+  | { type: "chunk_error"; index: number; total: number; message: string; ms: number }
+  | { type: "assembling"; totalItems: number }
+  | { type: "done"; requirements: number; questions: number; rejected: number; savedTo: string };
 
 export interface ExtractionRunResult {
   batch: ExtractionBatch;
@@ -101,10 +131,38 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   const rawLengths: number[] = [];
   const usedCandidates: Array<{ chunk: number; ids: string[] }> = [];
 
-  for (const chunk of limited) {
+  const emit = (event: ExtractionProgressEvent): void => {
+    try {
+      input.onProgress?.(event);
+    } catch {
+      // 进度推送失败不能打断提取
+    }
+  };
+
+  const resolveWarning = (client as { warning?: string }).warning;
+  emit({
+    type: "start",
+    model: client.model,
+    chunks: limited.length,
+    sourcePath: input.sourcePath,
+    bytes: Buffer.byteLength(text, "utf8"),
+    ...(resolveWarning ? { warning: resolveWarning } : {}),
+  });
+
+  for (const [chunkIndex, chunk] of limited.entries()) {
     // 候选基座卡：显式传入优先，否则按本段内容现匹配
     const candidates = input.candidateBaseRules ?? candidatesForChunk(input.kbRoot, chunk.content);
     usedCandidates.push({ chunk: usedCandidates.length, ids: candidates.map((c) => c.id) });
+    emit({
+      type: "chunk_start",
+      index: chunkIndex,
+      total: limited.length,
+      headingPath: chunk.headingPath,
+      chars: chunk.content.length,
+      candidates: candidates.map((c) => ({ id: c.id, name: c.name })),
+      preview: chunk.content.slice(0, 200).replace(/\s+/g, " ").trim(),
+    });
+    const chunkStartedAt = Date.now();
     const { system, user } = buildExtractionPrompt({
       variant: input.variant,
       changeId: input.changeId,
@@ -113,18 +171,49 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
       ...(candidates.length > 0 ? { candidateBaseRules: candidates } : {}),
     });
     // 直接走 client.chat：这里不需要工具调用，也不需要流式
-    const response = await client.chat({
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    });
-    const raw = response.content ?? "";
+    let raw = "";
+    try {
+      const response = await client.chat({
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      });
+      raw = response.content ?? "";
+    } catch (err) {
+      // 单块失败不整批中止：记错误继续下一块，让人知道是哪一段出的问题
+      emit({
+        type: "chunk_error",
+        index: chunkIndex,
+        total: limited.length,
+        message: (err as Error).message.slice(0, 200),
+        ms: Date.now() - chunkStartedAt,
+      });
+      rawLengths.push(0);
+      continue;
+    }
     rawLengths.push(raw.length);
     const parsed = parseModelJson(raw);
+    const before = items.length;
     if (parsed.ok) items.push(...parsed.items);
+    emit({
+      type: "chunk_done",
+      index: chunkIndex,
+      total: limited.length,
+      requirements: items.length - before,
+      rawLength: raw.length,
+      ms: Date.now() - chunkStartedAt,
+      // 本次新增的条目陈述（日志里按列表展开，而不是只说"+54 条"）
+      items: items
+        .slice(before)
+        .map((it) => String(it.statement ?? "").trim())
+        .filter((t) => t.length > 0)
+        .slice(0, 20),
+    });
     // 解析失败不中断：记入 rawLengths，靠最终 batch 为空来暴露
   }
+
+  emit({ type: "assembling", totalItems: items.length });
 
   const { batch, rejected, suspectedDuplicates } = assembleBatch({
     changeId: input.changeId,
@@ -149,6 +238,14 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   );
   // rename 原子替换
   renameSync(tmp, savedTo);
+
+  emit({
+    type: "done",
+    requirements: batch.requirements.length,
+    questions: questions.length,
+    rejected: rejected.length,
+    savedTo: `.rule-studio/changes/active/${input.changeId}/extraction/extraction.json`,
+  });
 
   return {
     batch,

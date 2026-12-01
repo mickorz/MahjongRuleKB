@@ -186,11 +186,11 @@ export function assembleBatch(input: {
   nowIso?: string;
 }): {
   batch: ExtractionBatch;
-  rejected: Array<{ index: number; reason: string }>;
+  rejected: Array<{ index: number; statement: string; reason: string }>;
   suspectedDuplicates: Array<{ left: string; right: string; similarity: number }>;
 } {
   const { changeId, variant, sourceRecordId, fileSha256, items, idPrefix } = input;
-  const rejected: Array<{ index: number; reason: string }> = [];
+  const rejected: Array<{ index: number; statement: string; reason: string }> = [];
   const accepted: ExtractedRequirement[] = [];
 
   items.forEach((item, index) => {
@@ -234,7 +234,12 @@ export function assembleBatch(input: {
 
     const parsed = extractedRequirementSchema.safeParse(candidate);
     if (!parsed.success) {
-      rejected.push({ index, reason: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("；") });
+      rejected.push({
+        index,
+        // 带上原文片段：只给 index 的话界面看不出是哪一条
+        statement: (item.statement ?? "").slice(0, 120) || "（模型未给出陈述）",
+        reason: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("；"),
+      });
       return;
     }
     accepted.push(parsed.data);
@@ -295,21 +300,42 @@ export interface InterviewQuestionDraft {
  * 只产问题草稿，不做判定；问题最终由人工回答。
  */
 export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQuestions?: number } = {}): InterviewQuestionDraft[] {
-  const maxQuestions = options.maxQuestions ?? 8;
+  // 不设小上限：每条意图不明的需求都必须被问到，否则第 5 步永远无法
+  // 生成提案（intentToAction(unknown) 只能判成「未确认」）。
+  // 数量靠下面按原文段落聚类压下来，而不是靠截断。
+  const maxQuestions = options.maxQuestions ?? 500;
   const out: InterviewQuestionDraft[] = [];
 
-  // 1) 低置信 / 意图不明
+  // 1) 低置信 / 意图不明 —— 按原文段落聚类成一道题
+  //
+  // 一张表格常被提取成十几条需求（同一行不同格子），如果逐条出题，
+  // 人会看到十几个原文一模一样的提问。同一段落的需求归到一题，
+  // requirement_ids 一并带上——答案对整段一起生效，这也符合实情：
+  // 一行表格的取值方式本来就一致。
+  const pending = new Map<string, typeof batch.requirements>();
   for (const req of batch.requirements) {
-    if (out.length >= maxQuestions) break;
     if (req.confidence >= 0.5 && req.change_intent !== "unknown") continue;
+    const anchor = req.evidence_anchor;
+    const key = `${anchor.heading_path.join(" > ")}#L${anchor.line_range[0]}-${anchor.line_range[1]}`;
+    const bucket = pending.get(key);
+    if (bucket) bucket.push(req);
+    else pending.set(key, [req]);
+  }
+  for (const [, reqs] of pending) {
+    if (out.length >= maxQuestions) break;
+    const first = reqs[0]!;
+    const excerpt = first.evidence_anchor.excerpt.slice(0, 80);
+    const baseRefs = [...new Set(reqs.flatMap((r) => r.base_rule_refs))];
     out.push({
-      requirement_ids: [req.requirement_id],
+      requirement_ids: reqs.map((r) => r.requirement_id),
       header: "待澄清",
-      question: `原文「${req.evidence_anchor.excerpt.slice(0, 80)}」这条需求，本玩法应如何处理？`,
+      question: reqs.length > 1
+        ? `原文「${excerpt}」这一段提取出 ${reqs.length} 条需求（${reqs.map((r) => r.requirement_id).join("、")}），本玩法应如何处理？`
+        : `原文「${excerpt}」这条需求，本玩法应如何处理？`,
       options: [
-        { label: "沿用杭州", description: `该条与基座一致，不需要改动${req.base_rule_refs.length > 0 ? `（${req.base_rule_refs[0]}）` : "；若杭州无对应规则请选新增"}` },
+        { label: "沿用杭州", description: `这些条目与基座一致，不需要改动${baseRefs.length > 0 ? `（${baseRefs[0]}）` : "；若杭州无对应规则请选新增"}` },
         { label: "修改杭州", description: "本玩法改变了基座已有规则的条件或结果" },
-        { label: "新增规则", description: "杭州没有这条规则，是本玩法独有" },
+        { label: "新增规则", description: "杭州没有这些规则，是本玩法独有" },
         { label: "本玩法不适用", description: "本玩法没有这个机制，需说明理由" },
         // 契约上限 4 个选项，不列「原文写错了」：用 Other 自由输入表达
       ],

@@ -93,8 +93,10 @@ export function intakeHtml(options: IntakePageOptions): string {
         <button class="btn gold" id="analyze">开始分析</button>
         <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
       </div>
-      <div id="analysis" style="margin-top:16px"></div>`,
-    confirm: `<div id="questions"></div>`,
+      <div id="analysis" style="margin-top:16px"></div>
+      <div id="progress" style="margin-top:14px"></div>
+      <div id="detail" class="det"></div>`,
+    confirm: `<div id="confirm-progress" class="muted" style="margin-bottom:10px"></div><div id="confirm-bulk" class="row" style="margin-bottom:14px;gap:8px"></div><div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
     proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
         <button class="btn gold" id="generate">按确认结论生成提案</button>
@@ -163,7 +165,19 @@ ${fontLink}
   .btn:hover { border-color: #A8842E; color: #8C6C22; }
   .btn.gold { background: #A8842E; border-color: #A8842E; color: #fff; }
   .btn.gold:hover { background: #8C6C22; color: #fff; }
+  /* 普通按钮禁用：半透明灰，够表达"不可点" */
   .btn[aria-disabled="true"], .btn:disabled { opacity: .45; cursor: not-allowed; border-color: rgba(34,29,22,.18); color: #938979; }
+  /* 金色按钮禁用：不能沿用上面的灰字 —— 灰字压在金底上再加半透明几乎看不见。
+     改成浅米底 + 深一点的灰字，明确"存在但未解锁"。 */
+  .btn.gold[aria-disabled="true"], .btn.gold:disabled {
+    /* #7A7164 on #EDE6D8 ≈ 3.6:1，过 WCAG 3:1；#9A9184 只有 2.4:1 偏弱 */
+    background: #EDE6D8; border-color: rgba(34,29,22,.12); color: #7A7164; opacity: 1;
+  }
+  /* 禁用态不响应 hover 变色（否则看着像可点） */
+  .btn.gold[aria-disabled="true"]:hover, .btn.gold:disabled:hover {
+    background: #EDE6D8; border-color: rgba(34,29,22,.12); color: #7A7164;
+  }
+  .btn[aria-disabled="true"]:hover, .btn:disabled:hover { border-color: rgba(34,29,22,.18); color: #938979; }
 
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
@@ -173,6 +187,24 @@ ${fontLink}
   .muted { color: #938979; font-size: 12px; }
 
   .stats { display: flex; gap: 22px; flex-wrap: wrap; }
+  /* 第二步的结果详情：三段折叠面板 */
+  .det { margin-top: 18px; }
+  .det-sec { border: 1px solid rgba(34,29,22,.10); border-radius: 8px; margin-bottom: 10px; background: #fff; }
+  .det-sec > summary { padding: 10px 14px; cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+  .det-sec > summary::-webkit-details-marker { display: none; }
+  .det-sec > summary::before { content: '▸'; margin-right: 8px; color: #938979; }
+  .det-sec[open] > summary::before { content: '▾'; }
+  .det-sec > .det-body { padding: 0 14px 12px; }
+  .det-row { padding: 7px 0; border-top: 1px solid rgba(34,29,22,.06); font-size: 12.5px; line-height: 1.6; }
+  .det-row:first-child { border-top: none; }
+  .det-meta { color: #938979; font-size: 11px; font-family: ui-monospace, monospace; }
+  .det-rej { color: #A34A3C; font-size: 11px; margin-top: 2px; }
+  .det-q { padding: 8px 0; border-top: 1px solid rgba(34,29,22,.06); }
+  .det-q:first-child { border-top: none; }
+  .det-q .qt { font-size: 12.5px; margin-bottom: 4px; }
+  .det-q .opt { display: inline-block; font-size: 11px; padding: 2px 8px; margin: 2px 4px 2px 0;
+    border: 1px solid rgba(34,29,22,.12); border-radius: 999px; color: #5E5447; }
+  .det-empty { color: #938979; font-size: 12px; padding: 6px 0; }
   .stat { font-size: 13px; color: #5E5447; }
   .stat b { font-size: 19px; color: #221D16; margin-right: 4px; }
 
@@ -259,9 +291,65 @@ ${fontLink}
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
     });
   }
-  function markAnswered(index, label, skipped) {
+  // ── 字段格式化：契约里是枚举与 0-1 小数，界面要说人话 ──
+  var CATEGORY_LABEL = {
+    rule: "判定", config: "配置", formula: "公式",
+    settlement: "结算", timing: "时序", ui: "界面",
+  };
+  var INTENT_LABEL = {
+    inherit: "沿用基座", modify: "修改基座", add: "新增规则",
+    not_applicable: "本玩法不适用", unknown: "待判定",
+  };
+  var INTENT_HINT = {
+    inherit: "与杭州一致，不需要改动",
+    modify: "改变了杭州已有规则",
+    add: "杭州没有这条规则",
+    not_applicable: "本玩法没有这个机制",
+    unknown: "提取时无法判断，会在第 3 步问你",
+  };
+  /**
+   * AI 鉴定率（契约字段 confidence）：0-1 小数对人没有意义，改成分档 + 百分比 + 颜色。
+   * <50% 的条目一定会进第 3 步的待确认列表（契约里强制 change_intent=unknown）。
+   */
+  var confidenceHtml = function (c) {
+    if (typeof c !== "number") return "";
+    var pct = Math.round(c * 100);
+    var level = c >= 0.8 ? "高" : c >= 0.5 ? "中" : "低";
+    var color = c >= 0.8 ? "#4F7A54" : c >= 0.5 ? "#8C6C22" : "#A34A3C";
+    var extra = c < 0.5 ? "（需确认）" : "";
+    return '<span style="color:' + color + '" title="AI 对自己这条提取结果的把握程度">AI鉴定率 ' + level + " " + pct + "%" + extra + "</span>";
+  };
+  /**
+   * 元信息行：ID · 类型 · 变更意图 · AI鉴定率 · 基座卡 · 证据位置
+   * 变更意图用中文 + title 解释；unknown 直接写成「待判定」并说明原因。
+   */
+  var metaHtml = function (r, loc) {
+    var parts = [];
+    parts.push(r.requirement_id);
+    parts.push(CATEGORY_LABEL[r.category] || r.category || "未知类型");
+    var intent = r.change_intent || "unknown";
+    parts.push(
+      '<span title="' + (INTENT_HINT[intent] || "") + '">' + (INTENT_LABEL[intent] || intent) + "</span>",
+    );
+    if (r.base_rule_refs && r.base_rule_refs.length) parts.push("基座 " + r.base_rule_refs[0]);
+    var out = parts.join(" · ");
+    var conf = confidenceHtml(r.confidence);
+    if (conf) out += " · " + conf;
+    if (loc) out += " · " + loc;
+    return out;
+  };
+
+  // 答案键：与 intake-progress.ts 的 answerKeyOf 同规则
+  function answerKeyOf(q, index) {
+    var first = (q.requirement_ids || [])[0];
+    if (first) return first;
+    var text = String(q.question || "").slice(0, 24);
+    return text ? "q:" + text : "idx:" + index;
+  }
+
+  function markAnswered(key, label, skipped) {
     return api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/answer", {
-      index: index, choice: skipped ? "" : label, skipped: !!skipped,
+      key: key, choice: skipped ? "" : label, skipped: !!skipped,
     }).then(function (res) {
       if (!res.ok) { toast("保存失败：" + (res.data.message || res.data.error || res.status)); return false; }
       toast(skipped ? "已跳过该问题" : "已记录：" + label);
@@ -299,6 +387,11 @@ ${fontLink}
 
   // ── 第 1 步：上传 ──
   if (STEP === "upload") {
+    // 上传后刷新回来时给提示（刷新会清掉 toast，所以用 URL 参数带回）
+    var uploadedName = new URLSearchParams(location.search).get("uploaded");
+    if (uploadedName) {
+      setTimeout(function () { toast("已导入 " + uploadedName + "，可以点「下一步」了"); }, 200);
+    }
     var drop = el("drop");
     var fileInput = el("file");
     var loadSources = function () {
@@ -323,8 +416,10 @@ ${fontLink}
         return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
       }).then(function (res) {
         if (!res.ok) { toast("导入失败：" + (res.data.message || res.data.error || "未知错误")); return; }
-        toast("已导入 " + res.data.source.path);
-        loadSources();
+        // 服务端要重算 stepper 与「下一步」可用性，必须刷新一次；
+        // 只 loadSources() 只更新文件列表，按钮状态是服务端渲染的，不会变。
+        var q = "?v=" + encodeURIComponent(VARIANT) + "&uploaded=" + encodeURIComponent(file.name);
+        location.href = "/intake/upload" + q;
       }).catch(function (e) { toast("导入失败：" + e.message); });
     };
     if (drop) {
@@ -357,25 +452,97 @@ ${fontLink}
         "</div>" +
         '<p class="muted" style="margin-top:8px">模型：' + d.model + " · 结果已保存</p>";
     };
+    /**
+     * 渲染三类明细：原子需求、待确认、被拒。
+     * 第二步只做展示（不在这里回答问题），回答在第三步。
+     */
+    var renderDetail = function (data) {
+      var box = el("detail");
+      if (!box) return;
+      var reqs = (data.batch && data.batch.requirements) || [];
+      var questions = data.questions || [];
+      var rejected = data.rejected || [];
+
+      var reqRows = reqs.map(function (r) {
+        var ev = r.evidence_anchor || {};
+        var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
+        return '<div class="det-row"><div>' + r.statement + "</div>" +
+          '<div class="det-meta">' + metaHtml(r, loc) + "</div></div>";
+      }).join("") || '<div class="det-empty">没有提取到需求</div>';
+
+      var qRows = questions.map(function (q) {
+        var opts = (q.options || []).map(function (o) { return '<span class="opt">' + o.label + "</span>"; }).join("");
+        return '<div class="det-q"><div class="qt">' + (q.header ? "【" + q.header + "】" : "") + q.question + "</div>" +
+          (opts ? "<div>" + opts + "</div>" : "") +
+          (q.requirement_ids && q.requirement_ids.length ? '<div class="det-meta">关联 ' + q.requirement_ids.join("、") + "</div>" : "") +
+          "</div>";
+      }).join("") || '<div class="det-empty">没有问题需要确认</div>';
+
+      var rejRows = rejected.map(function (r) {
+        return '<div class="det-row"><div>' + (r.statement || "（无陈述）") + "</div>" +
+          '<div class="det-rej">被拒原因：' + (r.reason || "") + "</div></div>";
+      }).join("") || '<div class="det-empty">没有被拒条目</div>';
+
+      box.innerHTML =
+        '<details class="det-sec" open><summary>原子需求（' + reqs.length + '）</summary><div class="det-body">' + reqRows + "</div></details>" +
+        '<details class="det-sec"' + (questions.length > 0 ? " open" : "") + '><summary>待确认（' + questions.length + '）</summary><div class="det-body">' + qRows + "</div></details>" +
+        '<details class="det-sec"' + (rejected.length > 0 ? " open" : "") + '><summary>被拒（' + rejected.length + '）</summary><div class="det-body">' + rejRows + "</div></details>";
+    };
+
     var loadExisting = function () {
       api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
         if (!res.ok) return;
         var d = res.data;
+        var reqs = (d.batch && d.batch.requirements) || [];
         renderSummary({
-          requirements: (d.batch && d.batch.requirements || []).length,
+          requirements: reqs.length,
           questions: (d.questions || []).length,
-          rejected: 0,
-          chunks: { processed: 1, total: 1 },
-          model: "（上次分析结果）",
+          rejected: (d.rejected || []).length,
+          chunks: { processed: (d.candidateChunks || []).length || 1, total: (d.candidateChunks || []).length || 1 },
+          model: d.model || "（上次分析结果）",
         });
+        // 展示明细：需求 / 待确认 / 被拒
+        renderDetail(d);
       });
     };
-    el("analyze").addEventListener("click", function () {
+    // ── 进度日志：时间戳 + 一行一条，自动滚到末尾 ──
+    var progressLines = [];
+    var pushLog = function (text, kind) {
+      var el2 = el("progress");
+      if (!el2) return;
+      var t = new Date();
+      var pad = function (n) { return String(n).padStart(2, "0"); };
+      var stamp = pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds());
+      var color = kind === "err" ? "#A34A3C" : kind === "ok" ? "#4F7A54" : "#5E5447";
+      // 多行文本：首行带时间戳，后续行缩进对齐
+      var lines = String(text).split(String.fromCharCode(10));
+      var html = "";
+      lines.forEach(function (line, i) {
+        var prefix = i === 0 ? '<span style="color:#938979">[' + stamp + "]</span> " : '<span style="color:#B8AFA2">          </span>';
+        html += '<div style="color:' + color + '">' + prefix + line + "</div>";
+      });
+      progressLines.push(html);
+      if (progressLines.length > 400) progressLines.shift();
+      el2.innerHTML =
+        '<div class="muted" style="margin-bottom:6px">处理日志</div>' +
+        '<div id="progress-log" style="max-height:260px;overflow:auto;background:#FAF8F3;border:1px solid rgba(34,29,22,.10);' +
+        'border-radius:7px;padding:8px 10px;font:12px/1.7 ui-monospace,monospace">' + progressLines.join("") + "</div>";
+      var log = document.getElementById("progress-log");
+      if (log) log.scrollTop = log.scrollHeight;
+    };
+
+    el("analyze").addEventListener("click", async function () {
       var btn = el("analyze");
       btn.disabled = true;
-      el("analyze-hint").textContent = "正在调用模型，请稍候…";
-      api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources").then(function (res) {
-        var files = res.data.files || [];
+      el("analysis").innerHTML = "";
+      progressLines = [];
+      var pc = el("progress");
+      if (pc) pc.innerHTML = "";
+      el("analyze-hint").textContent = "分析中…";
+
+      try {
+        var srcRes = await api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources");
+        var files = (srcRes.data.files) || [];
         if (!files.length) {
           btn.disabled = false;
           el("analyze-hint").textContent = "";
@@ -383,75 +550,258 @@ ${fontLink}
           return;
         }
         var first = files[0];
-        var m = /^CHG-(\\d{3})-/.exec(first.name);
+        var m = /^CHG-(\d{3})-/.exec(first.name);
         var changeId = m ? "CHG-" + m[1] : "CHG-001";
-        return api("/api/variant/" + encodeURIComponent(VARIANT) + "/extract", {
-          change_id: changeId,
-          source_path: first.path,
-          source_record_id: "SRC-000001",
-        }).then(function (r) {
-          btn.disabled = false;
-          if (!r.ok) {
-            el("analyze-hint").textContent = "";
-            toast("分析失败：" + (r.data.message || r.data.error || r.status));
-            return;
-          }
-          el("analyze-hint").textContent = "分析完成，可以进入下一步";
-          renderSummary(r.data);
+
+        var res = await fetch("/api/variant/" + encodeURIComponent(VARIANT) + "/extract/stream", {
+          method: "POST",
+          headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+          body: JSON.stringify({ change_id: changeId, source_path: first.path, source_record_id: "SRC-000001" }),
         });
-      }).catch(function (e) {
+        if (!res.ok || !res.body) {
+          var errData = await res.json().catch(function () { return {}; });
+          throw new Error(errData.message || errData.error || ("HTTP " + res.status));
+        }
+
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+        var SEP = String.fromCharCode(10, 10);
+        var finalResult = null;
+        for (;;) {
+          var piece = await reader.read();
+          if (piece.done) break;
+          buffer += decoder.decode(piece.value, { stream: true });
+          var cut = buffer.indexOf(SEP);
+          while (cut >= 0) {
+            var frame = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            cut = buffer.indexOf(SEP);
+            if (frame.indexOf("data:") !== 0) continue;
+            var evt;
+            try { evt = JSON.parse(frame.slice(5).trim()); } catch (e2) { continue; }
+            if (evt.type === "start") {
+              pushLog("模型 " + evt.model + " · " + evt.chunks + " 段 · " + Math.round(evt.bytes / 1024) + " KB");
+              if (evt.warning) pushLog("⚠ " + evt.warning, "err");
+            } else if (evt.type === "chunk_start") {
+              var where = (evt.headingPath || []).join(" > ") || "（无标题）";
+              pushLog("第 " + (evt.index + 1) + "/" + evt.total + " 段：" + where + "（" + evt.chars + " 字符）");
+              if (evt.preview) {
+                pushLog("原文：" + evt.preview + (evt.chars > 200 ? " …" : ""));
+              }
+              if (evt.candidates && evt.candidates.length) {
+                var candLines = ["候选基座卡（" + evt.candidates.length + " 张，供模型判断这条改的是哪张卡）："];
+                evt.candidates.forEach(function (c, i) {
+                  candLines.push("  " + (i + 1) + ". " + (c.name || "（无名称）") + "  [" + c.id + "]");
+                });
+                pushLog(candLines.join(String.fromCharCode(10)));
+              }
+            } else if (evt.type === "chunk_done") {
+              var doneLines = ["完成：+" + evt.requirements + " 条需求（模型返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）"];
+              if (evt.items && evt.items.length) {
+                evt.items.forEach(function (stmt, i) {
+                  doneLines.push("  " + (i + 1) + ". " + stmt);
+                });
+                if (evt.requirements > evt.items.length) {
+                  doneLines.push("  …（另有 " + (evt.requirements - evt.items.length) + " 条未在此展开）");
+                }
+              }
+              pushLog(doneLines.join(String.fromCharCode(10)), "ok");
+            } else if (evt.type === "chunk_error") {
+              pushLog("　失败：" + evt.message + "（" + evt.ms + " ms）", "err");
+            } else if (evt.type === "assembling") {
+              pushLog("已收集 " + evt.totalItems + " 条原始条目，开始装配与校验");
+            } else if (evt.type === "done") {
+              pushLog("装配完成：" + evt.requirements + " 条需求 · " + evt.questions + " 个问题 · " + evt.rejected + " 条被拒", "ok");
+            } else if (evt.type === "result") {
+              finalResult = evt;
+            } else if (evt.type === "error") {
+              pushLog("错误：" + evt.message, "err");
+              throw new Error(evt.message);
+            }
+          }
+        }
+
         btn.disabled = false;
+        if (!finalResult) throw new Error("流结束但没有拿到汇总结果");
+        el("analyze-hint").textContent = "分析完成，可以进入下一步";
+        pushLog("全部完成，结果已保存", "ok");
+        renderSummary(finalResult);
+        // 详情要完整数据（含 rejected / evidence_anchor），重新拉一次
+        loadExisting();
+      } catch (e) {
+        var b2 = el("analyze");
+        if (b2) b2.disabled = false;
         el("analyze-hint").textContent = "";
+        pushLog("分析失败：" + e.message, "err");
         toast("分析失败：" + e.message);
-      });
+      }
     });
     loadExisting();
   }
 
   // ── 第 3 步：确认问题 ──
   if (STEP === "confirm") {
+    var confirmQuestions = [];
+    var confirmAnswers = {};
+
+    /** 底部「下一步」：未答完时显示还差几个，答完立刻变成可点链接 */
+    var syncFooterNext = function () {
+      var btn = document.querySelector(".foot .btn.gold");
+      if (!btn) return;
+      var total = confirmQuestions.length;
+      var answered = Object.keys(confirmAnswers).length;
+      if (total > 0 && answered >= total) {
+        if (btn.tagName !== "A") {
+          var a = document.createElement("a");
+          a.className = "btn gold";
+          a.href = "/intake/requirements?v=" + encodeURIComponent(VARIANT);
+          a.textContent = "下一步 →";
+          btn.replaceWith(a);
+        }
+      } else {
+        var label = total === 0 ? "待加载" : "还有 " + (total - answered) + " 个待确认";
+        if (btn.tagName === "A") {
+          var sp = document.createElement("span");
+          sp.className = "btn gold";
+          sp.setAttribute("aria-disabled", "true");
+          sp.title = label;
+          sp.textContent = label;
+          btn.replaceWith(sp);
+        } else {
+          btn.textContent = label;
+          btn.title = label;
+        }
+      }
+    };
+
+    /** 批量：一次处理掉所有未答问题（问题多了逐个点不现实） */
+    var renderBulk = function () {
+      var bar = el("confirm-bulk");
+      if (!bar) return;
+      var total = confirmQuestions.length;
+      var left = confirmQuestions.filter(function (q, qi) { return !confirmAnswers[answerKeyOf(q, qi)]; });
+      if (!left.length) { bar.innerHTML = ""; return; }
+      bar.innerHTML =
+        '<button class="btn" id="bulk-inherit" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部沿用杭州</button>" +
+        '<button class="btn" id="bulk-skip" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部跳过</button>" +
+        '<span class="muted" style="font-size:12px">批量只影响还没答的 ' + left.length + " 条</span>";
+      var doBulk = function (choice, skipped) {
+        var pending = left.slice();
+        var i = 0;
+        var step = function () {
+          if (i >= pending.length) {
+            toast("已批量处理 " + pending.length + " 条");
+            renderConfirmProgress();
+            syncFooterNext();
+            renderBulk();
+            return;
+          }
+          var q = pending[i];
+          var qi = confirmQuestions.indexOf(q);
+          var key = answerKeyOf(q, qi);
+          markAnswered(key, choice, skipped).then(function (ok) {
+            if (ok) {
+              confirmAnswers[key] = { choice: choice, skipped: skipped };
+              var card = document.querySelector('[data-key="' + encodeURIComponent(key) + '"]');
+              if (card) card.classList.add("done");
+            }
+            i++;
+            step();
+          });
+        };
+        step();
+      };
+      var bi = el("bulk-inherit");
+      if (bi) bi.addEventListener("click", function () { doBulk("沿用杭州", false); });
+      var bs = el("bulk-skip");
+      if (bs) bs.addEventListener("click", function () { doBulk("", true); });
+    };
+
+    var renderConfirmProgress = function () {
+      var box = el("confirm-progress");
+      if (!box) return;
+      var total = confirmQuestions.length;
+      var answered = Object.keys(confirmAnswers).length;
+      if (total === 0) { box.textContent = ""; return; }
+      var pct = Math.round((answered / total) * 100);
+      box.innerHTML =
+        "已处理 <b>" + answered + "</b> / " + total + " 个问题" +
+        (answered >= total
+          ? ' <span class="pill ok">全部处理完，可以进入下一步</span>'
+          : "（还有 " + (total - answered) + " 个；答完或跳过才能进入下一步）") +
+        '<div style="height:4px;background:rgba(34,29,22,.10);border-radius:999px;margin-top:8px;overflow:hidden">' +
+        '<div style="height:100%;width:' + pct + '%;background:#A8842E;transition:width .2s"></div></div>';
+    };
+
     api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
       var box = el("questions");
       if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成第 2 步</p>'; return; }
-      var questions = res.data.questions || [];
-      var answers = res.data.answers || {};
-      if (!questions.length) { box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>'; return; }
+      confirmQuestions = res.data.questions || [];
+      confirmAnswers = res.data.answers || {};
+      var questions = confirmQuestions;
+      var answers = confirmAnswers;
+
+      if (!questions.length) {
+        box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>';
+        syncFooterNext();
+        return;
+      }
+
       box.innerHTML = questions.map(function (q, qi) {
-        var picked = answers[String(qi)];
+        var key = answerKeyOf(q, qi);
+        var picked = answers[key];
         var cls = "q" + (picked ? " done" : "");
         var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : picked.choice) + "</span>" : "";
-        var opts = (q.options || []).map(function (o, oi) {
+        var opts = (q.options || []).map(function (o) {
           var on = picked && !picked.skipped && picked.choice === o.label ? " on" : "";
-          return '<button class="q-opt' + on + '" data-q="' + qi + '" data-label="' + encodeURIComponent(o.label) + '">' +
+          return '<button class="q-opt' + on + '" data-q="' + encodeURIComponent(key) + '" data-label="' + encodeURIComponent(o.label) + '">' +
             o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
         }).join("");
-        return '<div class="' + cls + '" data-qi="' + qi + '">' +
+        var ids = (q.requirement_ids || []);
+        var idsLine = ids.length
+          ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
+          : "";
+        return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
           (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
-          '<div class="q-title">' + q.question + "</div>" +
+          '<div class="q-title">' + q.question + "</div>" + idsLine +
           '<div class="q-opts">' + opts + "</div>" +
-          '<div class="q-actions"><button class="btn" data-skip="' + qi + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
+          '<div class="q-actions"><button class="btn" data-skip="' + encodeURIComponent(key) + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
         "</div>";
       }).join("");
+
+      renderConfirmProgress();
+      syncFooterNext();
+      renderBulk();
+
       box.querySelectorAll(".q-opt").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          var qi = Number(btn.getAttribute("data-q"));
+          var key = decodeURIComponent(btn.getAttribute("data-q"));
           var label = decodeURIComponent(btn.getAttribute("data-label"));
-          markAnswered(qi, label, false).then(function (ok) {
+          markAnswered(key, label, false).then(function (ok) {
             if (!ok) return;
             var card = btn.closest(".q");
             card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
             btn.classList.add("on");
             card.classList.add("done");
+            confirmAnswers[key] = { choice: label, skipped: false };
+            renderConfirmProgress();
+            syncFooterNext();
+            renderBulk();
           });
         });
       });
       box.querySelectorAll("[data-skip]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          var qi = Number(btn.getAttribute("data-skip"));
-          markAnswered(qi, "", true).then(function (ok) {
+          var key = decodeURIComponent(btn.getAttribute("data-skip"));
+          markAnswered(key, "", true).then(function (ok) {
             if (!ok) return;
             var card = btn.closest(".q");
             card.classList.add("done");
+            confirmAnswers[key] = { choice: "", skipped: true };
+            renderConfirmProgress();
+            syncFooterNext();
+            renderBulk();
           });
         });
       });
@@ -469,8 +819,7 @@ ${fontLink}
         var ev = r.evidence_anchor || {};
         var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
         return '<div class="req"><div>' + r.statement + "</div>" +
-          '<div class="ev">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
-          (r.confidence != null ? " · 置信 " + r.confidence : "") + (loc ? " · " + loc : "") + "</div></div>";
+          '<div class="ev">' + metaHtml(r, loc) + "</div></div>";
       }).join("");
     }).catch(function (e) { toast("加载失败：" + e.message); });
   }
@@ -483,7 +832,10 @@ ${fontLink}
         var list = (res.data.proposals || []).filter(function (p) {
           return p.target_variant === VARIANT && (p.status === "ready" || p.status === "approved" || p.status === "applied");
         });
-        if (!list.length) { box.innerHTML = '<p class="empty">还没有规则卡提案。提案由确认结论生成（该链路接入中）</p>'; return; }
+        if (!list.length) {
+          box.innerHTML = '<p class="empty">还没有生成过提案。先看下方「生成计划」——确认结论里需要新提案的条目会列在那里，点「生成提案」即可。</p>';
+          return;
+        }
         box.innerHTML = list.map(function (p) {
           var action = p.status === "ready"
             ? '<button class="btn" data-approve="' + p.id + '" style="padding:4px 12px;font-size:12px">批准</button>' +
@@ -581,7 +933,10 @@ ${fontLink}
         var plan = res.data;
         var items = plan.items || [];
         var skipped = plan.skipped || [];
-        if (!items.length && !skipped.length) { box.innerHTML = '<p class="empty">没有可生成的条目</p>'; return; }
+        if (!items.length && !skipped.length) {
+          box.innerHTML = '<p class="empty">第 2 步还没有提取出需求，请先回到「AI 拆解」。</p>';
+          return;
+        }
         var rows = items.map(function (i) {
           var why = i.blocked
             ? '<span class="pill" style="background:#FDECEA;color:#A34A3C">待补：' + i.blocked + "</span>"
@@ -597,16 +952,37 @@ ${fontLink}
           return '<div class="item" style="opacity:.65"><div>' + i.statement + "</div>" +
             '<div class="meta">' + i.requirement_id + " · " + (i.blocked || "不生成") + "</div></div>";
         }).join("");
+        // 把「不生成」拆开：未处理 / 沿用无需提案 / 其他阻塞。
+        // 只说「当前没有可直接生成的条目」等于不说原因，人会以为是坏了。
+        var unanswered = 0, noNeed = 0, otherBlocked = 0;
+        skipped.forEach(function (i) {
+          var b = i.blocked || "";
+          if (b.indexOf("还没有在") === 0) unanswered++;
+          else if (b.indexOf("无需生成提案") >= 0) noNeed++;
+          else otherBlocked++;
+        });
         box.innerHTML =
           '<div class="stats" style="margin-bottom:12px">' +
             '<span class="stat"><b>' + plan.generatable + "</b>可生成</span>" +
-            '<span class="stat"><b>' + items.filter(function (i) { return i.blocked; }).length + "</b>待补正文</span>" +
-            '<span class="stat"><b>' + skipped.length + "</b>不生成</span>" +
+            (unanswered ? '<span class="stat" style="color:#A34A3C"><b>' + unanswered + "</b>还没确认</span>" : "") +
+            (noNeed ? '<span class="stat"><b>' + noNeed + "</b>沿用无需提案</span>" : "") +
+            (otherBlocked ? '<span class="stat"><b>' + otherBlocked + "</b>其他原因</span>" : "") +
           "</div>" + rows +
           (skipRows ? '<div class="muted" style="margin:14px 0 6px">不生成提案的条目</div>' + skipRows : "");
-        el("generate-hint").textContent = plan.generatable > 0
-          ? "将生成 " + plan.generatable + " 条提案"
-          : "当前没有可直接生成的条目";
+
+        if (plan.generatable > 0) {
+          el("generate-hint").textContent = "将生成 " + plan.generatable + " 条提案";
+        } else if (unanswered > 0) {
+          el("generate-hint").innerHTML =
+            "还有 <b>" + unanswered + "</b> 条没在第 3 步确认，" +
+            '<a href="/intake/confirm?v=' + encodeURIComponent(VARIANT) + '">去处理</a>' +
+            (noNeed ? "；另有 " + noNeed + " 条沿用杭州，无需提案" : "");
+        } else if (noNeed > 0) {
+          el("generate-hint").textContent =
+            "全部 " + noNeed + " 条都选了「沿用杭州」，没有需要生成的新提案";
+        } else {
+          el("generate-hint").textContent = "没有需要生成提案的条目（下方列了原因）";
+        }
         var gbtn = el("generate");
         if (gbtn) gbtn.disabled = plan.generatable === 0;
       });

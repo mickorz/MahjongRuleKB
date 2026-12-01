@@ -253,7 +253,18 @@ export function createWorkspace(env: WorkspacesEnv, name: string, options: Creat
   // 只拷数据，不继承模板来源的 .rule-studio（快照 blobs / 会话 / 审计）
   // —— 那些是本机运行痕迹，带上会让新建慢十几秒且语义错误（新库不该有旧库历史）
   for (const entry of readdirSync(templateDir, { withFileTypes: true })) {
-    if (entry.name === ".rule-studio") continue;
+    if (entry.name === ".rule-studio") {
+      // .rule-studio 里的快照 / 会话 / 审计不继承，但**模型配置必须带过来**：
+      // 不带的话 resolveChatModel 会静默回退到 ~/.pi/agent/models.json，
+      // 用上一个用户根本没配过的模型（真实踩过：解析跑成了 glm-5.3-flash）。
+      // 从「当前工作区」取而不是模板——那才是用户正在用的配置。
+      const providerSrc = env.currentKb ? join(env.currentKb, ".rule-studio", "providers.json") : "";
+      if (providerSrc && existsSync(providerSrc)) {
+        mkdirSync(join(dir, ".rule-studio"), { recursive: true });
+        cpSync(providerSrc, join(dir, ".rule-studio", "providers.json"));
+      }
+      continue;
+    }
     // 不含资料时：文档（documents）也跳过——它是按模板资料生成的，
     // 留着会出现"文档引用了不存在的原始证据"
     if (!includeSources && entry.name === "documents") continue;

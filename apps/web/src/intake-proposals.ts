@@ -16,7 +16,7 @@
 // 因此正文缺失时生成「带占位的草案」并明确标 blocked，由人补。
 
 import { readExtraction } from "./extraction-runner.ts";
-import { readAnswers, type IntakeAnswers } from "./intake-progress.ts";
+import { answerKeyOf, readAnswers, type IntakeAnswers } from "./intake-progress.ts";
 import { createProposalRecord } from "./proposals-api.ts";
 import { matchScore } from "./intake-tools.ts";
 import { slotDefinitions } from "../../../packages/schema/src/slot-definitions.ts";
@@ -214,9 +214,10 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
   const skipped: ProposalPlanItem[] = [];
 
   extraction.batch.requirements.forEach((req, index) => {
-    // 该需求对应的问题索引：按 requirement_id 匹配（问题里带 requirement_ids）
+    // 该需求对应的问题：按 requirement_id 匹配（问题里带 requirement_ids）。
+    // 答案用需求 ID 作键，重新提取后问题重排也不会错位。
     const questionIndex = questions.findIndex((q) => q.requirement_ids.includes(req.requirement_id));
-    const answer = questionIndex >= 0 ? answers[String(questionIndex)] : undefined;
+    const answer = questionIndex >= 0 ? answers[answerKeyOf(questions[questionIndex]!, questionIndex)] : undefined;
     // 没有对应问题（提取时置信度足够）→ 按提取阶段判定的意图直接走
     const action: DecisionAction = questionIndex < 0
       ? intentToAction(req.change_intent)
@@ -277,11 +278,17 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
 
     // inherit / modify 都需要基座卡
     if (!baseRef) {
+      // 「沿用杭州」的配置项本来就没有规则卡可继承（底分、局数、封顶这类
+      // 参数在杭州的 config.yaml 里，不是规则卡）。这种情况不是错误，
+      // 天然就不该生成提案——不能报成「找不到规则卡」吓人。
+      const isInheritedConfig = action === "inherit" && req.category === "config";
       skipped.push({
         ...item,
-        blocked: action === "inherit"
-          ? "杭州基座里没有明显对应的规则卡。如果这是本玩法独有，请回到确认步骤改选「新增规则」"
-          : "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
+        blocked: isInheritedConfig
+          ? "配置参数沿用杭州（在 config.yaml 里，没有对应规则卡），无需生成提案"
+          : action === "inherit"
+            ? "杭州基座里没有明显对应的规则卡。如果这是本玩法独有，请回到确认步骤改选「新增规则」"
+            : "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
       });
       return;
     }
