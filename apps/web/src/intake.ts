@@ -96,7 +96,7 @@ export function intakeHtml(options: IntakePageOptions): string {
       <div id="analysis" style="margin-top:16px"></div>
       <div id="progress" style="margin-top:14px"></div>
       <div id="detail" class="det"></div>`,
-    confirm: `<div id="questions"></div>`,
+    confirm: `<div id="confirm-progress" class="muted" style="margin-bottom:10px"></div><div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
     proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
         <button class="btn gold" id="generate">按确认结论生成提案</button>
@@ -611,17 +611,74 @@ ${fontLink}
 
   // ── 第 3 步：确认问题 ──
   if (STEP === "confirm") {
+    var confirmQuestions = [];
+    var confirmAnswers = {};
+
+    /** 底部「下一步」：未答完时显示还差几个，答完立刻变成可点链接 */
+    var syncFooterNext = function () {
+      var btn = document.querySelector(".foot .btn.gold");
+      if (!btn) return;
+      var total = confirmQuestions.length;
+      var answered = Object.keys(confirmAnswers).length;
+      if (total > 0 && answered >= total) {
+        if (btn.tagName !== "A") {
+          var a = document.createElement("a");
+          a.className = "btn gold";
+          a.href = "/intake/requirements?v=" + encodeURIComponent(VARIANT);
+          a.textContent = "下一步 →";
+          btn.replaceWith(a);
+        }
+      } else {
+        var label = total === 0 ? "待加载" : "还有 " + (total - answered) + " 个待确认";
+        if (btn.tagName === "A") {
+          var sp = document.createElement("span");
+          sp.className = "btn gold";
+          sp.setAttribute("aria-disabled", "true");
+          sp.title = label;
+          sp.textContent = label;
+          btn.replaceWith(sp);
+        } else {
+          btn.textContent = label;
+          btn.title = label;
+        }
+      }
+    };
+
+    var renderConfirmProgress = function () {
+      var box = el("confirm-progress");
+      if (!box) return;
+      var total = confirmQuestions.length;
+      var answered = Object.keys(confirmAnswers).length;
+      if (total === 0) { box.textContent = ""; return; }
+      var pct = Math.round((answered / total) * 100);
+      box.innerHTML =
+        "已处理 <b>" + answered + "</b> / " + total + " 个问题" +
+        (answered >= total
+          ? ' <span class="pill ok">全部处理完，可以进入下一步</span>'
+          : "（还有 " + (total - answered) + " 个；答完或跳过才能进入下一步）") +
+        '<div style="height:4px;background:rgba(34,29,22,.10);border-radius:999px;margin-top:8px;overflow:hidden">' +
+        '<div style="height:100%;width:' + pct + '%;background:#A8842E;transition:width .2s"></div></div>';
+    };
+
     api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
       var box = el("questions");
       if (!res.ok) { box.innerHTML = '<p class="empty">还没有分析结果，请先完成第 2 步</p>'; return; }
-      var questions = res.data.questions || [];
-      var answers = res.data.answers || {};
-      if (!questions.length) { box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>'; return; }
+      confirmQuestions = res.data.questions || [];
+      confirmAnswers = res.data.answers || {};
+      var questions = confirmQuestions;
+      var answers = confirmAnswers;
+
+      if (!questions.length) {
+        box.innerHTML = '<p class="empty">没有问题需要确认，可以直接进入下一步</p>';
+        syncFooterNext();
+        return;
+      }
+
       box.innerHTML = questions.map(function (q, qi) {
         var picked = answers[String(qi)];
         var cls = "q" + (picked ? " done" : "");
         var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : picked.choice) + "</span>" : "";
-        var opts = (q.options || []).map(function (o, oi) {
+        var opts = (q.options || []).map(function (o) {
           var on = picked && !picked.skipped && picked.choice === o.label ? " on" : "";
           return '<button class="q-opt' + on + '" data-q="' + qi + '" data-label="' + encodeURIComponent(o.label) + '">' +
             o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
@@ -633,6 +690,10 @@ ${fontLink}
           '<div class="q-actions"><button class="btn" data-skip="' + qi + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
         "</div>";
       }).join("");
+
+      renderConfirmProgress();
+      syncFooterNext();
+
       box.querySelectorAll(".q-opt").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var qi = Number(btn.getAttribute("data-q"));
@@ -643,6 +704,9 @@ ${fontLink}
             card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
             btn.classList.add("on");
             card.classList.add("done");
+            confirmAnswers[String(qi)] = { choice: label, skipped: false };
+            renderConfirmProgress();
+            syncFooterNext();
           });
         });
       });
@@ -653,6 +717,9 @@ ${fontLink}
             if (!ok) return;
             var card = btn.closest(".q");
             card.classList.add("done");
+            confirmAnswers[String(qi)] = { choice: "", skipped: true };
+            renderConfirmProgress();
+            syncFooterNext();
           });
         });
       });

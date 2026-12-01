@@ -149,8 +149,12 @@ function extractionStillValid(kbRoot: string, variant: string, extraction: { bat
 
   const dir = join(kbRoot, "rulebook", "sources", variant);
   if (!existsSync(dir)) return false;
-  let files = readdirSafe(dir).filter((n) => n.endsWith(".md"));
-  if (changeId) files = files.filter((n) => n.startsWith(`${changeId}-`));
+  const allMd = readdirSafe(dir).filter((n) => n.endsWith(".md"));
+  // 优先比对该 Change 名下的文件；但迁移来的旧源文件没有 CHG- 前缀
+  // （如 xiaoshan-rules.md），过滤后可能为空 —— 此时退回全目录比对，
+  // 否则正常产物会被误判成「源文件已变更」。
+  const prefixed = changeId ? allMd.filter((n) => n.startsWith(`${changeId}-`)) : [];
+  const files = prefixed.length > 0 ? prefixed : allMd;
   if (files.length === 0) return false;
 
   for (const name of files) {
