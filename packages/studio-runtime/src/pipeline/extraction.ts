@@ -186,11 +186,11 @@ export function assembleBatch(input: {
   nowIso?: string;
 }): {
   batch: ExtractionBatch;
-  rejected: Array<{ index: number; reason: string }>;
+  rejected: Array<{ index: number; statement: string; reason: string }>;
   suspectedDuplicates: Array<{ left: string; right: string; similarity: number }>;
 } {
   const { changeId, variant, sourceRecordId, fileSha256, items, idPrefix } = input;
-  const rejected: Array<{ index: number; reason: string }> = [];
+  const rejected: Array<{ index: number; statement: string; reason: string }> = [];
   const accepted: ExtractedRequirement[] = [];
 
   items.forEach((item, index) => {
@@ -234,7 +234,12 @@ export function assembleBatch(input: {
 
     const parsed = extractedRequirementSchema.safeParse(candidate);
     if (!parsed.success) {
-      rejected.push({ index, reason: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("；") });
+      rejected.push({
+        index,
+        // 带上原文片段：只给 index 的话界面看不出是哪一条
+        statement: (item.statement ?? "").slice(0, 120) || "（模型未给出陈述）",
+        reason: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("；"),
+      });
       return;
     }
     accepted.push(parsed.data);

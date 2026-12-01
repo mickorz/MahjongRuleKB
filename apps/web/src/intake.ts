@@ -94,7 +94,8 @@ export function intakeHtml(options: IntakePageOptions): string {
         <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
       </div>
       <div id="analysis" style="margin-top:16px"></div>
-      <div id="progress" style="margin-top:14px"></div>`,
+      <div id="progress" style="margin-top:14px"></div>
+      <div id="detail" class="det"></div>`,
     confirm: `<div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
     proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
@@ -186,6 +187,24 @@ ${fontLink}
   .muted { color: #938979; font-size: 12px; }
 
   .stats { display: flex; gap: 22px; flex-wrap: wrap; }
+  /* 第二步的结果详情：三段折叠面板 */
+  .det { margin-top: 18px; }
+  .det-sec { border: 1px solid rgba(34,29,22,.10); border-radius: 8px; margin-bottom: 10px; background: #fff; }
+  .det-sec > summary { padding: 10px 14px; cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+  .det-sec > summary::-webkit-details-marker { display: none; }
+  .det-sec > summary::before { content: '▸'; margin-right: 8px; color: #938979; }
+  .det-sec[open] > summary::before { content: '▾'; }
+  .det-sec > .det-body { padding: 0 14px 12px; }
+  .det-row { padding: 7px 0; border-top: 1px solid rgba(34,29,22,.06); font-size: 12.5px; line-height: 1.6; }
+  .det-row:first-child { border-top: none; }
+  .det-meta { color: #938979; font-size: 11px; font-family: ui-monospace, monospace; }
+  .det-rej { color: #A34A3C; font-size: 11px; margin-top: 2px; }
+  .det-q { padding: 8px 0; border-top: 1px solid rgba(34,29,22,.06); }
+  .det-q:first-child { border-top: none; }
+  .det-q .qt { font-size: 12.5px; margin-bottom: 4px; }
+  .det-q .opt { display: inline-block; font-size: 11px; padding: 2px 8px; margin: 2px 4px 2px 0;
+    border: 1px solid rgba(34,29,22,.12); border-radius: 999px; color: #5E5447; }
+  .det-empty { color: #938979; font-size: 12px; padding: 6px 0; }
   .stat { font-size: 13px; color: #5E5447; }
   .stat b { font-size: 19px; color: #221D16; margin-right: 4px; }
 
@@ -377,17 +396,60 @@ ${fontLink}
         "</div>" +
         '<p class="muted" style="margin-top:8px">模型：' + d.model + " · 结果已保存</p>";
     };
+    /**
+     * 渲染三类明细：原子需求、待确认、被拒。
+     * 第二步只做展示（不在这里回答问题），回答在第三步。
+     */
+    var renderDetail = function (data) {
+      var box = el("detail");
+      if (!box) return;
+      var reqs = (data.batch && data.batch.requirements) || [];
+      var questions = data.questions || [];
+      var rejected = data.rejected || [];
+
+      var reqRows = reqs.map(function (r) {
+        var ev = r.evidence_anchor || {};
+        var loc = (ev.heading_path || []).join(" > ") + (ev.line_range ? " L" + ev.line_range[0] + "-" + ev.line_range[1] : "");
+        return '<div class="det-row"><div>' + r.statement + "</div>" +
+          '<div class="det-meta">' + r.requirement_id + " · " + r.category + " · " + r.change_intent +
+          (r.confidence != null ? " · 置信 " + r.confidence : "") +
+          (r.base_rule_refs && r.base_rule_refs.length ? " · 基座 " + r.base_rule_refs[0] : "") +
+          (loc ? " · " + loc : "") + "</div></div>";
+      }).join("") || '<div class="det-empty">没有提取到需求</div>';
+
+      var qRows = questions.map(function (q) {
+        var opts = (q.options || []).map(function (o) { return '<span class="opt">' + o.label + "</span>"; }).join("");
+        return '<div class="det-q"><div class="qt">' + (q.header ? "【" + q.header + "】" : "") + q.question + "</div>" +
+          (opts ? "<div>" + opts + "</div>" : "") +
+          (q.requirement_ids && q.requirement_ids.length ? '<div class="det-meta">关联 ' + q.requirement_ids.join("、") + "</div>" : "") +
+          "</div>";
+      }).join("") || '<div class="det-empty">没有问题需要确认</div>';
+
+      var rejRows = rejected.map(function (r) {
+        return '<div class="det-row"><div>' + (r.statement || "（无陈述）") + "</div>" +
+          '<div class="det-rej">被拒原因：' + (r.reason || "") + "</div></div>";
+      }).join("") || '<div class="det-empty">没有被拒条目</div>';
+
+      box.innerHTML =
+        '<details class="det-sec" open><summary>原子需求（' + reqs.length + '）</summary><div class="det-body">' + reqRows + "</div></details>" +
+        '<details class="det-sec"' + (questions.length > 0 ? " open" : "") + '><summary>待确认（' + questions.length + '）</summary><div class="det-body">' + qRows + "</div></details>" +
+        '<details class="det-sec"' + (rejected.length > 0 ? " open" : "") + '><summary>被拒（' + rejected.length + '）</summary><div class="det-body">' + rejRows + "</div></details>";
+    };
+
     var loadExisting = function () {
       api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
         if (!res.ok) return;
         var d = res.data;
+        var reqs = (d.batch && d.batch.requirements) || [];
         renderSummary({
-          requirements: (d.batch && d.batch.requirements || []).length,
+          requirements: reqs.length,
           questions: (d.questions || []).length,
-          rejected: 0,
-          chunks: { processed: 1, total: 1 },
-          model: "（上次分析结果）",
+          rejected: (d.rejected || []).length,
+          chunks: { processed: (d.candidateChunks || []).length || 1, total: (d.candidateChunks || []).length || 1 },
+          model: d.model || "（上次分析结果）",
         });
+        // 展示明细：需求 / 待确认 / 被拒
+        renderDetail(d);
       });
     };
     // ── 进度日志：时间戳 + 一行一条，自动滚到末尾 ──
@@ -489,6 +551,8 @@ ${fontLink}
         el("analyze-hint").textContent = "分析完成，可以进入下一步";
         pushLog("全部完成，结果已保存", "ok");
         renderSummary(finalResult);
+        // 详情要完整数据（含 rejected / evidence_anchor），重新拉一次
+        loadExisting();
       } catch (e) {
         var b2 = el("analyze");
         if (b2) b2.disabled = false;
