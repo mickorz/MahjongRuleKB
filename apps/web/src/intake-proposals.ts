@@ -331,6 +331,27 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       return;
     }
 
+    // 配置类不生成规则卡提案：底分、局数这些要改的是 config.yaml，
+    // 走规则卡通道会产出 XS-C-JUSHU.md 这种不存在的卡。
+    // ponytail: 配置提案通道未做，先如实报告而不是生成错产物；
+    // 要支持时在 proposals-api 增加 config 目标类型。
+    if (req.category === "config") {
+      skipped.push({
+        ...item,
+        blocked: action === "inherit"
+          ? "配置沿用杭州，无需生成提案"
+          : "配置项变更需修改 config.yaml，当前提案通道只支持规则卡（后续版本支持）",
+      });
+      return;
+    }
+
+    // 沿用不需要提案：杭州已有这张卡，再生成一张是重复。
+    // 之前 inherit 也进 items，导致第 5 步「可生成」里全是无需生成的条目。
+    if (action === "inherit") {
+      skipped.push({ ...item, blocked: "沿用杭州现有规则，无需生成提案" });
+      return;
+    }
+
     // 新增规则：不需要基座卡
     if (action === "add") {
       const ruleId = ruleIdFor(variant, undefined, index, req.category);
@@ -346,32 +367,24 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       return;
     }
 
-    // inherit / modify 都需要基座卡
+    // 到这里只剩 modify：必须能定位到要改哪张卡
     if (!baseRef) {
-      // 「沿用杭州」的配置项本来就没有规则卡可继承（底分、局数、封顶这类
-      // 参数在杭州的 config.yaml 里，不是规则卡）。这种情况不是错误，
-      // 天然就不该生成提案——不能报成「找不到规则卡」吓人。
-      const isInheritedConfig = action === "inherit" && req.category === "config";
       skipped.push({
         ...item,
-        blocked: isInheritedConfig
-          ? "配置参数沿用杭州（在 config.yaml 里，没有对应规则卡），无需生成提案"
-          : action === "inherit"
-            ? "杭州基座里没有明显对应的规则卡。如果这是本玩法独有，请回到确认步骤改选「新增规则」"
-            : "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
+        blocked: "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
       });
       return;
     }
     const ruleId = ruleIdFor(variant, baseRef, index, req.category);
-    const operation = action === "inherit" ? "inherit" : "modify";
-    items.push({ ...item, proposal_operation: operation, rule_id: ruleId });
-
-    if (action === "modify") {
-      const last = items[items.length - 1]!;
-      const body = skeletonBody(last.rule_id!, req.statement, "modify");
-      last.skeleton = true;
-      last.pendingSlots = (body.match(/（待补）/g) ?? []).length;
-    }
+    // 修改必须带正文骨架：正文只有规则方知道，这里只给槽位框架
+    const body = skeletonBody(ruleId, req.statement, "modify");
+    items.push({
+      ...item,
+      proposal_operation: "modify",
+      rule_id: ruleId,
+      skeleton: true,
+      pendingSlots: (body.match(/（待补）/g) ?? []).length,
+    });
   });
 
   // 多条需求可能落到同一张基座卡（同一 rule_id）→ 合并成一条提案
