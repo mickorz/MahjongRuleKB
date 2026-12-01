@@ -308,7 +308,7 @@ ${fontLink}
     unknown: "提取时无法判断，会在第 3 步问你",
   };
   /**
-   * 置信度：0-1 小数对人没有意义，改成分档 + 百分比 + 颜色。
+   * AI 鉴定率（契约字段 confidence）：0-1 小数对人没有意义，改成分档 + 百分比 + 颜色。
    * <50% 的条目一定会进第 3 步的待确认列表（契约里强制 change_intent=unknown）。
    */
   var confidenceHtml = function (c) {
@@ -317,10 +317,10 @@ ${fontLink}
     var level = c >= 0.8 ? "高" : c >= 0.5 ? "中" : "低";
     var color = c >= 0.8 ? "#4F7A54" : c >= 0.5 ? "#8C6C22" : "#A34A3C";
     var extra = c < 0.5 ? "（需确认）" : "";
-    return '<span style="color:' + color + '">置信 ' + level + " " + pct + "%" + extra + "</span>";
+    return '<span style="color:' + color + '" title="AI 对自己这条提取结果的把握程度">AI鉴定率 ' + level + " " + pct + "%" + extra + "</span>";
   };
   /**
-   * 元信息行：ID · 类型 · 变更意图 · 置信度 · 基座卡 · 证据位置
+   * 元信息行：ID · 类型 · 变更意图 · AI鉴定率 · 基座卡 · 证据位置
    * 变更意图用中文 + title 解释；unknown 直接写成「待判定」并说明原因。
    */
   var metaHtml = function (r, loc) {
