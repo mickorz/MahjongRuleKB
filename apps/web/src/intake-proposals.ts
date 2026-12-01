@@ -157,7 +157,9 @@ export function actionOfChoice(choice: string | undefined, skipped?: boolean): D
  * 优先读 action 字段：动作由界面的按钮决定，不进自然语言里猜。
  * 只有旧数据（没有 action）才退回按 choice 文案推断。
  */
-export function actionOfAnswer(answer: { action?: string; choice?: string; skipped?: boolean } | undefined): DecisionAction {
+export function actionOfAnswer(
+  answer: { action?: string; choice?: string; note?: string; skipped?: boolean } | undefined,
+): DecisionAction {
   if (!answer) return "unanswered";
   const action = answer.action;
   if (action === "inherit" || action === "modify" || action === "add" || action === "not_applicable" || action === "rewrite" || action === "pending") {
