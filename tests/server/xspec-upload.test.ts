@@ -117,9 +117,10 @@ describe("会话可用上传的原文", () => {
     expect(() => createSession(root, { sourcePath: saved.path, targetGame: "新玩法" })).toThrow(/应位于/);
   });
 
-  it("选 knowledge 里的文件时标记为 knowledge", () => {
-    const session = createSession(root, { sourcePath: "knowledge/通用基座/index.md", targetGame: "新玩法" });
-    expect(session.source_kind).toBe("knowledge");
+  it("knowledge 里的文件不能当原文", () => {
+    expect(() => createSession(root, { sourcePath: "knowledge/通用基座/index.md", targetGame: "新玩法" })).toThrow(
+      /只能来自上传的变体差异文档/,
+    );
   });
 });
 

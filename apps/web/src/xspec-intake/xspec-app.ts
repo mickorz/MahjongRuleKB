@@ -276,7 +276,6 @@ export function createXspecServer(options: XspecServerOptions): Server {
         res.end();
         return;
       }
-      const libName = url.searchParams.get("lib") ?? state.session?.source_path.split("/")[1];
       const scan = scanKnowledge(root);
       const baseline = game ? baselineView(scan, game) : undefined;
       const atomsView = game ? readAtomsWs(root, game) : undefined;
@@ -290,7 +289,6 @@ export function createXspecServer(options: XspecServerOptions): Server {
         game && questionsFile && existsSync(questionsFile)
           ? buildQuestionBoard(parseQuestions(readFileSync(questionsFile, "utf8")), readAnswers(root, game))
           : undefined;
-      const activeLibrary = libName ? scan.libraries.find((l) => l.name === libName) : undefined;
       return html(
         res,
         200,
@@ -303,12 +301,12 @@ export function createXspecServer(options: XspecServerOptions): Server {
           problems: state.problems,
           ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
           ...(uploaded.length > 0 ? { uploaded } : {}),
+          ...(game ? { gameParam: game } : {}),
           ...(atomsView ? { atoms: atomsView, atomsText: readAtomsText(root, game!) ?? undefined } : {}),
           ...(questionsView ? { questions: questionsView } : {}),
           ...(cardsView ? { cards: cardsView } : {}),
           ...(checkView ? { check: { ...checkView, ranAt: new Date().toISOString() } } : {}),
           ...(state.session ? { session: { source_path: state.session.source_path, target_game: state.session.target_game } } : {}),
-          ...(activeLibrary ? { activeLibrary: { name: activeLibrary.name, files: libName ? listStageFiles(root, libName) : [] } } : {}),
         }),
       );
     }

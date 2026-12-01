@@ -53,6 +53,15 @@ async function start(): Promise<void> {
   base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 }
 
+/** 在测试项目里造一份上传原文（现在原文只允许来自上传） */
+function seedSource(targetGame: string, text = ["# 差异", "", "## 定庄", "", "首局随机定庄。", ""].join("\n")): string {
+  const rel = `xtemp/${targetGame}/source/差异.md`;
+  const full = join(root, rel);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, text, "utf8");
+  return rel;
+}
+
 const post = (path: string, body: unknown, withHeader = true) =>
   fetch(base + path, {
     method: "POST",
@@ -62,7 +71,7 @@ const post = (path: string, body: unknown, withHeader = true) =>
 
 describe("会话与状态（纯函数部分）", () => {
   it("会话 + 基线确认后第 2 步解锁、第 3 步起仍锁定", () => {
-    const s = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    const s = createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" });
     expect(s.source_sha256).toHaveLength(64);
     // 未确认基线时第 2 步是锁的（xspec 基线 Gate）
     expect(computeXspecSteps(root, "新玩法").steps[1]!.kind).toBe("locked");
@@ -80,8 +89,8 @@ describe("会话与状态（纯函数部分）", () => {
   });
 
   it("原文改动后后续全部锁定并说明原因", () => {
-    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
-    writeFileSync(join(root, "knowledge/杭州麻将/index.md"), HANGZHOU + "\n补充一句。\n", "utf8");
+    const opened = createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" });
+    writeFileSync(join(root, opened.source_path), "# 差异\n\n补充一句。\n", "utf8");
     const state = computeXspecSteps(root, "新玩法");
     expect(state.steps[1]!.kind).toBe("locked");
     expect(state.problems.join()).toContain("原文内容已变更");
@@ -89,37 +98,35 @@ describe("会话与状态（纯函数部分）", () => {
 
   it("目标玩法不能等于原文所在库", () => {
     expect(() => createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "杭州麻将" })).toThrow(
-      /目标玩法与原文所在库相同/,
+      /只能来自上传的变体差异文档/,
     );
   });
 
   it("已有会话时需显式覆盖", () => {
-    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
-    expect(() => createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" })).toThrow(
-      /已有会话/,
-    );
-    const again = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法", overwrite: true });
+    createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" });
+    expect(() => createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" })).toThrow(/已有会话/);
+    const again = createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法", overwrite: true });
     expect(again.target_game).toBe("新玩法");
   });
 
-  it("只能选 knowledge/ 下的原文", () => {
+  it("原文只能来自上传目录", () => {
     expect(() => createSession(root, { sourcePath: "xtemp/x/diff/session.json", targetGame: "新玩法" })).toThrow(
       XspecPathError,
     );
   });
 
   it("会话落盘在 xtemp 且是相对路径", () => {
-    createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
+    createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" });
     const file = join(root, "xtemp/新玩法/diff/session.json");
     expect(existsSync(file)).toBe(true);
     const raw = JSON.parse(readFileSync(file, "utf8")) as { source_path: string };
-    expect(raw.source_path).toBe("knowledge/杭州麻将/index.md");
+    expect(raw.source_path).toBe("xtemp/新玩法/source/差异.md");
     expect(raw.source_path).not.toContain(root);
   });
 
   it("checkSource 报告原文消失", () => {
-    const s = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
-    rmSync(join(root, "knowledge/杭州麻将/index.md"));
+    const s = createSession(root, { sourcePath: seedSource("新玩法"), targetGame: "新玩法" });
+    rmSync(join(root, s.source_path));
     const status = checkSource(root, s);
     expect(status.sourceExists).toBe(false);
     expect(status.reason).toContain("不存在");
@@ -151,13 +158,15 @@ describe("HTTP 接口", () => {
     expect(r.status).toBe(200);
     const text = await r.text();
     expect(text).toContain("选择原文");
-    expect(text).toContain("通用基座");
+    // 原文只允许上传；knowledge 只用于选基线（无会话时页面不列候选）
+    expect(text).toContain("拖拽变体差异文档");
     expect(text).toContain("项目根");
+    expect(text).not.toContain("作为原文");
   });
 
   it("未带 X-Rule-Studio 头的写请求被拒", async () => {
     await start();
-    const r = await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" }, false);
+    const r = await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "新玩法" }, false);
     expect(r.status).toBe(403);
     const body = (await r.json()) as { error: string };
     expect(body.error).toBe("missing_csrf_header");
@@ -166,7 +175,7 @@ describe("HTTP 接口", () => {
   it("创建会话成功，并可用 state 读到", async () => {
     await start();
     const created = await post("/api/xspec/intake/session", {
-      source_path: "knowledge/杭州麻将/index.md",
+      source_path: seedSource("新玩法"),
       target_game: "新玩法",
     });
     expect(created.status).toBe(200);
@@ -186,7 +195,7 @@ describe("HTTP 接口", () => {
 
   it("重复创建返回 409 并带回现有会话", async () => {
     await start();
-    const body = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+    const body = { source_path: seedSource("新玩法"), target_game: "新玩法" };
     await post("/api/xspec/intake/session", body);
     const again = await post("/api/xspec/intake/session", body);
     expect(again.status).toBe(409);
@@ -197,7 +206,7 @@ describe("HTTP 接口", () => {
 
   it("覆盖时带 overwrite=true 可重建", async () => {
     await start();
-    const body = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+    const body = { source_path: seedSource("新玩法"), target_game: "新玩法" };
     await post("/api/xspec/intake/session", body);
     const again = await post("/api/xspec/intake/session", { ...body, overwrite: true });
     expect(again.status).toBe(200);
@@ -205,7 +214,7 @@ describe("HTTP 接口", () => {
 
   it("非法玩法名被拒", async () => {
     await start();
-    const r = await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "../evil" });
+    const r = await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "../evil" });
     expect(r.status).toBe(400);
     const body = (await r.json()) as { error: string };
     expect(body.error).toBe("game_invalid");
@@ -227,11 +236,11 @@ describe("HTTP 接口", () => {
 });
 
 describe("基线 Gate 的 HTTP 行为", () => {
-  const sessionBody = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+  const sessionBody = () => ({ source_path: seedSource("新玩法"), target_game: "新玩法" });
 
   it("GET baseline 返回候选、建议与链", async () => {
     await start();
-    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/session", sessionBody());
     const r = await fetch(`${base}/api/xspec/intake/baseline?game=${encodeURIComponent("新玩法")}`);
     expect(r.status).toBe(200);
     const body = (await r.json()) as {
@@ -240,13 +249,13 @@ describe("基线 Gate 的 HTTP 行为", () => {
       current: unknown;
     };
     expect(body.candidates.map((c) => c.path)).toEqual(["knowledge/通用基座/", "knowledge/杭州麻将/"]);
-    expect(body.suggestion?.path).toBe("knowledge/杭州麻将/");
+    expect(body.suggestion?.path).toBe("knowledge/通用基座/");
     expect(body.current).toBeNull();
   });
 
   it("写了待确认基线但未确认时第 2 步仍锁定", async () => {
     await start();
-    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/session", sessionBody());
     const pinned = await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/" });
     expect(pinned.status).toBe(200);
     const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
@@ -258,7 +267,7 @@ describe("基线 Gate 的 HTTP 行为", () => {
 
   it("confirm=true 后第 2 步解锁", async () => {
     await start();
-    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/session", sessionBody());
     const confirmed = await post("/api/xspec/intake/baseline", {
       target_game: "新玩法",
       path: "knowledge/杭州麻将/",
@@ -274,7 +283,7 @@ describe("基线 Gate 的 HTTP 行为", () => {
 
   it("不带 path 时确认已有推荐", async () => {
     await start();
-    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/session", sessionBody());
     await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/" });
     const again = await post("/api/xspec/intake/baseline", { target_game: "新玩法" });
     expect(again.status).toBe(200);
@@ -284,7 +293,7 @@ describe("基线 Gate 的 HTTP 行为", () => {
 
   it("选目标自身作基线被拒", async () => {
     await start();
-    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/session", sessionBody());
     const r = await post("/api/xspec/intake/baseline", { target_game: "杭州麻将", path: "knowledge/杭州麻将/" });
     expect(r.status).toBe(400);
     const body = (await r.json()) as { error: string };
@@ -322,7 +331,7 @@ describe("第 2 步产物与问答 Gate（HTTP）", () => {
 
   async function setup(): Promise<void> {
     await start();
-    await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" });
+    await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "新玩法" });
     await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
   }
 
@@ -461,7 +470,7 @@ describe("第 4/5 步：预览、二次确认写入与检查（HTTP）", () => {
 
   async function setupToConfirm(): Promise<void> {
     await start();
-    await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" });
+    await post("/api/xspec/intake/session", { source_path: seedSource("新玩法"), target_game: "新玩法" });
     await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
     const writeFile = (rel: string, text: string) => {
       const full = join(root, rel);

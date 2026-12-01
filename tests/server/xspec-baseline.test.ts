@@ -5,7 +5,7 @@
 // 临时工程里跑一遍（找不到源脚本时跳过，CI 不依赖外部工程）。
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 
@@ -57,8 +57,15 @@ beforeEach(() => {
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 const scan = () => scanKnowledge(root);
-const session = (target = "新玩法", source = "knowledge/杭州麻将/index.md") =>
-  createSession(root, { sourcePath: source, targetGame: target });
+/** 造一份上传原文（原文只允许来自上传） */
+function seedSource(target: string, name = "差异.md"): string {
+  const rel = `xtemp/${target}/source/${name}`;
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), ["# 差异", "", "首局随机定庄。", ""].join("\n"), "utf8");
+  return rel;
+}
+
+const session = (target = "新玩法") => createSession(root, { sourcePath: seedSource(target), targetGame: target });
 
 describe("parseBaseline", () => {
   it("读现有工程真实写法的字段", () => {
@@ -111,18 +118,13 @@ describe("baselineView", () => {
     expect(view.problems).toEqual([]);
   });
 
-  it("原文来自差异库时建议该库", () => {
+  it("原文是上传件（不属于任何库）时建议全文基线", () => {
     session();
-    expect(baselineView(scan(), "新玩法").suggestion?.path).toBe("knowledge/杭州麻将/");
-  });
-
-  it("原文来自全文基线时建议全文基线", () => {
-    session("新玩法", "knowledge/通用基座/index.md");
     expect(baselineView(scan(), "新玩法").suggestion?.path).toBe("knowledge/通用基座/");
   });
 
   it("目标自身永远不在候选里", () => {
-    session("萧山麻将", "knowledge/杭州麻将/index.md");
+    session("萧山麻将");
     const view = baselineView(scan(), "萧山麻将");
     expect(view.candidates.map((c) => c.path)).not.toContain("knowledge/萧山麻将/");
   });
@@ -162,7 +164,7 @@ describe("writeBaseline / confirmBaseline", () => {
   });
 
   it("不能选目标自身作基线", () => {
-    session("萧山麻将", "knowledge/杭州麻将/index.md");
+    session("萧山麻将");
     expect(() => writeBaseline({ scan: scan(), targetGame: "萧山麻将", path: "knowledge/萧山麻将/" })).toThrow(XspecPathError);
   });
 
@@ -200,7 +202,7 @@ describe.skipIf(!existsSync(REAL_SCRIPT))("与目标工程 baseline-candidates.j
     mkdirSync(scriptsDir, { recursive: true });
     copyFileSync(REAL_SCRIPT, join(scriptsDir, "baseline-candidates.js"));
 
-    session("新玩法", "knowledge/杭州麻将/index.md");
+    session();
     writeBaseline({ scan: scan(), targetGame: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
 
     // 脚本要求存在模块稿
