@@ -326,6 +326,17 @@ export interface InterviewQuestionDraft {
   multiSelect?: boolean;
   /** 问题来源 */
   kind?: InterviewQuestionKind;
+  /**
+   * AI 建议（只是建议，界面展示，绝不预选答案）。
+   * 只有在证据足够时才给；判断不了就不给——瞎猜的建议比不给更糟。
+   */
+  recommendation?: {
+    action: "inherit" | "modify" | "add" | "not_applicable";
+    /** 人话理由，必须说明依据（哪个值一致/不同、杭州有没有这项） */
+    reason: string;
+    /** 0-1，低于 0.5 时界面标「把握不大」 */
+    confidence: number;
+  };
   /** 原文段落分组；同一 key 的问题在界面上合成一张卡片 */
   group?: InterviewQuestionGroup;
 }
@@ -360,6 +371,95 @@ export const INTERVIEW_AUX_OPTIONS = [
   { label: "暂不判断", action: "pending" as const, description: "先保留为未决。不默认继承杭州，也不生成提案，之后可随时改判。" },
 ];
 
+/** 从陈述里抠出「变体取值」：数字优先，其次常见的开关词 */
+function variantValueOf(statement: string): string | number | undefined {
+  const num = statement.match(/(-?[0-9]+(?:\.[0-9]+)?)/);
+  if (num) return Number(num[1]);
+  if (/无封顶|不封顶|没有封顶/.test(statement)) return "none";
+  if (/固定开|开启|打开|启用/.test(statement)) return "enabled";
+  if (/关闭|不开|禁用/.test(statement)) return "disabled";
+  return undefined;
+}
+
+/** 值是否等价：数字直接比，字符串统一小写去掉引号 */
+function sameValue(a: unknown, b: string | number | undefined): boolean {
+  if (b === undefined) return false;
+  const norm = (v: unknown): string => {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "number") return String(v);
+    return String(v).replace(/^"|"$/g, "").toLowerCase();
+  };
+  return norm(a) === norm(b);
+}
+
+/**
+ * 给一条需求推导建议动作。
+ *
+ * 只在「有明确依据」时给：
+ * - 配置类：能比对杭州取值与原文取值 → 一致建议沿用，不同建议修改
+ * - 配置类无基座 → 建议新增（杭州确实没有这项）
+ * - 规则类：提取阶段已判定 intent（modify/inherit/add）时沿用该判断
+ * - intent=unknown 或取值比不出来 → 不给建议
+ *
+ * 返回 undefined 时界面不显示建议区，用户照常自己判断。
+ */
+export function recommendAction(input: {
+  statement: string;
+  category: string;
+  changeIntent: string;
+  baseRuleRefs: string[];
+  baseConfigRefs: string[];
+  /** 基座配置的当前取值（id → {name, value}），用于比对 */
+  configValues: Map<string, { name: string; value: unknown }>;
+}): { action: "inherit" | "modify" | "add" | "not_applicable"; reason: string; confidence: number } | undefined {
+  const { statement, category, changeIntent, baseRuleRefs, baseConfigRefs, configValues } = input;
+
+  if (category === "config") {
+    const ref = baseConfigRefs[0];
+    if (!ref) {
+      return {
+        action: "add",
+        reason: "杭州基座里没有这项配置，属于本玩法新增的参数",
+        confidence: 0.8,
+      };
+    }
+    const base = configValues.get(ref);
+    if (!base) return undefined;
+    const variant = variantValueOf(statement);
+    if (variant === undefined) {
+      return {
+        action: "inherit",
+        reason: `原文没写清取值，按沿用杭州处理（杭州 ${base.name} = ${JSON.stringify(base.value)}）`,
+        confidence: 0.4,
+      };
+    }
+    if (sameValue(base.value, variant)) {
+      return {
+        action: "inherit",
+        reason: `杭州 ${base.name} = ${JSON.stringify(base.value)}，与原文取值一致`,
+        confidence: 0.85,
+      };
+    }
+    return {
+      action: "modify",
+      reason: `杭州 ${base.name} = ${JSON.stringify(base.value)}，原文为 ${JSON.stringify(variant)}`,
+      confidence: 0.75,
+    };
+  }
+
+  // 规则类：靠提取阶段判定的 intent，不另做猜测
+  if (changeIntent === "modify" && baseRuleRefs.length > 0) {
+    return { action: "modify", reason: "原文改变了基座已有规则的条件或结果", confidence: 0.6 };
+  }
+  if (changeIntent === "inherit") {
+    return { action: "inherit", reason: "原文与杭州基座保持一致", confidence: 0.6 };
+  }
+  if (changeIntent === "add") {
+    return { action: "add", reason: "杭州没有对应规则，是本玩法独有机制", confidence: 0.65 };
+  }
+  return undefined;
+}
+
 /** 按 category 给分组起个策划看得懂的标题 */
 function groupTitleOf(category: string, size: number): string {
   const kindLabel =
@@ -391,8 +491,16 @@ function groupTitleOf(category: string, size: number): string {
  * 卡片内逐条决策。绝不能把 5 条需求合成一个答案——
  * 「底分沿用、拖底新增」这种混合情况会被强行统一。
  */
-export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQuestions?: number } = {}): InterviewQuestionDraft[] {
+export function buildInterviewQuestions(
+  batch: ExtractionBatch,
+  options: {
+    maxQuestions?: number;
+    /** 基座配置取值（id → {name, value}），用于生成「建议沿用/修改」的依据 */
+    configValues?: Map<string, { name: string; value: unknown }>;
+  } = {},
+): InterviewQuestionDraft[] {
   const maxQuestions = options.maxQuestions ?? 5000;
+  const configValues = options.configValues ?? new Map<string, { name: string; value: unknown }>();
   const out: InterviewQuestionDraft[] = [];
 
   // 1) 低置信 / 意图不明：一条需求一道题，按原文段落分组
@@ -420,6 +528,18 @@ export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQu
       // 问题本身就问「这条需求」，不再把整段原文塞进来
       question: req.statement,
       options: INTERVIEW_DECISION_OPTIONS.map((o) => ({ label: o.label, description: o.description })),
+      // 建议只作展示，不预选答案
+      ...(() => {
+        const rec = recommendAction({
+          statement: req.statement,
+          category: req.category,
+          changeIntent: req.change_intent,
+          baseRuleRefs: req.base_rule_refs,
+          baseConfigRefs: req.base_config_refs ?? [],
+          configValues,
+        });
+        return rec ? { recommendation: rec } : {};
+      })(),
     });
   }
 
@@ -440,6 +560,11 @@ export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQu
         size: 1,
       },
       question: req.statement,
+      recommendation: {
+        action: "add" as const,
+        reason: "杭州基座里没有对应规则，倾向于作为本玩法独有机制新增",
+        confidence: 0.6,
+      },
       options: [
         { label: "新增本玩法规则", description: "杭州没有这项规则，作为本玩法独有机制新增。" },
         { label: "我来指定杭州对应规则", description: "你知道杭州哪张卡对应，稍后在说明里写出该卡 ID。" },

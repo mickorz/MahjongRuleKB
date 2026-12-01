@@ -406,3 +406,77 @@ describe("M4：提取 → 拷问串联", () => {
     expect(args.questions[0]!.header.length).toBeLessThanOrEqual(16);
   });
 });
+
+describe("Batch 3：建议动作与理由", () => {
+  const cv = new Map([
+    ["HJ-C-JUSHU", { name: "局数", value: 8 }],
+    ["HJ-C-FENGDING", { name: "封顶", value: "none" }],
+  ]);
+  const base = { baseRuleRefs: [] as string[], changeIntent: "unknown" as string };
+
+  it("配置取值与杭州一致 → 建议沿用", async () => {
+    const { recommendAction } = await import("../../../packages/studio-runtime/src/pipeline/extraction.ts");
+    const rec = recommendAction({
+      statement: "配置项包括 8 局。",
+      category: "config",
+      ...base,
+      baseConfigRefs: ["HJ-C-JUSHU"],
+      configValues: cv,
+    });
+    expect(rec?.action).toBe("inherit");
+    expect(rec?.reason).toContain("局数");
+    expect(rec?.confidence).toBeGreaterThan(0.8);
+  });
+
+  it("配置取值与杭州不同 → 建议修改，理由写出两边取值", async () => {
+    const { recommendAction } = await import("../../../packages/studio-runtime/src/pipeline/extraction.ts");
+    const rec = recommendAction({
+      statement: "配置项包括 8 局。",
+      category: "config",
+      ...base,
+      baseConfigRefs: ["HJ-C-FENGDING"],
+      configValues: cv,
+    });
+    expect(rec?.action).toBe("modify");
+    expect(rec?.reason).toContain("none");
+    expect(rec?.reason).toContain("8");
+  });
+
+  it("杭州没有该配置 → 建议新增", async () => {
+    const { recommendAction } = await import("../../../packages/studio-runtime/src/pipeline/extraction.ts");
+    const rec = recommendAction({
+      statement: "配置项包括拖底 200。",
+      category: "config",
+      ...base,
+      baseConfigRefs: [],
+      configValues: cv,
+    });
+    expect(rec?.action).toBe("add");
+  });
+
+  it("规则类 intent=unknown → 不给建议（不瞎猜）", async () => {
+    const { recommendAction } = await import("../../../packages/studio-runtime/src/pipeline/extraction.ts");
+    expect(
+      recommendAction({
+        statement: "需纳入「掷骰加庄」判定。",
+        category: "rule",
+        ...base,
+        baseConfigRefs: [],
+        configValues: cv,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("原文没写清取值 → 建议沿用但把握不大（confidence < 0.5）", async () => {
+    const { recommendAction } = await import("../../../packages/studio-runtime/src/pipeline/extraction.ts");
+    const rec = recommendAction({
+      statement: "配置项包括局数，具体数值原文未给出。",
+      category: "config",
+      ...base,
+      baseConfigRefs: ["HJ-C-JUSHU"],
+      configValues: cv,
+    });
+    expect(rec?.action).toBe("inherit");
+    expect(rec!.confidence).toBeLessThan(0.5);
+  });
+});

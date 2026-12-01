@@ -250,7 +250,17 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
     idPrefix: input.idPrefix,
   });
 
-  const questions = buildInterviewQuestions(batch);
+  // 生成问题时就带上建议：需要杭州配置的当前取值才能判断「沿用还是修改」
+  const configValues = new Map<string, { name: string; value: unknown }>();
+  {
+    const snap = buildSnapshot("hangzhou", { root: input.kbRoot });
+    if (snap.ok) {
+      for (const cfg of snap.data.configs.values()) {
+        configValues.set(cfg.id, { name: cfg.name, value: cfg.value });
+      }
+    }
+  }
+  const questions = buildInterviewQuestions(batch, { configValues });
 
   // 落盘到 Change 目录，供后续拷问与覆盖矩阵使用
   const dir = join(input.kbRoot, ".rule-studio", "changes", "active", input.changeId, "extraction");

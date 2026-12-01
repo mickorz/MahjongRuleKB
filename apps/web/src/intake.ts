@@ -234,6 +234,9 @@ ${fontLink}
   .ri-text { font-size: 13px; }
   .ri-id { font-size: 11px; color: #B8AFA2; font-family: ui-monospace, monospace; flex-shrink: 0; }
   .ri-base { font-size: 11px; color: #8C8272; margin-top: 3px; }
+  .ri-rec { font-size: 11px; color: #4F6E8C; margin-top: 4px; padding: 4px 8px;
+    background: #F2F6FA; border-left: 2px solid #8FAEC9; border-radius: 0 4px 4px 0; }
+  .ri-rec.weak { color: #8C8272; background: #F7F5F0; border-left-color: #C9BFA8; }
   .ri-ev { margin-top: 5px; font-size: 11px; color: #938979; }
   .ri-ev summary { cursor: pointer; }
   .ri-quote { margin-top: 5px; padding: 6px 8px; background: #F6F2E9; border-radius: 5px;
@@ -876,10 +879,23 @@ ${fontLink}
         aux = '<span class="pill warn">' + auxLabel + "</span>";
       }
 
+      // AI 建议：只展示，不预选。判断不了就没有这一行。
+      var rec = q.recommendation;
+      var recRow = "";
+      if (rec) {
+        var recLabel = { inherit: "沿用", modify: "修改", add: "新增", not_applicable: "不采用" }[rec.action] || rec.action;
+        var weak = rec.confidence < 0.5;
+        recRow = '<div class="ri-rec' + (weak ? " weak" : "") + '">' +
+          "AI 建议：<b>" + recLabel + "</b> · " + rec.reason +
+          (weak ? ' <span class="pill warn">把握不大</span>' : "") +
+          "</div>";
+      }
+
       return '<div class="ri' + (picked ? " done" : "") + '" data-key="' + encodeURIComponent(key) + '">' +
         '<div class="ri-head"><span class="ri-text">' + statement + "</span>" +
         '<span class="ri-id">' + reqId + "</span></div>" +
         '<div class="ri-base">杭州基座：' + baseText + "</div>" +
+        recRow +
         (evText ? '<details class="ri-ev"><summary>原文证据</summary><div>' + evText + "</div>" +
           (excerpt ? '<div class="ri-quote">' + escAttr(excerpt.slice(0, 300)) + "</div>" : "") + "</details>" : "") +
         '<div class="ri-acts"><span class="ri-acts-label">处理方式</span>' + opts +
