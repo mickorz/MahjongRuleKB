@@ -217,7 +217,12 @@ ${fontLink}
   .q-opt:hover { background: #F8F4EB; }
   .q-opt.on { border-color: #A8842E; background: #F1E9DA; }
   .q-opt .d { color: #7B7160; font-size: 11px; display: block; margin-top: 2px; }
-  .q-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  .q-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+  .q-custom { display: flex; gap: 8px; margin-top: 8px; }
+  .q-custom input { flex: 1; min-width: 0; padding: 6px 10px; font-size: 12px; font-family: inherit;
+    color: inherit; background: #FEFCF8; border: 1px solid rgba(34,29,22,.18); border-radius: 7px; }
+  .q-custom input:focus { outline: none; border-color: #A8842E; }
+  .q-custom button { padding: 6px 12px; font-size: 12px; }
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #F1E9DA; color: #8C6C22; }
   .pill.ok { background: #E8F0E8; color: #4F7A54; }
 
@@ -762,10 +767,19 @@ ${fontLink}
         var idsLine = ids.length
           ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
           : "";
+        // 自定义答案：已答内容不在预设选项里 → 回填输入框并标记选中
+        var isCustom = picked && !picked.skipped && picked.choice && !(q.options || []).some(function (o) { return o.label === picked.choice; });
+        var customVal = isCustom ? picked.choice : "";
+        var customRow =
+          '<div class="q-custom">' +
+            '<input type="text" data-custom="' + encodeURIComponent(key) + '" maxlength="200" ' +
+              'placeholder="其他（自己写，例如：底分改为 2）" value="' + encodeURIComponent(customVal) + '">' +
+            '<button class="btn" data-custom-ok="' + encodeURIComponent(key) + '">确认</button>' +
+          "</div>";
         return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
           (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
           '<div class="q-title">' + q.question + "</div>" + idsLine +
-          '<div class="q-opts">' + opts + "</div>" +
+          '<div class="q-opts">' + opts + "</div>" + customRow +
           '<div class="q-actions"><button class="btn" data-skip="' + encodeURIComponent(key) + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
         "</div>";
       }).join("");
@@ -784,6 +798,8 @@ ${fontLink}
             card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
             btn.classList.add("on");
             card.classList.add("done");
+            var ci = card.querySelector("[data-custom]");
+            if (ci) ci.value = "";
             confirmAnswers[key] = { choice: label, skipped: false };
             renderConfirmProgress();
             syncFooterNext();
@@ -791,6 +807,40 @@ ${fontLink}
           });
         });
       });
+      // 自定义答案：回车或点「确认」都提交
+      var submitCustom = function (key) {
+        var input = box.querySelector('[data-custom="' + encodeURIComponent(key) + '"]');
+        if (!input) return;
+        var text = String(input.value || "").trim();
+        if (!text) { toast("还没填内容"); input.focus(); return; }
+        markAnswered(key, text, false).then(function (ok) {
+          if (!ok) return;
+          var card = input.closest(".q");
+          card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
+          card.classList.add("done");
+          card.querySelectorAll(".q-actions .pill").forEach(function (n) { n.remove(); });
+          var actions = card.querySelector(".q-actions");
+          if (actions) {
+            var pill = document.createElement("span");
+            pill.className = "pill ok";
+            pill.textContent = text;
+            actions.appendChild(pill);
+          }
+          confirmAnswers[key] = { choice: text, skipped: false };
+          renderConfirmProgress();
+          syncFooterNext();
+          renderBulk();
+        });
+      };
+      box.querySelectorAll("[data-custom-ok]").forEach(function (btn) {
+        btn.addEventListener("click", function () { submitCustom(decodeURIComponent(btn.getAttribute("data-custom-ok"))); });
+      });
+      box.querySelectorAll("[data-custom]").forEach(function (input) {
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") { e.preventDefault(); submitCustom(decodeURIComponent(input.getAttribute("data-custom"))); }
+        });
+      });
+
       box.querySelectorAll("[data-skip]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var key = decodeURIComponent(btn.getAttribute("data-skip"));
