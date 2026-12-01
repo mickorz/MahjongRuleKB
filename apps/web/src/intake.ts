@@ -1181,8 +1181,17 @@ ${fontLink}
         } else {
           el("generate-hint").textContent = "没有需要生成提案的条目（下方列了原因）";
         }
+        // 灰按钮必须说明为什么灰：只置 disabled 会让人以为功能坏了
         var gbtn = el("generate");
-        if (gbtn) gbtn.disabled = plan.generatable === 0;
+        if (gbtn) {
+          gbtn.disabled = plan.generatable === 0;
+          gbtn.textContent = plan.generatable === 0
+            ? "无需生成提案"
+            : "按确认结论生成提案" + (plan.generatable ? "（" + plan.generatable + " 条）" : "");
+          gbtn.title = plan.generatable === 0
+            ? "本轮没有需要新增或修改的规则，所以没有提案可生成"
+            : "";
+        }
       });
     };
 
