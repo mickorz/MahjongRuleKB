@@ -258,3 +258,35 @@ describe("提案 API", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("第 3 步选项文案 → 处置动作", () => {
+  it("现行四个文案各自映射正确，顺序不影响判断", async () => {
+    const { actionOfChoice } = await import("../../apps/web/src/intake-proposals.ts");
+    expect(actionOfChoice("新增变体玩法规则")).toBe("add");
+    expect(actionOfChoice("覆盖基座规则")).toBe("modify");
+    expect(actionOfChoice("不要修改规则，沿用基座规则")).toBe("inherit");
+    expect(actionOfChoice("玩法规则有误，不纳入当前变体")).toBe("not_applicable");
+  });
+
+  it("旧文案仍能读懂（历史答案不会退化成未确认）", async () => {
+    const { actionOfChoice } = await import("../../apps/web/src/intake-proposals.ts");
+    expect(actionOfChoice("沿用杭州")).toBe("inherit");
+    expect(actionOfChoice("修改杭州")).toBe("modify");
+    expect(actionOfChoice("新增规则")).toBe("add");
+    expect(actionOfChoice("本玩法不适用")).toBe("not_applicable");
+  });
+
+  it("「不要修改规则」不会被含「修改」的兜底判成覆盖基座", async () => {
+    const { actionOfChoice } = await import("../../apps/web/src/intake-proposals.ts");
+    // 自定义输入里同样可能出现这种互相包含的表述
+    expect(actionOfChoice("不要修改，沿用杭州即可")).toBe("inherit");
+    expect(actionOfChoice("基座那条要覆盖掉")).toBe("modify");
+  });
+
+  it("跳过与空答案是未确认", async () => {
+    const { actionOfChoice } = await import("../../apps/web/src/intake-proposals.ts");
+    expect(actionOfChoice(undefined)).toBe("unanswered");
+    expect(actionOfChoice("", true)).toBe("unanswered");
+    expect(actionOfChoice("随便写点无法归类的话")).toBe("unanswered");
+  });
+});

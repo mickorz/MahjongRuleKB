@@ -333,11 +333,15 @@ export function buildInterviewQuestions(batch: ExtractionBatch, options: { maxQu
         ? `原文「${excerpt}」这一段提取出 ${reqs.length} 条需求（${reqs.map((r) => r.requirement_id).join("、")}），本玩法应如何处理？`
         : `原文「${excerpt}」这条需求，本玩法应如何处理？`,
       options: [
-        { label: "沿用杭州", description: `这些条目与基座一致，不需要改动${baseRefs.length > 0 ? `（${baseRefs[0]}）` : "；若杭州无对应规则请选新增"}` },
-        { label: "修改杭州", description: "本玩法改变了基座已有规则的条件或结果" },
-        { label: "新增规则", description: "杭州没有这些规则，是本玩法独有" },
-        { label: "本玩法不适用", description: "本玩法没有这个机制，需说明理由" },
-        // 契约上限 4 个选项，不列「原文写错了」：用 Other 自由输入表达
+        // 顺序按「最需要新提案」到「不需要提案」排；第一个是最常见的新增场景
+        { label: "新增变体玩法规则", description: "杭州没有这条规则，是本变体独有" },
+        { label: "覆盖基座规则", description: "本变体改变了基座已有规则的条件或结果" },
+        {
+          label: "不要修改规则，沿用基座规则",
+          description: `这些条目与基座一致，不改动${baseRefs.length > 0 ? `（${baseRefs[0]}）` : ""}`,
+        },
+        { label: "玩法规则有误，不纳入当前变体", description: "原文表述有误，或本变体不采用该机制，需说明理由" },
+        // 契约上限 4 个选项：更细的说明用输入框的自由输入表达
       ],
     });
   }

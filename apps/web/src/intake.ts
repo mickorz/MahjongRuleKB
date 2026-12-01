@@ -351,6 +351,17 @@ ${fontLink}
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  // 选项文案改过一轮（沿用杭州 → 不要修改规则，沿用基座规则 等）。
+  // 已存的老答案按这张表升级后再回显，否则会被当成「自定义输入」，
+  // 输入框里出现一句旧的选项文案。
+  var LEGACY_CHOICE = {
+    "沿用杭州": "不要修改规则，沿用基座规则",
+    "修改杭州": "覆盖基座规则",
+    "新增规则": "新增变体玩法规则",
+    "本玩法不适用": "玩法规则有误，不纳入当前变体",
+  };
+  function upgradeChoice(v) { return LEGACY_CHOICE[v] || v; }
+
   // 答案键：与 intake-progress.ts 的 answerKeyOf 同规则
   function answerKeyOf(q, index) {
     var first = (q.requirement_ids || [])[0];
@@ -695,7 +706,7 @@ ${fontLink}
       var left = confirmQuestions.filter(function (q, qi) { return !confirmAnswers[answerKeyOf(q, qi)]; });
       if (!left.length) { bar.innerHTML = ""; return; }
       bar.innerHTML =
-        '<button class="btn" id="bulk-inherit" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部沿用杭州</button>" +
+        '<button class="btn" id="bulk-inherit" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部沿用基座规则</button>" +
         '<button class="btn" id="bulk-skip" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部跳过</button>" +
         '<span class="muted" style="font-size:12px">批量只影响还没答的 ' + left.length + " 条</span>";
       var doBulk = function (choice, skipped) {
@@ -725,7 +736,7 @@ ${fontLink}
         step();
       };
       var bi = el("bulk-inherit");
-      if (bi) bi.addEventListener("click", function () { doBulk("沿用杭州", false); });
+      if (bi) bi.addEventListener("click", function () { doBulk("不要修改规则，沿用基座规则", false); });
       var bs = el("bulk-skip");
       if (bs) bs.addEventListener("click", function () { doBulk("", true); });
     };
@@ -763,10 +774,11 @@ ${fontLink}
       box.innerHTML = questions.map(function (q, qi) {
         var key = answerKeyOf(q, qi);
         var picked = answers[key];
+        var pickedLabel = picked && !picked.skipped ? upgradeChoice(picked.choice) : "";
         var cls = "q" + (picked ? " done" : "");
-        var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : picked.choice) + "</span>" : "";
+        var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : pickedLabel) + "</span>" : "";
         var opts = (q.options || []).map(function (o) {
-          var on = picked && !picked.skipped && picked.choice === o.label ? " on" : "";
+          var on = pickedLabel && pickedLabel === o.label ? " on" : "";
           return '<button class="q-opt' + on + '" data-q="' + encodeURIComponent(key) + '" data-label="' + encodeURIComponent(o.label) + '">' +
             o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
         }).join("");
@@ -775,8 +787,8 @@ ${fontLink}
           ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
           : "";
         // 自定义答案：已答内容不在预设选项里 → 回填输入框并标记选中
-        var isCustom = picked && !picked.skipped && picked.choice && !(q.options || []).some(function (o) { return o.label === picked.choice; });
-        var customVal = isCustom ? picked.choice : "";
+        var isCustom = pickedLabel && !(q.options || []).some(function (o) { return o.label === pickedLabel; });
+        var customVal = isCustom ? pickedLabel : "";
         var customRow =
           '<div class="q-custom">' +
             '<input type="text" data-custom="' + encodeURIComponent(key) + '" maxlength="200" ' +
@@ -1033,10 +1045,10 @@ ${fontLink}
           el("generate-hint").innerHTML =
             "还有 <b>" + unanswered + "</b> 条没在第 3 步确认，" +
             '<a href="/intake/confirm?v=' + encodeURIComponent(VARIANT) + '">去处理</a>' +
-            (noNeed ? "；另有 " + noNeed + " 条沿用杭州，无需提案" : "");
+            (noNeed ? "；另有 " + noNeed + " 条沿用基座规则，无需提案" : "");
         } else if (noNeed > 0) {
           el("generate-hint").textContent =
-            "全部 " + noNeed + " 条都选了「沿用杭州」，没有需要生成的新提案";
+            "全部 " + noNeed + " 条都选了「沿用基座规则」，没有需要生成的新提案";
         } else {
           el("generate-hint").textContent = "没有需要生成提案的条目（下方列了原因）";
         }

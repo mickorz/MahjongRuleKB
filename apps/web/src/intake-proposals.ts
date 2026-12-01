@@ -113,13 +113,40 @@ export function intentToAction(intent: string): DecisionAction {
 }
 
 /** 「沿用杭州」「修改杭州」等中文回答 → 决策动作 */
+/**
+ * 选项文案 → 处置动作。
+ *
+ * 用精确映射而不是关键词包含判断：文案之间会互相包含
+ * （「不要修改规则，沿用基座规则」同时含「修改」和「沿用」），
+ * 靠 includes 的先后顺序决定结果太脆。
+ */
+const CHOICE_ACTIONS: Record<string, DecisionAction> = {
+  // 现行文案
+  "新增变体玩法规则": "add",
+  "覆盖基座规则": "modify",
+  "不要修改规则，沿用基座规则": "inherit",
+  "玩法规则有误，不纳入当前变体": "not_applicable",
+  // 历史文案（已存在的答案必须仍能读懂，否则老数据全部退化成「未确认」）
+  "沿用杭州": "inherit",
+  "修改杭州": "modify",
+  "新增规则": "add",
+  "本玩法不适用": "not_applicable",
+  "我指定基座卡": "modify",
+  "暂不确定": "unanswered",
+};
+
 export function actionOfChoice(choice: string | undefined, skipped?: boolean): DecisionAction {
   if (skipped || !choice) return "unanswered";
-  if (choice.includes("沿用")) return "inherit";
-  if (choice.includes("修改")) return "modify";
-  if (choice.includes("新增")) return "add";
-  if (choice.includes("不适用")) return "not_applicable";
-  if (choice.includes("错") || choice.includes("重写")) return "rewrite";
+  const exact = CHOICE_ACTIONS[choice.trim()];
+  if (exact) return exact;
+  // 自定义回答：按关键词兜底。「不要修改」必须先于「修改」判，
+  // 否则「不要修改规则」会被当成覆盖基座。
+  const text = choice;
+  if (text.includes("不要修改") || text.includes("沿用")) return "inherit";
+  if (text.includes("覆盖") || text.includes("修改")) return "modify";
+  if (text.includes("新增")) return "add";
+  if (text.includes("不适用") || text.includes("不纳入") || text.includes("有误")) return "not_applicable";
+  if (text.includes("重写")) return "rewrite";
   return "unanswered";
 }
 
