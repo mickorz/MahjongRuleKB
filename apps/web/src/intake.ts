@@ -344,6 +344,13 @@ ${fontLink}
     return out;
   };
 
+  // HTML 属性转义：输入框回填用人写的文本，不能用 URL 编码
+  function escAttr(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
   // 答案键：与 intake-progress.ts 的 answerKeyOf 同规则
   function answerKeyOf(q, index) {
     var first = (q.requirement_ids || [])[0];
@@ -773,7 +780,7 @@ ${fontLink}
         var customRow =
           '<div class="q-custom">' +
             '<input type="text" data-custom="' + encodeURIComponent(key) + '" maxlength="200" ' +
-              'placeholder="其他（自己写，例如：底分改为 2）" value="' + encodeURIComponent(customVal) + '">' +
+              'placeholder="其他（自己写，例如：底分改为 2）" value="' + escAttr(customVal) + '">' +
             '<button class="btn" data-custom-ok="' + encodeURIComponent(key) + '">确认</button>' +
           "</div>";
         return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
