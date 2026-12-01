@@ -64,6 +64,7 @@
 | --- | --- | --- |
 | `no_stages`：基线链里没有阶段文件 | 阶段清单按「目标玩法」解析基线链，而 `knowledge/<目标>/` 在写卡前并不存在 | 改为按 `baseline.md` 的推荐目录取基线库，再展开它的链 |
 | 模型跑成了 `glm-5.3-flash`（全局兜底） | `resolveChatModel` 默认只查 `<kbRoot>/.rule-studio/providers.json`，xspec 项目根下没有这个文件 | 显式传用户级 `providersPath(root)`（`~/.rule-studio/providers.json`）；API key 属于人，不属于知识库 |
+| 打包 exe 里又落回兜底模型 | exe 把 `RULE_STUDIO_USER_DATA` 指到 `<LocalAppData>/RuleStudio/xspec`，该目录首次运行没有 providers.json | `resolveProvidersFile()` 按顺序找：工作台用户目录 → `~/.rule-studio/providers.json`；走回退时在 warnings 里如实说明 |
 
 第二条尤其值得记：兜底模型会「成功」返回结果，不报错，只有盯 `model` 字段才发现用错了模型。
 
@@ -86,7 +87,15 @@
 页面实测（`/intake/atoms`）：按钮在已生成后变为「重新用 AI 拆解（覆盖现有产物）」并提示会覆盖人工修改；
 校验横幅显示 13 条原子点 / 4 个模块稿。
 
-自检数据（`xtemp/AI自检`、上传件、请求体）已全部清理，目标工程 `git status` 无我方残留。
+### 4.1 打包产物复验（tools 里的 exe）
+
+| 项 | 结果 |
+| --- | --- |
+| 上传 → 会话 → 基线 → AI 拆解 | 全链路 200；`ok: true`、2 条原子点 |
+| 模型 | `deepseek-v4.1-flash-official`（不再落兜底） |
+| 告警 | `工作台用户目录没有 providers.json，已沿用 ~/.rule-studio/providers.json（如需独立配置，在设置页保存一次即可）` |
+
+自检数据（`xtemp/AI自检`、`xtemp/交付AI*`、上传件、请求体）已全部清理，目标工程 `git status` 无我方残留。
 
 ---
 

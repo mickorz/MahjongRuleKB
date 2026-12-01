@@ -13,6 +13,9 @@ import { dirname } from "node:path";
 import { createChatClient, resolveChatModel } from "../../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import type { ChatMessage } from "../../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { providersPath } from "../providers-store.ts";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { existsSync as exists } from "node:fs";
 import { parseAtoms, parseModule, readAtomWorkspace } from "./atoms.ts";
 import { readBaseline } from "./baseline.ts";
 import { resolveBaselineChain, scanKnowledge } from "./knowledge.ts";
@@ -286,6 +289,29 @@ export function renderAtomFiles(
 
 /* ---------- 对外主流程 ---------- */
 
+/**
+ * 找 providers.json。
+ *
+ * providers 是用户级配置（API key 属于人，不属于某个知识库），但「用户级」有两个落点：
+ * - 工作台/浏览器形态：`RULE_STUDIO_USER_DATA` 或 `~/.rule-studio/providers.json`
+ * - 打包 exe 形态：exe 会把 RULE_STUDIO_USER_DATA 指到 `<LocalAppData>/RuleStudio/xspec`，
+ *   那目录首次运行时没有 providers.json
+ * 只查第一个落点会静默掉进全局兜底模型（实测跑成 glm-5.3-flash 却"成功"返回），
+ * 所以按顺序找第一个存在的；都没有才交给解析器去报「未配置」。
+ */
+export function resolveProvidersFile(root: string): { file: string | undefined; warning?: string } {
+  const primary = providersPath(root);
+  if (exists(primary)) return { file: primary };
+  const legacy = join(homedir(), ".rule-studio", "providers.json");
+  if (exists(legacy)) {
+    return {
+      file: legacy,
+      warning: `工作台用户目录没有 providers.json，已沿用 ${legacy}（如需独立配置，在设置页保存一次即可）`,
+    };
+  }
+  return { file: undefined };
+}
+
 export interface AnalyzeResult {
   atoms: number;
   modules: number;
@@ -336,10 +362,8 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     throw new XspecPathError("no_stages", `基线库「${baselineLibName}」的链里没有 ST-xx 阶段文件，无法确定阶段清单`);
   }
 
-  // providers.json 是用户级配置（API key 属于人，不属于某个知识库），
-  // 必须显式传 providersFile：默认只查 <kbRoot>/.rule-studio/providers.json，
-  // 而 xspec 项目根下没有这个文件，会静默掉进「全局兜底模型」。
-  const config = resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersPath(root) });
+  const providersFile = resolveProvidersFile(root);
+  const config = resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersFile.file });
   const client = createChatClient(config);
 
   const chunks = chunkSource(sourceText);
@@ -370,6 +394,7 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
   }
 
   if (config.warning) warnings.push(config.warning);
+  if (providersFile.warning) warnings.push(providersFile.warning);
 
   const rendered = renderAtomFiles(rawAtoms, rawQuestions, { sourcePath: session.source_path, stages });
   warnings.push(...rendered.warnings);
