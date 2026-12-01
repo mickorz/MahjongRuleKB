@@ -74,7 +74,12 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-/** 第 1 步内容：选库 → 选文件 → 填目标玩法 */
+/**
+ * 第 1 步内容：三件条件，各带勾选。
+ *
+ * 勾选即「满足」，不再为每件事各点一次确认：目标玩法有值 ✓、选中一份已上传文档 ✓、
+ * 选中一个基线知识库 ✓。三项齐了右下「下一步」才可点，点下去才真正建会话 + 写 baseline.md。
+ */
 function selectBody(options: XspecPageOptions): string {
   const problems = options.problems ?? [];
   const problemHtml = problems.length
@@ -86,24 +91,34 @@ function selectBody(options: XspecPageOptions): string {
 
   return `
   ${problemHtml}${sessionNote}
-  <div class="row">
-    <label class="muted" for="game">目标玩法</label>
-    <input id="game" type="text" placeholder="如：萧山麻将" value="${escapeHtml(options.session?.target_game ?? options.gameParam ?? DEFAULT_TARGET_GAME)}" />
-  </div>
-  <p class="muted small">原文只来自<b>上传的变体差异文档</b>（存到 <code>xtemp/&lt;玩法&gt;/source/</code>，不复制进 <code>knowledge/</code>）；
-    基线从 <code>knowledge/</code> 任选一个<b>知识库</b>；产出写 <code>knowledge/&lt;玩法&gt;/</code>，过程稿写 <code>xtemp/&lt;玩法&gt;/diff/</code>。</p>
-  <div class="drop" id="drop">
-    <div class="big">拖拽变体差异文档到这里，或点击选择</div>
-    <div class="small">只接受 .md，单文件不超过 5MB；保存到 <code>xtemp/&lt;玩法&gt;/source/</code>，不改动 <code>knowledge/</code></div>
-  </div>
-  <input type="file" id="file" accept=".md,text/markdown" hidden />
-  <div id="upload-alert"></div>
-  <div class="list" id="uploaded">${uploadedList(options)}</div>
-  <div class="row">
-    <button class="btn gold" id="start" type="button" disabled>用这份原文开始</button>
-    <span class="muted small" id="hint">先上传或选择一个 Markdown 文件</span>
-  </div>
-  ${options.baseline ? baselineBody(options) : ""}`;
+  <ol class="conds">
+    <li>
+      <span class="chk" id="chk-game" aria-hidden="true"></span>
+      <div class="br">
+        <label for="game">1. 填写目标玩法</label>
+        <input id="game" type="text" placeholder="如：萧山麻将" value="${escapeHtml(options.session?.target_game ?? options.gameParam ?? DEFAULT_TARGET_GAME)}" />
+        <span class="muted small">产出写到 <code>knowledge/&lt;玩法&gt;/</code></span>
+      </div>
+    </li>
+    <li>
+      <span class="chk" id="chk-source" aria-hidden="true"></span>
+      <div class="br">
+        <span class="lbl">2. 上传变体差异文档</span>
+        <div class="drop" id="drop">
+          <div class="big">拖拽 Markdown 到这里，或点击选择</div>
+          <div class="small">只接受 .md，单文件不超过 5MB；存到 <code>xtemp/&lt;玩法&gt;/source/</code>，不复制进 <code>knowledge/</code></div>
+        </div>
+        <input type="file" id="file" accept=".md,text/markdown" hidden />
+        <div id="upload-alert"></div>
+        <div class="list" id="uploaded">${uploadedList(options)}</div>
+      </div>
+    </li>
+    <li>
+      <span class="chk" id="chk-base" aria-hidden="true"></span>
+      <div class="br">${options.baseline ? baselineBody(options) : `<div class="note warn">知识库里没有可用基线</div>`}</div>
+    </li>
+  </ol>
+  <p class="muted small" id="hint">三项都打勾后，右下「下一步」才可用。</p>`;
 }
 
 /** 已上传原文列表（点击即选为原文） */
@@ -122,7 +137,7 @@ function uploadedList(options: XspecPageOptions): string {
     .join("");
 }
 
-/** 基线 Gate 区块：知识库下拉 + 确认；未确认不能进入第 2 步 */
+/** 基线区块：知识库下拉（选中即满足，不需要确认按钮） */
 function baselineBody(options: XspecPageOptions): string {
   const view = options.baseline;
   if (!view) return "";
@@ -133,7 +148,7 @@ function baselineBody(options: XspecPageOptions): string {
     const why = view.problems.length
       ? view.problems.map((p) => `<div>· ${escapeHtml(p)}</div>`).join("")
       : "<div>· 没有可用基线（知识库缺少全文基线，或差异库的基线链有问题）</div>";
-    return `<hr class="sep" /><h2 class="sec">选择基线知识库</h2><div class="note warn">${why}</div>`;
+    return `<div class="note warn"><div>没有可用基线</div>${why}</div>`;
   }
 
   const optionList = view.candidates
@@ -156,13 +171,10 @@ function baselineBody(options: XspecPageOptions): string {
     : "";
 
   return `
-  <hr class="sep" />
-  <h2 class="sec">选择基线知识库<span class="muted small">（Gate：未确认不能进入第 2 步）</span></h2>
-  ${confirmed ? `<div class="note ok">基线已确认：<code>${escapeHtml(view.current!.recommendedPath!)}</code>（${escapeHtml(view.current!.name ?? "")}）。如需更换，重新选择并确认。</div>` : ""}
+  <span class="lbl">3. 选择基线知识库</span>
+  ${confirmed ? `<div class="note ok">基线已确认：<code>${escapeHtml(view.current!.recommendedPath!)}</code>（${escapeHtml(view.current!.name ?? "")}）</div>` : ""}
   <div class="row">
-    <label class="muted" for="base-select">基线</label>
-    <select id="base-select" style="min-width:420px">${optionList}</select>
-    <button class="btn gold" id="confirm-base" type="button">确认该基线</button>
+    <select id="base-select" style="min-width:420px" aria-label="基线知识库">${optionList}</select>
   </div>
   <p class="muted small" id="base-chain">展开顺序：${chainOf(selected)}</p>
   ${rejected}`;
@@ -398,13 +410,18 @@ export function xspecPageHtml(options: XspecPageOptions): string {
   const currentIndex = options.steps.findIndex((s) => s.step === options.step);
   const prev = currentIndex > 0 ? options.steps[currentIndex - 1] : undefined;
   const next = currentIndex >= 0 && currentIndex < options.steps.length - 1 ? options.steps[currentIndex + 1] : undefined;
+  // 第 1 步的「下一步」由前端的三个勾选控制（建会话 + 写基线后才放行），其余步骤用链接/禁用态
+  const nextHtml =
+    options.step === "select"
+      ? `<button class="btn gold" id="go-next" type="button" disabled>下一步 →</button>`
+      : next
+        ? next.visitable
+          ? `<a class="btn gold" href="/intake/${next.step}">下一步 →</a>`
+          : `<span class="btn gold" aria-disabled="true" title="${escapeHtml(next.reason ?? "")}">下一步 →</span>`
+        : "";
   const footer = [
     prev ? `<a class="btn" href="/intake/${prev.step}">← 上一步</a>` : `<span class="btn" aria-disabled="true">← 上一步</span>`,
-    next
-      ? next.visitable
-        ? `<a class="btn gold" href="/intake/${next.step}">下一步 →</a>`
-        : `<span class="btn gold" aria-disabled="true" title="${escapeHtml(next.reason ?? "")}">下一步 →</span>`
-      : "",
+    nextHtml,
   ].join("");
 
   return `<!doctype html>
@@ -476,6 +493,15 @@ ${fontLink}
   .ans.ok { color:#4F7A54; }
   .ans.warn { color:#8C6C22; }
   .qidx { margin-top:6px; }
+  .conds { list-style:none; margin:0; padding:0; }
+  .conds > li { display:flex; gap:12px; align-items:flex-start; padding:14px 0; border-bottom:1px solid var(--line); }
+  .conds > li:last-child { border-bottom:0; }
+  .conds .br { flex:1; min-width:0; }
+  .conds .lbl { display:block; font-weight:500; margin-bottom:6px; }
+  .conds label { display:block; font-weight:500; margin-bottom:6px; }
+  .chk { flex:0 0 22px; width:22px; height:22px; border-radius:50%; border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-size:13px; color:#fff; background:#FEFCF8; }
+  .chk.ok { background:var(--gold); border-color:var(--gold); }
   .drop { border:1px dashed rgba(168,132,46,.5); border-radius:10px; padding:22px; text-align:center;
     background:#FDF9F0; cursor:pointer; margin-bottom:12px; }
   .drop.hot { background:#F7EEDC; border-color:var(--gold); }
@@ -533,7 +559,6 @@ ${fontLink}
     }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); });
   }
   var game = document.getElementById("game");
-  var start = document.getElementById("start");
   var hint = document.getElementById("hint");
   var picked = "";
   // 第 2 步：AI 拆解
@@ -754,23 +779,23 @@ ${fontLink}
     });
   }
 
-  if (!start) return;
+  if (!document.getElementById("drop") && !document.getElementById("game")) return;
 
   var uploaded = document.getElementById("uploaded");
   var drop = document.getElementById("drop");
   var fileInput = document.getElementById("file");
   var gameInput = document.getElementById("game");
 
-  /** 统一标记选中：上传项与 knowledge 项都能选 */
+  /** 标记选中的原文（勾选与「下一步」由 updateChecks 统一刷新） */
   function markPicked(path) {
     picked = path || "";
-    [].forEach.call(document.querySelectorAll("[data-path]"), function (el) { el.classList.remove("on"); });
-    if (picked) {
-      var hit = document.querySelector('[data-path="' + picked.replace(/"/g, '\\"') + '"]');
-      if (hit) hit.classList.add("on");
-    }
-    start.disabled = !picked;
-    hint.textContent = picked ? "将使用 " + picked : "先上传或选择一个 Markdown 文件";
+    var all = document.querySelectorAll(".list [data-path]");
+    [].forEach.call(all, function (el) { el.classList.remove("on"); });
+    if (!picked) return;
+    // 用逐一比对而不是拼选择器：路径里有中文与特殊字符，拼字符串容易出转义事故
+    [].forEach.call(all, function (el) {
+      if (el.getAttribute("data-path") === picked) el.classList.add("on");
+    });
   }
 
   function selectFrom(el) {
@@ -891,54 +916,91 @@ ${fontLink}
     if (f) uploadFile(f);
   });
 
-  start.addEventListener("click", function () {
-    if (!picked) return;
-    var target = (game.value || "").trim();
-    if (!target) { hint.textContent = "请填写目标玩法目录名"; game.focus(); return; }
-    start.disabled = true;
-    fetch("/api/xspec/intake/session", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-rule-studio": "1" },
-      body: JSON.stringify({ source_path: picked, target_game: target })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
-      .then(function (res) {
-        if (!res.ok) {
-          start.disabled = false;
-          hint.textContent = (res.body && (res.body.message || res.body.error)) || "创建会话失败";
-          return;
-        }
-        location.href = "/intake/select?game=" + encodeURIComponent(res.body.session.target_game);
-      })
-      .catch(function (e) { start.disabled = false; hint.textContent = "请求失败：" + e.message; });
-  });
-
-  // 基线 Gate：下拉选知识库 → 确认 → 第 2 步解锁
+  /* ---------- 三项条件与勾选 ---------- */
+  var chkGame = document.getElementById("chk-game");
+  var chkSource = document.getElementById("chk-source");
+  var chkBase = document.getElementById("chk-base");
   var baseSelect = document.getElementById("base-select");
-  var confirmBtn = document.getElementById("confirm-base");
   var baseChain = document.getElementById("base-chain");
-  if (baseSelect && confirmBtn) {
+  var nextBtn = document.getElementById("go-next");
+
+  function setCheck(el, ok) {
+    if (!el) return;
+    el.classList.toggle("ok", !!ok);
+    el.textContent = ok ? "✓" : "";
+    el.setAttribute("aria-hidden", ok ? "false" : "true");
+  }
+
+  /** 三项条件是否都满足；同时刷新勾选与「下一步」可用性 */
+  function updateChecks() {
+    var okGame = !!(gameInput && gameInput.value.trim());
+    var okSource = !!picked;
+    var okBase = !!(baseSelect && baseSelect.value);
+    setCheck(chkGame, okGame);
+    setCheck(chkSource, okSource);
+    setCheck(chkBase, okBase);
+    if (nextBtn) nextBtn.disabled = !(okGame && okSource && okBase && !busy);
+    if (hint) {
+      hint.textContent = !okGame
+        ? "先填目标玩法"
+        : !okSource
+          ? "再上传（或选中）一份变体差异文档"
+          : !okBase
+            ? "再选一个基线知识库"
+            : "三项齐了，点右下「下一步」";
+    }
+    return okGame && okSource && okBase;
+  }
+
+  if (gameInput) gameInput.addEventListener("input", updateChecks);
+  if (baseSelect) {
     baseSelect.addEventListener("change", function () {
-      confirmBtn.disabled = false;
       var opt = baseSelect.options[baseSelect.selectedIndex];
       if (baseChain && opt) baseChain.textContent = "展开顺序：" + (opt.getAttribute("data-chain") || opt.value);
-    });
-    confirmBtn.addEventListener("click", function () {
-      var target = (gameInput && gameInput.value || "").trim();
-      if (!target) { alert("先填「目标玩法」，基线会写到 xtemp/<玩法>/diff/baseline.md"); gameInput && gameInput.focus(); return; }
-      confirmBtn.disabled = true;
-      postJson("/api/xspec/intake/baseline", { path: baseSelect.value, target_game: target, confirm: true })
-        .then(function (res) {
-          confirmBtn.disabled = false;
-          if (!res.ok) {
-            alert((res.body && (res.body.message || res.body.error)) || "写入失败");
-            return;
-          }
-          location.href = "/intake/atoms?game=" + encodeURIComponent(target);
-        })
-        .catch(function (e) { confirmBtn.disabled = false; alert("请求失败：" + e.message); });
+      updateChecks();
     });
   }
+  updateChecks();
+
+  /* ---------- 下一步：建会话 + 写基线，然后进第 2 步 ---------- */
+  var busy = false;
+  if (nextBtn) {
+    nextBtn.addEventListener("click", function () {
+      if (!updateChecks() || busy) return;
+      busy = true;
+      nextBtn.disabled = true;
+      var target = (gameInput.value || "").trim();
+      if (hint) hint.textContent = "正在准备第 2 步…";
+
+      // 已有会话时后端会返回 409，这里视为「继续用现有会话」，不当成失败
+      postJson("/api/xspec/intake/session", { source_path: picked, target_game: target })
+        .then(function (res) {
+          if (res.ok) return true;
+          if (res.body && res.body.error === "session_exists") return true;
+          return Promise.reject(new Error((res.body && (res.body.message || res.body.error)) || "创建会话失败"));
+        })
+        .then(function () {
+          return postJson("/api/xspec/intake/baseline", { path: baseSelect.value, target_game: target, confirm: true });
+        })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && (res.body.message || res.body.error)) || "写入基线失败");
+          location.href = "/intake/atoms?game=" + encodeURIComponent(target);
+        })
+        .catch(function (e) {
+          busy = false;
+          if (hint) hint.textContent = e.message;
+          updateChecks();
+        });
+    });
+  }
+
+  // 选中原文后立刻刷新勾选
+  var origMarkPicked = markPicked;
+  markPicked = function (path) {
+    origMarkPicked(path);
+    updateChecks();
+  };
+  updateChecks();
 })();
 </script>
 </body>

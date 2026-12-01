@@ -159,7 +159,13 @@ describe("HTTP 接口", () => {
     const text = await r.text();
     expect(text).toContain("选择原文");
     // 原文只允许上传；knowledge 只用于选基线（无会话时页面不列候选）
-    expect(text).toContain("拖拽变体差异文档");
+    expect(text).toContain("拖拽 Markdown 到这里");
+    // 第 1 步是三件条件各自打勾，不再有逐项确认按钮
+    expect(text).toContain("chk-game");
+    expect(text).toContain("chk-source");
+    expect(text).toContain("chk-base");
+    expect(text).not.toContain("确认该基线");
+    expect(text).not.toContain("用这份原文开始");
     expect(text).toContain("项目根");
     expect(text).not.toContain("作为原文");
   });
