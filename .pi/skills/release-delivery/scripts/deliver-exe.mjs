@@ -5,8 +5,11 @@
 //   node .pi/skills/release-delivery/scripts/deliver-exe.mjs                     # 打包 + 交付 + 验证
 //   node .pi/skills/release-delivery/scripts/deliver-exe.mjs --skip-build        # 复用 build/bun 里已有的 exe
 //   node .pi/skills/release-delivery/scripts/deliver-exe.mjs --target <目录>      # 换目标
+//   node .pi/skills/release-delivery/scripts/deliver-exe.mjs --flavor xspec      # 交付 xspec 差异结构化 Intake
 //
-// 环境：RULE_STUDIO_WORKSPACE 必需（内嵌知识库来源；--skip-build 时可省）
+// 环境：
+//   mahjong（默认）：RULE_STUDIO_WORKSPACE 必需（内嵌知识库来源；--skip-build 时可省）
+//   xspec：XSPEC_PROJECT_ROOT 必需（项目根；构建与冒烟都用它）
 //
 // 产物：<target>/rule-studio.exe（稳定名，供 skill 直接调用）+ <target>/VERSION.txt
 import { execFileSync, spawn } from "node:child_process";
@@ -29,7 +32,24 @@ const targetArg = (() => {
 const DEFAULT_TARGET = "E:/WorkProjects/xc-spec-clarify/.opencode/skills/xspec-structure-diff/tools";
 const target = resolve(targetArg ?? DEFAULT_TARGET);
 const TOOL_NAME = "rule-studio.exe";
-const buildDir = join(repo, "build", "bun");
+
+/**
+ * flavor：mahjong（默认，麻将工作台）| xspec（差异结构化 Intake）
+ * 两者产物目录、启动参数、冒烟断言、VERSION.txt 契约都不同。
+ */
+const flavor = (() => {
+  const i = args.indexOf("--flavor");
+  const value = i >= 0 ? String(args[i + 1] ?? "") : "mahjong";
+  if (!["mahjong", "xspec"].includes(value)) {
+    console.error(`[失败] 未知 --flavor：${value}（可选 mahjong / xspec）`);
+    process.exit(2);
+  }
+  return value;
+})();
+const isXspec = flavor === "xspec";
+const buildDir = join(repo, "build", isXspec ? "xspec-bun" : "bun");
+/** xspec 项目根：构建、交付冒烟、VERSION.txt 都用同一个值 */
+const projectRoot = process.env.XSPEC_PROJECT_ROOT ?? "";
 
 const fail = (msg, fix) => {
   console.error(`\n[失败] ${msg}`);
@@ -71,23 +91,37 @@ console.log("[2/5] 打包 Bun 单文件 exe");
 let exe = "";
 if (skipBuild) {
   const candidates = existsSync(buildDir) ? readdirSync(buildDir).filter((f) => f.endsWith(".exe")) : [];
-  if (candidates.length === 0) fail(`build/bun 下没有 exe：${buildDir}`, "去掉 --skip-build 重新打包");
+  if (candidates.length === 0) fail(`${buildDir} 下没有 exe`, "去掉 --skip-build 重新打包");
   // 取最新产出的那个
   exe = join(buildDir, candidates.sort((a, b) => statSync(join(buildDir, b)).mtimeMs - statSync(join(buildDir, a)).mtimeMs)[0]);
   console.log(`    复用已有产物：${exe}`);
 } else {
-  if (!process.env.RULE_STUDIO_WORKSPACE) {
+  if (isXspec) {
+    if (!process.env.XSPEC_PROJECT_ROOT) {
+      fail("未设置 XSPEC_PROJECT_ROOT", "export XSPEC_PROJECT_ROOT=<含 knowledge/ 与 xspec skill 的项目根>");
+    }
+  } else if (!process.env.RULE_STUDIO_WORKSPACE) {
     fail("未设置 RULE_STUDIO_WORKSPACE", "export RULE_STUDIO_WORKSPACE=<工作区目录>（内嵌知识库从这里取）");
   }
-  execFileSync(process.execPath, [join(repo, ".pi/skills/build-desktop/scripts/build-desktop.mjs")], {
-    cwd: repo,
-    env: process.env,
-    stdio: "inherit",
-  });
+  execFileSync(
+    process.execPath,
+    [join(repo, ".pi/skills/build-desktop/scripts/build-desktop.mjs"), ...(isXspec ? ["--flavor", "xspec"] : [])],
+    { cwd: repo, env: process.env, stdio: "inherit" },
+  );
   const candidates = existsSync(buildDir) ? readdirSync(buildDir).filter((f) => f.endsWith(".exe")) : [];
   if (candidates.length === 0) fail("打包脚本没有产出 exe", "看上方 build-desktop 输出");
   exe = join(buildDir, candidates.sort((a, b) => statSync(join(buildDir, b)).mtimeMs - statSync(join(buildDir, a)).mtimeMs)[0]);
 }
+/** 目标工程 skill 的当前提交（记录交付时的规则版本，便于排查「UI 与 Skill 不同步」） */
+function skillCommit(root) {
+  if (!root) return undefined;
+  try {
+    return execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 const version = (() => {
   try {
     return JSON.parse(readFileSync(join(repo, "apps/desktop/package.json"), "utf8")).version;
@@ -142,18 +176,30 @@ console.log("[4/5] 复制到目标并写版本说明");
 const destExe = join(target, TOOL_NAME);
 copyFileSync(exe, destExe);
 const sha = createHash("sha256").update(readFileSync(destExe)).digest("hex");
+const product = isXspec ? "xspec-intake-workbench" : "mahjong-rule-studio";
 const versionTxt = [
   `tool: ${TOOL_NAME}`,
+  `product: ${product}`,
   `version: ${version}`,
   `source_repo: MahjongRuleKB`,
   `source_commit: ${commit}`,
   `built_at: ${new Date().toISOString()}`,
   `sha256: ${sha}`,
   `size_bytes: ${statSync(destExe).size}`,
+  ...(isXspec
+    ? [
+        "knowledge_mode: direct-project-read",
+        "project_root_contract: knowledge + .opencode/skills/xspec-structure-diff",
+        `project_root: ${projectRoot}`,
+        `skill_revision: ${skillCommit(projectRoot) ?? "unknown"}`,
+      ]
+    : []),
   "",
-  "启动：双击，或 rule-studio.exe --no-open --port <N>（只起服务不开浏览器）",
-  "数据目录：%LOCALAPPDATA%/RuleStudio（可用 RULE_STUDIO_DATA 覆盖）",
-  "重新生成：在本仓库执行 node .pi/skills/release-delivery/scripts/deliver-exe.mjs",
+  isXspec
+    ? "启动：rule-studio.exe [--project-root <目录>] [--no-open] [--port <N>]；知识库直读项目根，包内不含副本"
+    : "启动：双击，或 rule-studio.exe --no-open --port <N>（只起服务不开浏览器）",
+  `数据目录：${isXspec ? "%LOCALAPPDATA%/RuleStudio/xspec" : "%LOCALAPPDATA%/RuleStudio"}（可用 RULE_STUDIO_DATA 覆盖）`,
+  `重新生成：node .pi/skills/release-delivery/scripts/deliver-exe.mjs${isXspec ? " --flavor xspec" : ""}`,
   "",
 ].join("\n");
 writeFileSync(join(target, "VERSION.txt"), versionTxt, "utf8");
@@ -166,7 +212,7 @@ console.log("[5/5] 从目标位置启动并验证（跑的就是交付文件）"
 const port = 4400 + Math.floor(Math.random() * 300);
 const smokeData = join(target, ".smoke-data");
 rmSync(smokeData, { recursive: true, force: true });
-const child = spawn(destExe, ["--no-open", "--port", String(port)], {
+const child = spawn(destExe, isXspec ? ["--no-open", "--port", String(port), "--project-root", projectRoot] : ["--no-open", "--port", String(port)], {
   env: { ...process.env, RULE_STUDIO_DATA: smokeData },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -183,13 +229,23 @@ const request = (path) =>
   });
 
 const waitReady = async (timeoutMs = 25000) => {
+  // 两个 flavor 的就绪探针不同：麻将版有 /api/onboarding，xspec 版没有
+  const probe = isXspec ? "/api/xspec/intake/library" : "/api/onboarding";
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if ((await request("/api/onboarding")) === 200) return true;
+    if ((await request(probe)) === 200) return true;
     await new Promise((r) => setTimeout(r, 300));
   }
   return false;
 };
+
+/** xspec 的冒烟断言：必须证明读到的是「目标工程当前的 knowledge/」 */
+const XSPEC_PATHS = [
+  "/intake",
+  "/api/xspec/intake/library",
+  `/api/xspec/intake/atoms?game=${encodeURIComponent("通用基座")}`,
+];
+const MAHJONG_PATHS = ["/workbench", "/chat-widget/chat-lib.js", "/api/doc/hangzhou"];
 
 let ok = true;
 try {
@@ -197,7 +253,7 @@ try {
     console.error(log.slice(-600));
     ok = false;
   } else {
-    for (const path of ["/workbench", "/chat-widget/chat-lib.js", "/api/doc/hangzhou"]) {
+    for (const path of isXspec ? XSPEC_PATHS : MAHJONG_PATHS) {
       const status = await request(path);
       const pass = status === 200;
       console.log(`    ${pass ? "OK  " : "FAIL"} ${path} → ${status}`);

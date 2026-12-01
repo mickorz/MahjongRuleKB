@@ -93,6 +93,25 @@ git -C <目标工程> commit -m "chore(tools): 同步 rule-studio.exe v<版本>"
 git -C <目标工程> push     # 用户要求推送时才推
 ```
 
+
+## flavor：mahjong / xspec
+
+| | mahjong（默认） | xspec |
+| --- | --- | --- |
+| 环境 | `RULE_STUDIO_WORKSPACE` | `XSPEC_PROJECT_ROOT` |
+| 取产物 | `build/bun/` | `build/xspec-bun/` |
+| 启动附加参数 | 无 | `--project-root <项目根>` |
+| 就绪探针 | `/api/onboarding` | `/api/xspec/intake/library` |
+| 冒烟断言 | `/workbench`、`/chat-widget/chat-lib.js`、`/api/doc/hangzhou` | `/intake`、`/api/xspec/intake/library`、`/api/xspec/intake/atoms?game=通用基座` |
+| VERSION.txt | 基础字段 | 额外 `product` / `knowledge_mode` / `project_root_contract` / `project_root` / `skill_revision` |
+
+```bash
+XSPEC_PROJECT_ROOT="E:/WorkProjects/xc-spec-clarify"   node .pi/skills/release-delivery/scripts/deliver-exe.mjs --flavor xspec
+```
+
+交付到目标 `tools/` 后仍叫 `rule-studio.exe`（稳定名），版本与契约全在 `VERSION.txt` 里，
+其中 `knowledge_mode: direct-project-read` 说明知识库不在包内、运行时直读项目根。
+
 ## 硬性规则
 
 1. **验证必须在目标位置跑**。跑 `build/bun/` 里那份不算交付验证——两处文件的差别正是本 Skill 要排除的风险。

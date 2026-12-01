@@ -122,3 +122,30 @@ grep -c "<改动特征串>" build/electron/win-unpacked/resources/server/index.m
 ## References
 
 - [打包流程与失败诊断](references/build-flow.md) — 两种形态的逐步细节、失败症状对照、产物结构说明。
+
+## flavor：mahjong / xspec
+
+同一套 bundling 与冒烟框架支持两个产品，**必须用 `--flavor` 显式选择**（默认 `mahjong`）：
+
+| | mahjong（默认） | xspec |
+| --- | --- | --- |
+| 入口 | `apps/desktop/bun-entry.ts` | `apps/desktop/xspec-bun-entry.ts` |
+| 环境 | `RULE_STUDIO_WORKSPACE`（含 `workspace.json`） | `XSPEC_PROJECT_ROOT`（含 `knowledge/` 与 xspec skill） |
+| 内嵌知识库 | 有（`kb-default.zip`，首启解压到数据目录） | **没有**，运行时直读项目根 |
+| 产物目录 | `build/bun/RuleStudio-<ver>-win-x64.exe` | `build/xspec-bun/XSpecIntake-<ver>-win-x64.exe` |
+| 冒烟断言 | `/api/onboarding`、`/workbench`、`/chat-widget/chat-lib.js`、`/api/doc/hangzhou` | `/intake`、`/api/xspec/intake/library`、`/api/xspec/intake/atoms?game=通用基座` |
+| 用户数据 | `%LOCALAPPDATA%/RuleStudio` | `%LOCALAPPDATA%/RuleStudio/xspec` |
+| Electron | 支持（`--electron` / `--both`） | 不支持（直接报错，不静默换成麻将包） |
+
+```bash
+# 麻将（默认）
+RULE_STUDIO_WORKSPACE="E:/KBWorkspaces/mahjong" node .pi/skills/build-desktop/scripts/build-desktop.mjs
+
+# xspec
+XSPEC_PROJECT_ROOT="E:/WorkProjects/xc-spec-clarify"   node .pi/skills/build-desktop/scripts/build-desktop.mjs --flavor xspec
+```
+
+xspec 形态的两条硬约束：
+
+1. **绝不打包 `knowledge/`**：它是目标工程的 Git 事实源，打进包就成了某个时间点的快照；用户改一行刷新要能立刻看到。
+2. **冒烟必须读真实知识库**（`atoms?game=通用基座` 返回 200）：只断言页面 200 证明不了「没在读内嵌副本」。
