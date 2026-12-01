@@ -116,8 +116,17 @@ describe("workspaces-store", () => {
     expect(listWorkspaces(env()).some((w) => w.dir === external)).toBe(false); // 登记解除
 
     const fresh = createWorkspace(env(), "另一个待删除");
-    deleteWorkspace(env(), fresh.dir);
+    const removed = deleteWorkspace(env(), fresh.dir);
+    // 不再物理删除：移入 <workspacesDir>/.trash/<名字>-<时间戳>，可人工找回
     expect(existsSync(fresh.dir)).toBe(false);
+    expect(removed.trashPath && existsSync(removed.trashPath)).toBe(true);
+    expect(removed.trashPath).toContain(".trash");
+  });
+
+  it("删除保护：内置模板来源不可删", () => {
+    const envWithTemplate = { ...env(), templateDir: template };
+    expect(() => deleteWorkspace(envWithTemplate, template)).toThrow(/内置模板来源/);
+    expect(existsSync(template)).toBe(true);
   });
 
   it("listWorkspaces：非工作区目录不进列表；按当前优先排序", () => {

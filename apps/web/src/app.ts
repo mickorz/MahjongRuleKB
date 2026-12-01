@@ -23,7 +23,7 @@ import { applyDocumentProposal } from "../../../packages/studio-runtime/src/tran
 import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revisions.ts";
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
-import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
+import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersPath, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { createIntakeTools, listSourceFiles } from "./intake-tools.ts";
 import { handleProposals } from "./proposals-api.ts";
@@ -235,9 +235,12 @@ export type ApiRoute =
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
 const fontFilePattern = /^[A-Za-z0-9_-]+\.woff2$/;
-const fontsDir = join(dirname(fileURLToPath(import.meta.url)), "fonts");
-const chatWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "chat-widget");
-const settingsWidgetDir = join(dirname(fileURLToPath(import.meta.url)), "settings-widget");
+// 静态资源根：默认与本文件同级（源码运行 / esbuild 单文件 bundle 都成立）。
+// 单文件可执行（Bun compile 等）没有同级目录，用 RULE_STUDIO_STATIC_DIR 指向运行时解出的位置。
+const staticRoot = process.env.RULE_STUDIO_STATIC_DIR ?? dirname(fileURLToPath(import.meta.url));
+const fontsDir = join(staticRoot, "fonts");
+const chatWidgetDir = join(staticRoot, "chat-widget");
+const settingsWidgetDir = join(staticRoot, "settings-widget");
 
 export function resolveRoute(pathname: string): ApiRoute {
   // 首页 = 工作区（先选/看工作区，再进文档工作台）
@@ -1175,7 +1178,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(model, { kbRoot }));
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable", message: e.message });
@@ -1244,8 +1247,10 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
  * providers.json 还没配时，暴露兑底 provider（env / models.json）的单条列表；全无则给引导提示。
  */
 function assistantModels(res: ServerResponse, kbRoot: string): void {
-  const loaded = loadProvidersConfig(kbRoot);
-  if (!loaded.file) {
+  // 用 providers-store 的读取（用户级固定位置），不要用 studio-runtime 的 loadProvidersConfig
+  // ——后者只看 <kbRoot>/.rule-studio/providers.json，两条路径会分叉（配置在用户级时读不到）
+  const file = loadProvidersRaw(kbRoot);
+  if (!file) {
     const fb = fallbackProviderConfig();
     if (fb && fb.modelIds.length > 0) {
       const items = fb.modelIds.map((m) => ({ key: `${fb.provider}/${m}`, label: `${fb.provider} · ${m}`, available: true }));
@@ -1253,9 +1258,9 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     }
     return json(res, 200, { models: [], default: null, message: "尚未配置任何模型 provider，请到设置页配置" });
   }
-  const def = defaultModelKey(loaded.file);
+  const def = defaultModelKey(file);
   json(res, 200, {
-    models: listProviderModels(loaded.file),
+    models: listProviderModels(file),
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
@@ -1636,7 +1641,7 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
   let client;
   try {
     const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
-    client = createChatClient(resolveChatModel(model, { kbRoot }));
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
   } catch (e) {
     // 模型不可用：答案已存，状态停在 answered 等下次恢复
     tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
@@ -1740,7 +1745,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(model, { kbRoot }));
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable" });

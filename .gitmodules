@@ -42,3 +42,6 @@
 	path = thirdparties/thinkrail
 	url = https://github.com/JetBrains/thinkrail.git
 	branch = main
+[submodule "thirdparties/cc-switch"]
+	path = thirdparties/cc-switch
+	url = https://github.com/farion1231/cc-switch.git

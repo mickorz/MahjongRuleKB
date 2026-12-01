@@ -4,8 +4,10 @@ appId: app.mahjongrule.studio
 productName: 规则知识库工作台
 artifactName: RuleStudio-${version}-${os}-${arch}.${ext}
 directories:
+  # buildResources 是 apps/desktop/build（图标等打包资源）
   buildResources: build
-  output: dist
+  # 产物统一出到仓库根 build/electron（已 gitignore）：与 Bun 单文件分目录，避免同名 exe 互相覆盖
+  output: ../../build/electron
 files:
   - main.mjs
   - package.json

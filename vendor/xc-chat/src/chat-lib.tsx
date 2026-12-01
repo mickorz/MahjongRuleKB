@@ -56,7 +56,9 @@ const TOKENS = `
   min-height: 0;
   font-family: "Noto Sans SC", -apple-system, "Segoe UI", sans-serif;
 }
-.chat-host { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); }
+/* 滚动：上游把滚动交给外层内容区，bundle 里没有那一层，所以 chat-host 自己滚。
+   缺 overflow-y 的症状：消息一多就不动、内容被宿主的 overflow:hidden 裁掉。 */
+.chat-host { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .chat-host * { box-sizing: border-box; }
 /* 输入框：参考项目的 .composer 是 sticky 底栏，沙盒里改成常驻块 */
 .composer-shell { position: static; display: block; padding: 0; background: transparent; }

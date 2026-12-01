@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
+import { providersPath } from "../../apps/web/src/providers-store.ts";
 
 const CSRF_HEADERS = { "content-type": "application/json", "x-rule-studio": "1" } as const;
 
@@ -28,6 +29,9 @@ describe("providers / onboarding API", () => {
   beforeEach(async () => {
     kb = join(tmpdir(), `kb-prov-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(join(kb, "documents/xiaoshan"), { recursive: true });
+    // providers.json 现在是用户级位置（~/.rule-studio 或 userData）；测试必须指到临时目录，
+    // 否则会读到开发者本机真实配置，断言全部失真
+    process.env.RULE_STUDIO_USER_DATA = join(kb, "userdata");
     server = createWorkbenchServer({ kbRoot: kb });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     const port = (server.address() as { port: number }).port;
@@ -36,6 +40,7 @@ describe("providers / onboarding API", () => {
 
   afterEach(async () => {
     await new Promise<void>((r) => server.close(() => r()));
+    delete process.env.RULE_STUDIO_USER_DATA;
     rmSync(kb, { recursive: true, force: true });
   });
 
@@ -60,7 +65,7 @@ describe("providers / onboarding API", () => {
     expect(saved.ok).toBe(true);
 
     // 完整 key 落了盘（.rule-studio 已 gitignore）
-    const onDisk = JSON.parse(readFileSync(join(kb, ".rule-studio/providers.json"), "utf8"));
+    const onDisk = JSON.parse(readFileSync(providersPath(kb), "utf8"));
     expect(onDisk.providers[0].apiKey).toBe("sk-secret-abcd");
 
     // 回显只剩末 4 位
@@ -100,7 +105,7 @@ describe("providers / onboarding API", () => {
       }),
     });
     expect(edit.status).toBe(200);
-    const onDisk = JSON.parse(readFileSync(join(kb, ".rule-studio/providers.json"), "utf8"));
+    const onDisk = JSON.parse(readFileSync(providersPath(kb), "utf8"));
     expect(onDisk.providers[0].apiKey).toBe("sk-keep-1234");
     expect(onDisk.providers[0].baseUrl).toBe("https://p1/v2");
     expect(onDisk.providers[0].models).toEqual(["m1", "m2"]);

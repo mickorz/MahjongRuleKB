@@ -3,9 +3,9 @@
 // 外部目录通过 config.json 的 workspaces 登记表引用（不拷贝）。
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { createZip, readZip, type ZipEntryInput } from "./zip.ts";
 
@@ -324,17 +324,41 @@ export function switchWorkspace(env: WorkspacesEnv, dir: string): { ok: true; ne
  * 删除工作区：库内副本连文件一起删；外部登记目录只解除登记（不动磁盘文件）。
  * 当前正在服务的工作区不允许删（先切走）。
  */
-export function deleteWorkspace(env: WorkspacesEnv, dir: string): { ok: true; removedFiles: boolean } {
+/**
+ * 删除工作区。**不物理删除**：库内副本移到 <workspacesDir>/.trash/<名字>-<时间戳>/，
+ * 误删可手工找回。历史上这里直接 rmSync，把用户主库当普通库删掉过一次（2026-11-30），
+ * 所以改成可回收 + 多重保护。
+ */
+export function deleteWorkspace(env: WorkspacesEnv, dir: string): { ok: true; removedFiles: boolean; trashPath?: string } {
   dir = resolve(dir);
   if (dir === resolve(env.currentKb)) throw new Error("不能删除当前使用中的工作区，请先切换到其他工作区");
+  if (env.templateDir && resolve(env.templateDir) === dir) {
+    throw new Error("这是新建工作区使用的内置模板来源，不能删除（换模板后再试）");
+  }
   const config = readConfig(env.userDataDir);
   const registered = registeredMap(config);
-  const inLibrary = Boolean(env.workspacesDir && dir.startsWith(resolve(env.workspacesDir)));
-  if (inLibrary) rmSync(dir, { recursive: true, force: true });
+  const libraryDir = env.workspacesDir ? resolve(env.workspacesDir) : undefined;
+  const inLibrary = Boolean(libraryDir && dir.startsWith(libraryDir));
+  let trashPath: string | undefined;
+  if (inLibrary && libraryDir) {
+    // 移入回收站而不是删除：目录名带时间戳，避免同名覆盖
+    const trashRoot = join(libraryDir, ".trash");
+    mkdirSync(trashRoot, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const baseName = basename(dir);
+    const target = join(trashRoot, baseName + "-" + stamp);
+    try {
+      renameSync(dir, target);
+      trashPath = target;
+      console.log(`[workspaces] 已移入回收站：${dir} → ${target}`);
+    } catch (e) {
+      throw new Error(`移入回收站失败（${(e as Error).message}）；未删除任何文件`);
+    }
+  }
   delete registered[dir];
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
-  return { ok: true, removedFiles: inLibrary };
+  return { ok: true, removedFiles: inLibrary, ...(trashPath ? { trashPath } : {}) };
 }
 
 /* ---------- 导出 / 导入（整包 zip） ---------- */

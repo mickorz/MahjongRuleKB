@@ -1,156 +1,138 @@
 ---
 name: release-delivery
-version: 1.1.0
-display_name: 版本交付打包
-display_name_en: Release Delivery Packaging
+version: 2.0.0
+display_name: 工作台 exe 交付
+display_name_en: Workbench EXE Delivery
 description: >
-  Package one project version into a clean delivery directory containing only source, tests and required runtime data, then prove it runs standalone. Use when handing a build to a third party, refreshing a preview directory, or re-checking a delivery folder before shipping.
+  Build the workbench as a single-file Bun exe and deliver it into a target skill's tools directory, then prove it runs from that location. Use when shipping the workbench as a callable tool, refreshing the delivered exe, or verifying a delivery landed.
 description_zh: >-
-  把一个项目版本打包成只含源码、测试与必要运行时数据的干净交付目录，验证它能独立跑起来，再在目标工程里提交并推送。适用场景：交付给第三方前、刷新预览目录、发布前复核交付物。
+  把工作台打成 Bun 单文件 exe 交付到目标 skill 的 tools 目录，并从交付位置实跑验证它能用。适用场景：把工作台当工具交付给别人、刷新已交付的 exe、确认改动有没有进到交付物里。
 description_en: >-
-  Package one project version into a clean delivery directory containing only source, tests and required runtime data, then commit and push it inside the target project. Use before handing a build to a third party, when refreshing a preview directory, or when re-checking a delivery folder before shipping.
+  Build the workbench as a single-file Bun exe, place it in a target skill's tools directory, and verify it runs from that location. Use when shipping the workbench as a callable tool, refreshing a delivered exe, or confirming a change landed in the delivered artifact.
 ---
 
-# 版本交付打包
+# 工作台 exe 交付
 
 ## Capability
 
-这个 Skill 提供「把一个版本打包成第三方可直接运行的干净目录」的能力，当用户要求交付、刷新预览目录、或复核交付物时触发。
+这个 Skill 提供「把工作台打包成单文件 exe 并交付到目标 skill 的 tools 目录，再证明交付物能跑」的能力。
 
-产出三样东西：干净的交付目录、一份实际跑过的验证结论、目标工程里已推送的提交。**没有跑过验证、或没推进目标工程就不算交付完成。**
+产出三样：目标目录里的 `rule-studio.exe` + `VERSION.txt`、一份**从目标位置实跑**的验证结论、目标工程里待提交/已推送的记录。**没有从交付位置跑过、或没进目标工程版本库，就不算交付完成。**
 
 ## When to Use
 
-- 交付给第三方 / 客户 / 外部评审之前
-- 刷新一个已存在的交付或预览目录
-- 不确定交付目录是否干净、是否还能独立运行
-- 想确认某个功能改动是否已经进到交付物里
-- 说「交付到 preview」「刷新 preview」「打一版给外面」
+- 把工作台交给别的 skill / 别的项目当工具用
+- 刷新已交付的 `rule-studio.exe`（代码改完要让对方拿到新版）
+- 怀疑对方那边的 exe 是旧版本
+- 说「交付 exe」「更新 tools 里的工具」「打一版给对方」
+
+**不再用于**：交付源码目录到 `preview/`。源码交付脚本 `scripts/deliver.mjs` 仍存在，但不属于本 Skill 的产出路径。
 
 ## Capability Boundary
 
 负责：
 
-- 按清单从当前仓库产出干净交付目录
-- 排除文档、开发沙盒、第三方参考、构建与运行产物
-- 在**交付目录里**实跑安装、测试、启动、CLI 校验
-- 在**目标工程**里提交交付物并 push
-- 报告交付清单、验证结果、提交与推送结果
+- 调 `build-desktop` 打出 Bun 单文件 exe（不做重复实现）
+- 停掉目标目录里正在运行的旧 exe（按可执行文件路径核实，不按端口/名字猜）
+- 复制到目标 `tools/rule-studio.exe`（稳定名）+ 写 `VERSION.txt`（版本/源提交/sha256）
+- **在目标目录启动该 exe** 并验证关键路由
+- 在目标工程里 add / commit（推送按用户意愿）
 
 不负责：
 
-- 改业务代码、修测试（发现失败只报告，不顺手改）
-- 在本仓库（被交付的源码工程）做 git 提交——那是开发流程的事，本 Skill 只写目标工程
-- 打 tag、发版公告
-- 删除仓库内任何文件
-- 决定交付范围（范围由项目清单定义，模糊时必须问用户）
+- 改业务代码、修测试（发现失败只报告）
+- 在本仓库提交（那是开发流程）
+- 决定目标目录（默认值写死在本 Skill，换目标用 `--target`）
+- 代码签名、发版公告、打 tag
 
 ## Inputs
 
 | 输入 | 必需 | 说明 |
 | --- | --- | --- |
-| 目标目录 | 是 | 用户指定的交付路径；未指定时读项目清单里的默认值 |
-| 交付范围 | 否 | 默认由项目清单（`scripts/deliver.mjs` 或等价 manifest）定义 |
-| 是否含派生代码 | 否 | 如含第三方派生 bundle，必须同时交许可声明（NOTICES） |
-| 提交信息 | 否 | 目标工程 commit message；未指定时用 `chore(delivery): 同步 <项目名> 交付 <YYYY-MM-DD>` |
+| 工作区根 | 是 | `RULE_STUDIO_WORKSPACE`，内嵌知识库来源；`--skip-build` 时可省 |
+| 目标目录 | 否 | 默认 `E:/WorkProjects/xc-spec-clarify/.opencode/skills/xspec-structure-diff/tools` |
+| 是否重新打包 | 否 | 默认重新打；`--skip-build` 复用 `build/bun/` 里最新的 exe |
 
-## Main Workflow
+## Outputs
 
-1. **确认目标目录。** 目标必须是**专用**目录（如 `<其他项目>/preview`）。若目标是仓库本身、仓库父目录、或任何包含 `.git` 的现有工程，停止并回报，不得写入。
+| 产物 | 位置 |
+| --- | --- |
+| 交付工具 | `<目标目录>/rule-studio.exe`（稳定名，供 skill 调用） |
+| 版本说明 | `<目标目录>/VERSION.txt`（version / source_commit / built_at / sha256 / 启动方式） |
+| 打包产物 | `build/bun/RuleStudio-<ver>-win-x64.exe`（本仓库，已 gitignore） |
 
-2. **定位清单。** 优先使用项目现有的交付脚本（本仓库：`scripts/deliver.mjs`，清单由其中的 `DIR_PREFIXES` / `ROOT_FILES` / `EXCLUDE_PREFIXES` / `RUNTIME_DATA` 定义）。
-   没有脚本时，从 `git ls-files` 派生清单，**不要把工作区整目录 rsync**（会把日志、缓存、临时产物带进交付）。
+## 主流程
 
-3. **执行打包。** 打包前先**停掉跑在目标目录上的服务进程**：用
-   `netstat -ano | grep <端口>` 找到监听进程，再用
-   `Get-CimInstance Win32_Process -Filter 'ProcessId=<pid>'` 核实命令行归属——入口文件或
-   工作目录落在目标目录里的才停。清空重建会让运行中服务的文件失效；且用户浏览器连着
-   旧进程时，会把「已修复」继续看成「未修复」。注意：多个项目的同构工作台可能占相邻端口
-   （默认 4173，被占顺延 4174/4181…），**不要按端口号想当然杀进程**，按命令行确认。验证
-   阶段拉起的 smoke 服务也要在结束后停掉，不留残留进程。清空并重建目标目录，逐个复制清单内文件。范围有歧义（含不含测试、含不含资产、含不含派生 bundle）时先问，不猜。
+```bash
+export RULE_STUDIO_WORKSPACE="E:/KBWorkspaces/mahjong"
 
-4. **补齐交付必需的「非源码」项。** 常见三类，缺一个交付就跑不起来：
-   - 运行时数据（被 gitignore 的生成产物，如 `documents/`）
-   - 启动说明（唯一允许的 md，写 Node 版本、安装、启动、常用命令）
-   - 第三方许可声明（只要有派生代码就必须有）
+# 一条命令：打包 → 停旧进程 → 复制 → 从目标位置冒烟验证
+node .pi/skills/release-delivery/scripts/deliver-exe.mjs
 
-5. **在交付目录里验证。** 必须在目标目录执行，不能在仓库里执行后声称通过：
+# 复用上次产物（只换交付，不重新打包）
+node .pi/skills/release-delivery/scripts/deliver-exe.mjs --skip-build
 
-   | 检查 | 命令 | 通过条件 |
-   | --- | --- | --- |
-   | 干净性 | `ls -a` + `find . -maxdepth 2 -type d` | 只有清单内目录；无 `.git` `node_modules` `dev-*` `docs` 等 |
-   | 依赖安装 | `npm install` | 无错误；依赖数量与预期一致 |
-   | 测试 | `npm test` | 全绿 |
-   | 类型检查 | `npm run typecheck`（若有） | 无错误 |
-   | 启动 | 起服务 + `curl` 关键路由 | 全部 2xx |
-   | CLI | 项目自带校验命令 | 输出通过 |
+# 换目标目录
+node .pi/skills/release-delivery/scripts/deliver-exe.mjs --target <目录>
+```
 
-6. **在目标工程提交并推送。** 交付物必须落到目标工程的 git 里，否则第三方拿到的目录随时可能丢。
+脚本五步：
 
-   ```bash
-   git -C <目标目录> rev-parse --show-toplevel     # 必须成功，否则不是 git 工程
-   git -C <目标工程> check-ignore -q <目标目录>     # 被 ignore 则提交为空，直接判失败
-   git -C <目标工程> add <交付目录相对路径>          # 只 add 交付目录，不 add -A
-   git -C <目标工程> commit -m "chore(delivery): 同步 <项目名> 交付 <YYYY-MM-DD>"
-   git -C <目标工程> push                            # 无 upstream 时用 push -u origin HEAD
-   ```
+1. **检查目标**：目录存在（缺则创建，父目录必须在）、在 git 工程内、未被 gitignore
+2. **打包**：调 `.pi/skills/build-desktop/scripts/build-desktop.mjs`（默认 Bun 形态）→ 取 `build/bun/` 最新 exe
+3. **停旧进程**：只停「`ExecutablePath` 落在目标目录内」的进程——不按端口号或进程名猜（同构工作台会占相邻端口）
+4. **复制 + 版本说明**：`rule-studio.exe` + `VERSION.txt`
+5. **从目标位置冒烟**：起 `rule-studio.exe --no-open --port <随机>`（数据用目标内临时目录），验证
+   `/api/onboarding`、`/workbench`、`/chat-widget/chat-lib.js`、`/api/doc/hangzhou` 全 200，然后杀掉进程并清临时数据
 
-   提交前若目标工程存在**其他**未提交改动，先报告并只提交交付路径，不连带提交别人的改动。
+然后按脚本末尾打印的命令在目标工程提交：
 
-7. **报告。** 交付路径、文件数与体积、排除项、每项检查的实际结果、目标工程 commit hash 与推送结果。任何一项未通过，明确写「未通过 + 原因」，不得用「应该没问题」代替。
+```bash
+git -C <目标工程> add <tools 相对路径>
+git -C <目标工程> commit -m "chore(tools): 同步 rule-studio.exe v<版本>"
+git -C <目标工程> push     # 用户要求推送时才推
+```
+
+## 硬性规则
+
+1. **验证必须在目标位置跑**。跑 `build/bun/` 里那份不算交付验证——两处文件的差别正是本 Skill 要排除的风险。
+2. **exe 用稳定名 `rule-studio.exe`**。带版本号的文件名会让调用方每次都要改路径；版本信息放 `VERSION.txt` 的 `version` / `sha256`。
+3. **打包不能在本 Skill 里重写**。一律调 `build-desktop`，它带环境镜像、体积校验、冒烟。
+4. **停进程只按可执行文件路径**。`netstat` 找到的端口可能是别的同构工作台；进程名可能撞名。
+5. **冒烟数据用临时目录**（`RULE_STUDIO_DATA`），绝不写用户真实数据 `%LOCALAPPDATA%/RuleStudio`。
+6. **目标目录不能是 git 仓库根或包含 `.git` 的工程根**；被 gitignore 的目录直接判失败（提交为空等于没交付）。
+7. **不 `push --force`、不替目标工程提交别人的改动**。目标工程有其它未提交改动时，只 add tools 路径。
 
 ## Verification Gate
 
-以下视同交付未完成，禁止宣称成功：
+以下视同未交付：
 
-- 只在仓库里跑测试、没在交付目录里跑
-- 页面路由返回 404（常见原因：运行时数据没打进去）
-- 交付目录里出现 `.git`、`node_modules`、日志、缓存、`dev-docs`、`docs`、`thirdparties`
-- 含第三方派生代码却没有许可声明
-- 交付目录被目标工程 `.gitignore` 忽略（提交为空、目录不会进远端）
-- 目标工程 commit 成功但 push 失败，却报告「已交付」
+- 只在 `build/bun/` 跑过，没从目标目录启动交付文件
+- `/chat-widget/chat-lib.js` 404（静态资源没进包——页面能开但组件全丢，只有单独请求才发现）
+- `/api/doc/hangzhou` 404（内嵌知识库没解出来）
+- 目标目录被 gitignore，或目标工程提交为空
+- 交付后目标目录里留下 `.smoke-data` 等临时产物
+- 报告「已交付」但目标工程没有对应 commit
 
 ## Error Policy
 
-- 验证失败：报告失败项与最小复现命令，交回用户决定，**不自行修改业务代码或删除测试**。
-- 清单与需求冲突（用户要的没在清单里）：先问，不临时扩大复制范围。
-- 复制中途失败：删除半成品目标目录后重跑，不留半写状态。
-- 不清理仓库：本流程只读仓库、只写目标目录。禁止 `rm -rf` 任何仓库内路径。
-- git 相关：不 `push --force`、不 `commit --amend` 目标工程已有提交、不在本仓库提交；push 失败（鉴权/网络/保护分支）只报告原始错误，不反复重试。
-
-## 本仓库清单（交付清单的唯一真相源）
-
-```bash
-node scripts/deliver.mjs                     # 默认输出 ../xc-spec-clarify/preview
-node scripts/deliver.mjs <目标目录>
-```
-
-清单要点：交付 `apps/ packages/ tests/ documents/<variant>/{document,quality-report,diff-warnings,changes,editorial-overrides}` + `package.json` `package-lock.json` `tsconfig.json` `vitest.config.ts` `NOTICES.md` `README-START.md`；排除 `docs/ dev-docs/ dev-examples/ thirdparties/ vendor/ .git .pi .rule-studio/ node_modules/ apps/web/src/fonts/`。
-
-验证命令：`npm install` → `npm test`（用例全绿，数量随版本变化）→ `npm run typecheck` → `PORT=4313 node apps/web/src/index.ts` 后 `curl /`、`/api/doc/hangzhou`、`/api/doc/xiaoshan`、`/gallery` → `node apps/cli/src/validate.ts`。
-
-目标工程：`E:/WorkProjects/xc-spec-clarify`（remote `origin/main`），交付目录 `preview/` 不被 ignore。提交推送：
-
-```bash
-git -C ../xc-spec-clarify add preview
-git -C ../xc-spec-clarify commit -m "chore(delivery): 同步 MahjongRuleKB 交付 <YYYY-MM-DD>"
-git -C ../xc-spec-clarify push
-```
-
-## 清单维护
-
-交付范围变化时**改 `scripts/deliver.mjs`，不改本 Skill**：四处分别是 `DIR_PREFIXES`（源码目录）、`ROOT_FILES`（根文件）、`EXCLUDE_PREFIXES`（生成资产）、`RUNTIME_DATA` + `START_DOC`（运行时数据与启动说明）。脚本基于 `git ls-files`，天然排除 gitignore 的运行产物；新增依赖子目录时不需要动本文件。
+- 打包失败（含 `EPERM: failed to move executable`）：**先查是不是有旧 exe 还在运行**占着 `build/bun/`，按路径杀掉后重跑；不要改用别的输出目录绕过。
+- 目标目录不存在且父目录也不存在：停止，回报疑似路径写错（不递归造目录）。
+- 冒烟失败：贴出 exe 的 stderr 摘要与最小复现命令，交回用户；不改业务代码。
+- 复制中途失败：删除半成品 `rule-studio.exe` 后重跑，不留半写状态。
+- 不清理本仓库：禁止 `rm -rf` 仓库内路径（`build/` 由打包脚本自己管）。
 
 ## Completion
 
 同时满足才算完成：
 
-1. 目标目录存在且只含清单内条目
-2. 交付目录内 `npm install` / `npm test` / 启动 smoke 的实际输出都通过
-3. 目标工程里已有本次交付的提交，且 `git status -sb` 显示与远端同步（无 ahead）
+1. `<目标目录>/rule-studio.exe` 存在，`VERSION.txt` 的 sha256 与文件一致
+2. 从目标目录启动该 exe，四项检查全 200，且进程已退出、无临时数据残留
+3. 目标工程已 commit（推送与否按用户要求报告实际状态）
 
 ## References
 
-- 交付实现（清单）：`scripts/deliver.mjs`
-- 交付说明文档：`README-START.md`（由脚本生成，唯一随交付的 md）
-- 许可声明：`NOTICES.md`、`thirdparties/REFERENCES.md`（`thirdparties/` 本身不进交付）
+- 打包实现：`.pi/skills/build-desktop/SKILL.md`、`references/build-flow.md`（两种形态、失败诊断）
+- 交付脚本：`scripts/deliver-exe.mjs`
+- 目标工程：`E:/WorkProjects/xc-spec-clarify`（branch `main`），交付路径 `.opencode/skills/xspec-structure-diff/tools`（未被 ignore，已在版本库内）
+- 旧源码交付脚本（本 Skill 不再走）：`scripts/deliver.mjs`

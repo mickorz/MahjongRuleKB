@@ -24,6 +24,8 @@ const headingOf = (line: string): { level: number; text: string } | null => {
 };
 const isFence = (line: string): boolean => /^```/.test(line.trim());
 const bulletOf = (line: string): string | null => /^\s*[-*]\s+(.*)$/.exec(line)?.[1] ?? null;
+/** 有序列表：模型几乎每次都用 "1. xxx" 分点，缺这条会把列表渲染成一堆普通段落 */
+const orderedOf = (line: string): string | null => /^\s*\d+[.)]\s+(.*)$/.exec(line)?.[1] ?? null;
 
 function cellsOf(row: string): string[] {
   return row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
@@ -42,14 +44,22 @@ function tableToHtml(rows: readonly string[]): string {
 function toHtml(text: string): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
-  let listOpen = false;
+  let listTag: "ul" | "ol" | null = null; // 当前打开的列表类型（null = 无）
   let inFence = false;
 
   const closeList = () => {
-    if (listOpen) {
-      out.push("</ul>");
-      listOpen = false;
+    if (listTag) {
+      out.push("</" + listTag + ">");
+      listTag = null;
     }
+  };
+
+  /** 打开/切换列表：类型变了要先关上一个 */
+  const openList = (tag: "ul" | "ol") => {
+    if (listTag === tag) return;
+    closeList();
+    out.push("<" + tag + ">");
+    listTag = tag;
   };
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -93,11 +103,15 @@ function toHtml(text: string): string {
 
     const bullet = bulletOf(line);
     if (bullet !== null) {
-      if (!listOpen) {
-        out.push("<ul>");
-        listOpen = true;
-      }
+      openList("ul");
       out.push("<li>" + inline(bullet) + "</li>");
+      continue;
+    }
+
+    const ordered = orderedOf(line);
+    if (ordered !== null) {
+      openList("ol");
+      out.push("<li>" + inline(ordered) + "</li>");
       continue;
     }
 

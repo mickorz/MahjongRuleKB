@@ -90,3 +90,12 @@ node vendor/xc-chat/build.mjs     # patch 幂等，重复执行安全
 - API：`GET/POST /api/providers`（POST 需 CSRF 头）、`POST /api/providers/test`（测试连接 + 模型发现）
 - apiKey 永不回显完整值（脱敏为末 4 位）；前端编辑时留空 = 服务端沿用已存 key
 - 保存成功会自动把 `<kb>/.rule-studio/onboarding.json` 置为 `completed`（首次引导完成）
+
+## 两处本地修正（2026-11-30）
+
+| 问题 | 根因 | 修法 |
+|---|---|---|
+| 聊天框不能滚动，消息多了被裁 | 上游把滚动交给外层内容区（`.chat-host` 只 `overflow: visible`），bundle 里没有那一层，宿主的 `.asst-widget{overflow:hidden}` 直接把溢出内容裁掉 | TOKENS 里给 `.chat-host` 加 `overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain`（它自己当滚动容器） |
+| 有序列表不渲染，`1. 2. 3.` 变成一堆普通段落 | `stub-markdown.tsx` 只认无序列表（`-`/`*`），漏了有序列表（`\d+.`） | 加 `orderedOf()`，`toHtml` 的列表状态从 `listOpen: boolean` 改成 `listTag: "ul" \| "ol" \| null`（类型切换时先关上一个） |
+
+改完必须重跑 `node vendor/xc-chat/build.mjs` 才生效——bundle 是产物，源码改动不会自动反映。

@@ -1,7 +1,8 @@
 // providers.json 与 onboarding.json 的磁盘读写（工作台侧唯一入口）
 // 分层约束：解析纯函数在 studio-runtime/generate/providers.ts；磁盘 I/O 只允许在 apps/web
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 import {
   maskApiKey,
@@ -15,16 +16,28 @@ import {
 export const ONBOARDING_PATH = ".rule-studio/onboarding.json";
 export type OnboardingStatus = "pending" | "completed" | "skipped";
 
+/**
+ * providers.json 位置：**用户级固定位置**，与工作区无关。
+ * - 桌面端 / 设了 RULE_STUDIO_USER_DATA：<userData>/providers.json
+ * - 浏览器直启：<用户主目录>/.rule-studio/providers.json
+ * 理由：API key 属于「这个人」，不属于某个知识库；放工作区里会导致切工作区就丢配置
+ * （实测踩过：切换后聊天直接 503，因为新工作区没有 providers.json）。
+ */
+export function providersPath(_kbRoot: string): string {
+  const userData = process.env.RULE_STUDIO_USER_DATA;
+  return userData ? join(userData, "providers.json") : join(homedir(), ".rule-studio", "providers.json");
+}
+
 export function loadProvidersRaw(kbRoot: string): ProvidersFile | undefined {
-  const file = join(kbRoot, ".rule-studio", "providers.json");
+  const file = providersPath(kbRoot);
   if (!existsSync(file)) return undefined;
   return parseProvidersFile(readFileSync(file, "utf8"));
 }
 
 export function saveProvidersRaw(kbRoot: string, file: ProvidersFile): void {
-  const dir = join(kbRoot, ".rule-studio");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "providers.json"), serializeProvidersFile(file), "utf8");
+  const target = providersPath(kbRoot);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, serializeProvidersFile(file), "utf8");
 }
 
 /** GET 视图：apiKey 脱敏为末 4 位，完整值不出服务端 */
