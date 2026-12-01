@@ -17,7 +17,7 @@ import {
 } from "../../../packages/studio-runtime/src/pipeline/extraction.ts";
 import type { ExtractionBatch } from "../../../packages/kb-domain/src/contracts/requirement.ts";
 import { createChatClient, resolveChatModel, ChatModelUnavailable } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
-import { matchScore } from "./intake-tools.ts";
+import { configMatchScore, matchScore } from "./intake-tools.ts";
 import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 /**
@@ -40,6 +40,27 @@ function candidatesForChunk(
     .slice(0, limit)
     .map(({ id, name }) => ({ id, name }));
 }
+
+/**
+ * 本段的候选基座配置（config.yaml 里的参数项）。
+ *
+ * 必须单独给模型：只给规则卡时，模型会把「8 局」这种参数塞给名字里
+ * 带「局」的规则卡（实际发生过：8 局 → 吃 HJ-R-CHI）。
+ * 配置项数量有限（26 个），命中即全给，不做截断。
+ */
+function candidatesConfigsForChunk(
+  kbRoot: string,
+  content: string,
+): Array<{ id: string; name: string; value?: unknown }> {
+  const snap = buildSnapshot("hangzhou", { root: kbRoot });
+  if (!snap.ok) return [];
+  const all = [...snap.data.configs.values()].map((c) => ({ id: c.id, name: c.name, value: c.value }));
+  const hits = all.filter((c) => configMatchScore(content, c.name, c.value) > 0);
+  // 一段里没提到任何配置词时也给全量：模型靠「杭州取值」判断沿用还是修改
+  return (hits.length > 0 ? hits : all).slice(0, 30);
+}
+
+
 
 export interface ExtractionRunInput {
   kbRoot: string;
@@ -73,6 +94,8 @@ export type ExtractionProgressEvent =
       chars: number;
       /** 候选基座卡：带名称，日志里要能读懂而不只是一串 ID */
       candidates: Array<{ id: string; name: string }>;
+      /** 候选基座配置（含杭州取值） */
+      configs: Array<{ id: string; name: string; value?: unknown }>;
       /** 本段原文前 200 字，便于核对切块是否合理 */
       preview: string;
     }
@@ -152,6 +175,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   for (const [chunkIndex, chunk] of limited.entries()) {
     // 候选基座卡：显式传入优先，否则按本段内容现匹配
     const candidates = input.candidateBaseRules ?? candidatesForChunk(input.kbRoot, chunk.content);
+    const configCandidates = candidatesConfigsForChunk(input.kbRoot, chunk.content);
     usedCandidates.push({ chunk: usedCandidates.length, ids: candidates.map((c) => c.id) });
     emit({
       type: "chunk_start",
@@ -160,6 +184,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
       headingPath: chunk.headingPath,
       chars: chunk.content.length,
       candidates: candidates.map((c) => ({ id: c.id, name: c.name })),
+      configs: configCandidates.map((c) => ({ id: c.id, name: c.name, value: c.value })),
       preview: chunk.content.slice(0, 200).replace(/\s+/g, " ").trim(),
     });
     const chunkStartedAt = Date.now();
@@ -169,6 +194,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
       sourceRecordId: input.sourceRecordId,
       chunk,
       ...(candidates.length > 0 ? { candidateBaseRules: candidates } : {}),
+      ...(configCandidates.length > 0 ? { candidateConfigs: configCandidates } : {}),
     });
     // 直接走 client.chat：这里不需要工具调用，也不需要流式
     let raw = "";

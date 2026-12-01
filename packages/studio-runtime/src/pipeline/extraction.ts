@@ -94,26 +94,39 @@ export function buildExtractionPrompt(input: {
   chunk: SourceChunk;
   /** 候选基座卡（来自 Intake Tools 的先验匹配，可为空） */
   candidateBaseRules?: Array<{ id: string; name: string }>;
+  /** 候选基座配置（config.yaml 里的参数项，与规则卡严格分开） */
+  candidateConfigs?: Array<{ id: string; name: string; value?: unknown }>;
 }): { system: string; user: string } {
-  const { variant, changeId, sourceRecordId, chunk, candidateBaseRules = [] } = input;
+  const { variant, changeId, sourceRecordId, chunk, candidateBaseRules = [], candidateConfigs = [] } = input;
   const system = [
     "你是麻将玩法规则的结构化提取器。",
     "任务：把给定原文段落拆成「原子需求」——一条需求只表达一件事。",
     "硬性要求：",
     "1. 只输出 JSON 数组，不要任何解释文字；每条字段见下。",
     "2. 每条必须带证据：heading_path（标题路径）、line_range（行号闭区间）、excerpt（≤200 字原文片段）。",
-    "3. base_rule_refs 只能从候选清单里选；没有候选就留空数组，禁止编造 ID。",
+    "3. base_rule_refs 只能从候选规则卡里选；base_config_refs 只能从候选配置里选。两类不得混用，没有候选就留空数组，禁止编造 ID。",
     "4. 原文没写的不要补；不确定的 change_intent 填 unknown，confidence 如实给低分。",
     "5. category 取值：rule / config / formula / settlement / timing / ui。",
+    "5a. category=config 表示这是参数取值（底分、局数、封顶、是否开启某机制等），" +
+      "必须填 base_config_refs 而不是 base_rule_refs；判不清是否参数时按 rule 处理。",
     "6. change_intent 取值：inherit / modify / add / not_applicable / unknown。",
     "7. confidence < 0.5 的条目必须把 change_intent 标为 unknown（后续会转成拷问问题）。",
     "",
-    "字段：requirement_id（自定义唯一串）、statement、category、change_intent、base_rule_refs、slots_hint、confidence、evidence。",
+    "字段：requirement_id（自定义唯一串）、statement、category、change_intent、base_rule_refs、base_config_refs、slots_hint、confidence、evidence。",
   ].join("\n");
 
-  const candidates = candidateBaseRules.length > 0
-    ? `\n候选基座卡（只能从这里选 base_rule_refs）：\n${candidateBaseRules.map((r) => `- ${r.id} ${r.name}`).join("\n")}\n`
-    : "\n没有候选基座卡：base_rule_refs 必须为空数组。\n";
+  const ruleLines = candidateBaseRules.length > 0
+    ? `\n候选规则卡（只能从这里选 base_rule_refs）：\n${candidateBaseRules.map((r) => `- ${r.id} ${r.name}`).join("\n")}\n`
+    : "\n没有候选规则卡：base_rule_refs 必须为空数组。\n";
+
+  // 配置必须单独给：只给规则卡时，模型会把「8 局」这种参数硬塞给名字里带「局」的规则卡
+  const configLines = candidateConfigs.length > 0
+    ? `\n候选配置项（只能从这里选 base_config_refs；「杭州取值」供判断是沿用还是修改）：\n${candidateConfigs
+        .map((c) => `- ${c.id} ${c.name} = ${c.value === undefined ? "（未定义）" : JSON.stringify(c.value)}`)
+        .join("\n")}\n`
+    : "\n没有候选配置项：base_config_refs 必须为空数组。\n";
+
+  const candidates = ruleLines + configLines;
 
   const user = [
     `变体：${variant}`,

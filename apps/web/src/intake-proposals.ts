@@ -18,7 +18,7 @@
 import { readExtraction } from "./extraction-runner.ts";
 import { answerKeyOf, readAnswers, type IntakeAnswers } from "./intake-progress.ts";
 import { createProposalRecord } from "./proposals-api.ts";
-import { matchScore } from "./intake-tools.ts";
+import { configMatchScore, matchScore } from "./intake-tools.ts";
 import { slotDefinitions } from "../../../packages/schema/src/slot-definitions.ts";
 import type { RuleType } from "../../../packages/schema/src/rule.ts";
 import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
@@ -231,9 +231,27 @@ function ruleIdFor(variant: string, baseRef: string | undefined, index: number, 
  * 导致「沿用杭州」无处落地。这里按需求陈述去匹配杭州基座卡。
  * 匹配分数低于阈值就当没匹配到（宁可让人补，也不猜）。
  */
-function resolveBaseRef(kbRoot: string, statement: string): string | undefined {
+/**
+ * 给需求找杭州基座：配置类只找配置，其余只找规则卡。
+ *
+ * 两类严格分开是硬约束——混着找会出真错：配置「8 局」曾被匹配到
+ * 规则卡「吃」（HJ-R-CHI），因为规则卡的名称/正文打分对短配置名毫无意义。
+ * 宁可返回 undefined（界面显示「基座未定义」），也不拿相似名称凑数。
+ */
+function resolveBaseRef(kbRoot: string, statement: string, category: string): string | undefined {
   const snap = buildSnapshot("hangzhou", { root: kbRoot });
   if (!snap.ok) return undefined;
+
+  if (category === "config") {
+    let bestConfig: { id: string; score: number } | undefined;
+    for (const record of snap.data.configs.values()) {
+      const score = configMatchScore(statement, record.name, record.value);
+      if (!bestConfig || score > bestConfig.score) bestConfig = { id: record.id, score };
+    }
+    // 阈值 0.6：至少名称命中两个字，或名称+取值同时命中
+    return bestConfig && bestConfig.score >= 0.6 ? bestConfig.id : undefined;
+  }
+
   let best: { id: string; score: number } | undefined;
   for (const record of snap.data.rules.values()) {
     const score = matchScore(statement, record);
@@ -271,8 +289,10 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
 
     // 提取阶段没匹配到基座卡时，这里按陈述补一次（只对需要基座的操作）
     const needsBase = action === "inherit" || action === "modify";
-    let baseRef: string | undefined = req.base_rule_refs[0];
-    if (!baseRef && needsBase) baseRef = resolveBaseRef(kbRoot, req.statement);
+    // 配置类需求忽略模型给的 base_rule_refs：模型手上只有规则卡清单，
+    // 硬挑出来的多半是错的（8 局 → 吃）。改用配置匹配重算。
+    let baseRef: string | undefined = req.category === "config" ? undefined : req.base_rule_refs[0];
+    if (!baseRef && needsBase) baseRef = resolveBaseRef(kbRoot, req.statement, req.category);
     const anchor = req.evidence_anchor;
     const evidence = {
       requirement_id: req.requirement_id,

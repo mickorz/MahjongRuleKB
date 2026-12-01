@@ -181,6 +181,7 @@ import { defaultModelKey, listProviderModels, providersFileInputSchema } from ".
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
 import { buildSnapshot, searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
+import { configMatchScore } from "./intake-tools.ts";
 
 const variantPattern = /^[a-z][a-z0-9-]*$/;
 /** 请求体里的 model key：provider/model-id（modelId 里允许出现点号与斜杠，如 a/b/c） */
@@ -417,18 +418,51 @@ function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string,
 }
 
 /**
+ * 给配置类需求补上 base_config_refs。
+ *
+ * 提取阶段的候选清单以前只有规则卡，模型拿不到配置就只能硬塞
+ * （「8 局」→「吃 HJ-R-CHI」）。这里按陈述重新匹配配置项，
+ * 匹配不上就留空（界面显示「杭州未定义该配置项」），不拿相似名称凑数。
+ * 只影响响应，不改磁盘上的产物。
+ */
+function fillConfigRefs(
+  kbRoot: string,
+  requirements: Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  const snap = buildSnapshot("hangzhou", { root: kbRoot });
+  if (!snap.ok) return requirements;
+  const configs = [...snap.data.configs.values()];
+  return requirements.map((req) => {
+    if (req.category !== "config") return req;
+    const statement = typeof req.statement === "string" ? req.statement : "";
+    let best: { id: string; score: number } | undefined;
+    for (const cfg of configs) {
+      const score = configMatchScore(statement, cfg.name, cfg.value);
+      if (!best || score > best.score) best = { id: cfg.id, score };
+    }
+    const matched = best && best.score >= 0.6 ? [best.id] : [];
+    // 无论匹配与否都清掉 base_rule_refs：配置不该指向规则卡
+    return { ...req, base_config_refs: matched, base_rule_refs: [] };
+  });
+}
+
+/**
  * 杭州基座卡的 ID → 中文名。
  *
  * 第 3 步要让人看懂「这条需求对应杭州哪张卡」，只给 HJ-K-GANGPIAO
  * 这种 ID 等于没给。规则卡数量有限（62 张），每次请求现算也够快；
  * 失败时返回空表，界面退回只显示 ID。
  */
-function baseRuleTitles(kbRoot: string): Record<string, string> {
+function baseRuleTitles(kbRoot: string): Record<string, { name: string; value?: unknown; kind: "rule" | "config" }> {
   try {
     const snap = buildSnapshot("hangzhou", { root: kbRoot });
     if (!snap.ok) return {};
-    const out: Record<string, string> = {};
-    for (const rule of snap.data.rules.values()) out[rule.meta.id] = rule.meta.name;
+    const out: Record<string, { name: string; value?: unknown; kind: "rule" | "config" }> = {};
+    for (const rule of snap.data.rules.values()) out[rule.meta.id] = { name: rule.meta.name, kind: "rule" };
+    // 配置项也要给：界面要显示「局数 = 8」这种可读对照，只给 ID 等于没给
+    for (const cfg of snap.data.configs.values()) {
+      out[cfg.id] = { name: cfg.name, value: cfg.value, kind: "config" };
+    }
     return out;
   } catch {
     return {};
@@ -618,7 +652,12 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       // 必须带上已保存的回答：第 3 步靠它回显「哪几条已经处理过」，
       // 少了这个字段刷新后全部显示成未答，用户会以为作答丢了。
       const answers = readAnswers(kbRoot, data.change_id ?? "CHG-001");
-      return json(res, 200, { ...data, answers, base_rule_titles: baseRuleTitles(kbRoot) });
+      return json(res, 200, {
+        ...data,
+        answers,
+        base_rule_titles: baseRuleTitles(kbRoot),
+        batch: { ...data.batch, requirements: fillConfigRefs(kbRoot, data.batch.requirements ?? []) },
+      });
     }
     if (route.kind === "gallery") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));

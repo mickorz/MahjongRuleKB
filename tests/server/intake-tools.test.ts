@@ -135,3 +135,24 @@ describe("Intake 工具", () => {
     expect(files[0]!.path).toBe("rulebook/sources/tonglu/CHG-001-rules.md");
   });
 });
+
+describe("Batch 2：配置项匹配与规则卡严格分离", () => {
+  it("配置名短、取值带单位时仍能命中正确配置", async () => {
+    const { configMatchScore } = await import("../../apps/web/src/intake-tools.ts");
+    expect(configMatchScore("配置项包括 8 局。", "局数", 8)).toBeGreaterThanOrEqual(0.6);
+    expect(configMatchScore("配置项包括底分 1。", "底分", 1)).toBeGreaterThanOrEqual(0.6);
+    expect(configMatchScore("配置项包括无封顶。", "封顶", "none")).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it("数值不按子串命中：200 不能匹配 20", async () => {
+    const { configMatchScore } = await import("../../apps/web/src/intake-tools.ts");
+    // 「拖底 200」曾因 "200" 含 "20" 被匹配到「流局留底张数=20」
+    expect(configMatchScore("配置项包括拖底 200。", "流局留底张数", 20)).toBeLessThan(0.6);
+  });
+
+  it("杭州没有该配置时不凑数（返回低分，调用方判未定义）", async () => {
+    const { configMatchScore } = await import("../../apps/web/src/intake-tools.ts");
+    expect(configMatchScore("配置项包括拖底 200。", "底分", 1)).toBeLessThan(0.6);
+    expect(configMatchScore("配置项包括软跟固定开。", "三摊承包", "enabled")).toBeLessThan(0.6);
+  });
+});

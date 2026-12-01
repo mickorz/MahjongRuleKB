@@ -836,10 +836,21 @@ ${fontLink}
       var req = (q.requirement_ids || []).map(function (id) { return confirmReqs[id]; }).filter(Boolean)[0];
       var statement = req ? req.statement : q.question;
       var reqId = req ? req.requirement_id : (q.requirement_ids || [])[0] || "";
-      var refs = req && req.base_rule_refs ? req.base_rule_refs : [];
+      // 配置类看 base_config_refs，其余看 base_rule_refs：两类不混用
+      var isConfig = req && req.category === "config";
+      var refs = req ? (isConfig ? (req.base_config_refs || []) : (req.base_rule_refs || [])) : [];
+      if (isConfig && !refs.length && req && req.base_rule_refs && req.base_rule_refs.length) {
+        // 提取阶段误填到规则卡上的配置 ID：界面不采信，提示未定义
+        refs = [];
+      }
       var baseText = refs.length
-        ? refs.map(function (r) { return (ruleTitles[r] || "") + "（" + r + "）"; }).join("、")
-        : "杭州没有对应规则";
+        ? refs.map(function (r) {
+            var info = ruleTitles[r];
+            if (!info) return r;
+            var v = info.kind === "config" && info.value !== undefined ? " = " + JSON.stringify(info.value) : "";
+            return info.name + v + "（" + r + "）";
+          }).join("、")
+        : (isConfig ? "杭州未定义该配置项" : "杭州没有对应规则");
       var ev = req && req.evidence_anchor ? req.evidence_anchor : null;
       var evText = ev
         ? (ev.heading_path || []).join(" > ") + (ev.line_range ? " · 第 " + ev.line_range[0] + "-" + ev.line_range[1] + " 行" : "")
