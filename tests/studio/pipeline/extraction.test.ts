@@ -316,6 +316,34 @@ describe("M4：提取 → 拷问串联", () => {
     expect(buildInterviewQuestions(batch)).toEqual([]);
   });
 
+  it("同一段落的多条需求聚成一道题（一张表格不拆成十几问）", () => {
+    const items = Array.from({ length: 4 }, (_, i) => ({
+      statement: `同一表格行的第 ${i} 个取值`,
+      category: "config" as const,
+      change_intent: "unknown" as const,
+      confidence: 0.3,
+      evidence: { line_range: [5, 5] as [number, number], heading_path: ["配置表"] },
+    }));
+    const { batch } = assembleBatch({ ...base, items });
+    const qs = buildInterviewQuestions(batch);
+    expect(qs).toHaveLength(1);
+    expect(qs[0]!.requirement_ids).toHaveLength(4);
+  });
+
+  it("不同段落分开出题", () => {
+    const items = [5, 9].flatMap((line) =>
+      Array.from({ length: 2 }, (_, i) => ({
+        statement: `第 ${line} 行的第 ${i} 个取值`,
+        category: "config" as const,
+        change_intent: "unknown" as const,
+        confidence: 0.3,
+        evidence: { line_range: [line, line] as [number, number], heading_path: ["表"] },
+      })),
+    );
+    const { batch } = assembleBatch({ ...base, items });
+    expect(buildInterviewQuestions(batch)).toHaveLength(2);
+  });
+
   it("maxQuestions 限制数量", () => {
     const items = Array.from({ length: 10 }, (_, i) => ({
       statement: `不确定的需求内容第 ${i} 条`,

@@ -116,7 +116,7 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
       const total = data.questions.length;
       if (total === 0) return { done: true, summary: "没有问题需要确认" };
       const answers = readAnswers(kbRoot, data.change_id ?? "CHG-001");
-      const settled = data.questions.filter((_, index) => answers[String(index)]).length;
+      const settled = data.questions.filter((q, index) => answers[answerKeyOf(q, index)]).length;
       return { done: settled >= total, summary: `${settled} / ${total} 已处理` };
     }
     case "requirements": {
@@ -218,11 +218,26 @@ export function readAnswers(kbRoot: string, changeId: string): IntakeAnswers {
   }
 }
 
-/** 写入一条回答（按问题索引），原子替换整份文件 */
-export function writeAnswer(kbRoot: string, changeId: string, index: number, answer: IntakeAnswer): IntakeAnswers {
+/**
+ * 问题答案的稳定键。
+ *
+ * 不能用「问题在数组里的下标」当键：重新提取后问题会重排（聚类、增删），
+ * 已作答的答案就会错位到别的问题上——看起来像是答错了题。
+ * 用关联需求 ID（取第一个）作键，只要需求不变，答案就跟着需求走。
+ * 无关联需求的问题（范围确认类）退回到题目文本前缀。
+ */
+export function answerKeyOf(question: { requirement_ids?: string[]; question?: string }, index: number): string {
+  const first = question.requirement_ids?.[0];
+  if (first) return first;
+  const text = (question.question ?? "").slice(0, 24);
+  return text ? `q:${text}` : `idx:${index}`;
+}
+
+/** 写入一条回答（按稳定键），原子替换整份文件 */
+export function writeAnswer(kbRoot: string, changeId: string, key: string, answer: IntakeAnswer): IntakeAnswers {
   const file = answersPath(kbRoot, changeId);
   const current = readAnswers(kbRoot, changeId);
-  const next = { ...current, [String(index)]: answer };
+  const next = { ...current, [key]: answer };
   mkdirSync(join(kbRoot, ".rule-studio", "changes", "active", changeId), { recursive: true });
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf8");

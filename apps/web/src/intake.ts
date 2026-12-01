@@ -96,7 +96,7 @@ export function intakeHtml(options: IntakePageOptions): string {
       <div id="analysis" style="margin-top:16px"></div>
       <div id="progress" style="margin-top:14px"></div>
       <div id="detail" class="det"></div>`,
-    confirm: `<div id="confirm-progress" class="muted" style="margin-bottom:10px"></div><div id="questions"></div>`,
+    confirm: `<div id="confirm-progress" class="muted" style="margin-bottom:10px"></div><div id="confirm-bulk" class="row" style="margin-bottom:14px;gap:8px"></div><div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
     proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
         <button class="btn gold" id="generate">按确认结论生成提案</button>
@@ -339,9 +339,17 @@ ${fontLink}
     return out;
   };
 
-  function markAnswered(index, label, skipped) {
+  // 答案键：与 intake-progress.ts 的 answerKeyOf 同规则
+  function answerKeyOf(q, index) {
+    var first = (q.requirement_ids || [])[0];
+    if (first) return first;
+    var text = String(q.question || "").slice(0, 24);
+    return text ? "q:" + text : "idx:" + index;
+  }
+
+  function markAnswered(key, label, skipped) {
     return api("/api/variant/" + encodeURIComponent(VARIANT) + "/intake/answer", {
-      index: index, choice: skipped ? "" : label, skipped: !!skipped,
+      key: key, choice: skipped ? "" : label, skipped: !!skipped,
     }).then(function (res) {
       if (!res.ok) { toast("保存失败：" + (res.data.message || res.data.error || res.status)); return false; }
       toast(skipped ? "已跳过该问题" : "已记录：" + label);
@@ -667,6 +675,49 @@ ${fontLink}
       }
     };
 
+    /** 批量：一次处理掉所有未答问题（问题多了逐个点不现实） */
+    var renderBulk = function () {
+      var bar = el("confirm-bulk");
+      if (!bar) return;
+      var total = confirmQuestions.length;
+      var left = confirmQuestions.filter(function (q, qi) { return !confirmAnswers[answerKeyOf(q, qi)]; });
+      if (!left.length) { bar.innerHTML = ""; return; }
+      bar.innerHTML =
+        '<button class="btn" id="bulk-inherit" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部沿用杭州</button>" +
+        '<button class="btn" id="bulk-skip" style="padding:4px 12px;font-size:12px">其余 ' + left.length + " 条全部跳过</button>" +
+        '<span class="muted" style="font-size:12px">批量只影响还没答的 ' + left.length + " 条</span>";
+      var doBulk = function (choice, skipped) {
+        var pending = left.slice();
+        var i = 0;
+        var step = function () {
+          if (i >= pending.length) {
+            toast("已批量处理 " + pending.length + " 条");
+            renderConfirmProgress();
+            syncFooterNext();
+            renderBulk();
+            return;
+          }
+          var q = pending[i];
+          var qi = confirmQuestions.indexOf(q);
+          var key = answerKeyOf(q, qi);
+          markAnswered(key, choice, skipped).then(function (ok) {
+            if (ok) {
+              confirmAnswers[key] = { choice: choice, skipped: skipped };
+              var card = document.querySelector('[data-key="' + encodeURIComponent(key) + '"]');
+              if (card) card.classList.add("done");
+            }
+            i++;
+            step();
+          });
+        };
+        step();
+      };
+      var bi = el("bulk-inherit");
+      if (bi) bi.addEventListener("click", function () { doBulk("沿用杭州", false); });
+      var bs = el("bulk-skip");
+      if (bs) bs.addEventListener("click", function () { doBulk("", true); });
+    };
+
     var renderConfirmProgress = function () {
       var box = el("confirm-progress");
       if (!box) return;
@@ -698,51 +749,59 @@ ${fontLink}
       }
 
       box.innerHTML = questions.map(function (q, qi) {
-        var picked = answers[String(qi)];
+        var key = answerKeyOf(q, qi);
+        var picked = answers[key];
         var cls = "q" + (picked ? " done" : "");
         var badge = picked ? '<span class="pill ok">' + (picked.skipped ? "已跳过" : picked.choice) + "</span>" : "";
         var opts = (q.options || []).map(function (o) {
           var on = picked && !picked.skipped && picked.choice === o.label ? " on" : "";
-          return '<button class="q-opt' + on + '" data-q="' + qi + '" data-label="' + encodeURIComponent(o.label) + '">' +
+          return '<button class="q-opt' + on + '" data-q="' + encodeURIComponent(key) + '" data-label="' + encodeURIComponent(o.label) + '">' +
             o.label + (o.description ? '<span class="d">' + o.description + "</span>" : "") + "</button>";
         }).join("");
-        return '<div class="' + cls + '" data-qi="' + qi + '">' +
+        var ids = (q.requirement_ids || []);
+        var idsLine = ids.length
+          ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
+          : "";
+        return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
           (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
-          '<div class="q-title">' + q.question + "</div>" +
+          '<div class="q-title">' + q.question + "</div>" + idsLine +
           '<div class="q-opts">' + opts + "</div>" +
-          '<div class="q-actions"><button class="btn" data-skip="' + qi + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
+          '<div class="q-actions"><button class="btn" data-skip="' + encodeURIComponent(key) + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
         "</div>";
       }).join("");
 
       renderConfirmProgress();
       syncFooterNext();
+      renderBulk();
 
       box.querySelectorAll(".q-opt").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          var qi = Number(btn.getAttribute("data-q"));
+          var key = decodeURIComponent(btn.getAttribute("data-q"));
           var label = decodeURIComponent(btn.getAttribute("data-label"));
-          markAnswered(qi, label, false).then(function (ok) {
+          markAnswered(key, label, false).then(function (ok) {
             if (!ok) return;
             var card = btn.closest(".q");
             card.querySelectorAll(".q-opt").forEach(function (b) { b.classList.remove("on"); });
             btn.classList.add("on");
             card.classList.add("done");
-            confirmAnswers[String(qi)] = { choice: label, skipped: false };
+            confirmAnswers[key] = { choice: label, skipped: false };
             renderConfirmProgress();
             syncFooterNext();
+            renderBulk();
           });
         });
       });
       box.querySelectorAll("[data-skip]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          var qi = Number(btn.getAttribute("data-skip"));
-          markAnswered(qi, "", true).then(function (ok) {
+          var key = decodeURIComponent(btn.getAttribute("data-skip"));
+          markAnswered(key, "", true).then(function (ok) {
             if (!ok) return;
             var card = btn.closest(".q");
             card.classList.add("done");
-            confirmAnswers[String(qi)] = { choice: "", skipped: true };
+            confirmAnswers[key] = { choice: "", skipped: true };
             renderConfirmProgress();
             syncFooterNext();
+            renderBulk();
           });
         });
       });
@@ -773,7 +832,10 @@ ${fontLink}
         var list = (res.data.proposals || []).filter(function (p) {
           return p.target_variant === VARIANT && (p.status === "ready" || p.status === "approved" || p.status === "applied");
         });
-        if (!list.length) { box.innerHTML = '<p class="empty">还没有规则卡提案。提案由确认结论生成（该链路接入中）</p>'; return; }
+        if (!list.length) {
+          box.innerHTML = '<p class="empty">还没有生成过提案。先看下方「生成计划」——确认结论里需要新提案的条目会列在那里，点「生成提案」即可。</p>';
+          return;
+        }
         box.innerHTML = list.map(function (p) {
           var action = p.status === "ready"
             ? '<button class="btn" data-approve="' + p.id + '" style="padding:4px 12px;font-size:12px">批准</button>' +
@@ -871,7 +933,10 @@ ${fontLink}
         var plan = res.data;
         var items = plan.items || [];
         var skipped = plan.skipped || [];
-        if (!items.length && !skipped.length) { box.innerHTML = '<p class="empty">没有可生成的条目</p>'; return; }
+        if (!items.length && !skipped.length) {
+          box.innerHTML = '<p class="empty">第 2 步还没有提取出需求，请先回到「AI 拆解」。</p>';
+          return;
+        }
         var rows = items.map(function (i) {
           var why = i.blocked
             ? '<span class="pill" style="background:#FDECEA;color:#A34A3C">待补：' + i.blocked + "</span>"
@@ -887,16 +952,37 @@ ${fontLink}
           return '<div class="item" style="opacity:.65"><div>' + i.statement + "</div>" +
             '<div class="meta">' + i.requirement_id + " · " + (i.blocked || "不生成") + "</div></div>";
         }).join("");
+        // 把「不生成」拆开：未处理 / 沿用无需提案 / 其他阻塞。
+        // 只说「当前没有可直接生成的条目」等于不说原因，人会以为是坏了。
+        var unanswered = 0, noNeed = 0, otherBlocked = 0;
+        skipped.forEach(function (i) {
+          var b = i.blocked || "";
+          if (b.indexOf("还没有在") === 0) unanswered++;
+          else if (b.indexOf("无需生成提案") >= 0) noNeed++;
+          else otherBlocked++;
+        });
         box.innerHTML =
           '<div class="stats" style="margin-bottom:12px">' +
             '<span class="stat"><b>' + plan.generatable + "</b>可生成</span>" +
-            '<span class="stat"><b>' + items.filter(function (i) { return i.blocked; }).length + "</b>待补正文</span>" +
-            '<span class="stat"><b>' + skipped.length + "</b>不生成</span>" +
+            (unanswered ? '<span class="stat" style="color:#A34A3C"><b>' + unanswered + "</b>还没确认</span>" : "") +
+            (noNeed ? '<span class="stat"><b>' + noNeed + "</b>沿用无需提案</span>" : "") +
+            (otherBlocked ? '<span class="stat"><b>' + otherBlocked + "</b>其他原因</span>" : "") +
           "</div>" + rows +
           (skipRows ? '<div class="muted" style="margin:14px 0 6px">不生成提案的条目</div>' + skipRows : "");
-        el("generate-hint").textContent = plan.generatable > 0
-          ? "将生成 " + plan.generatable + " 条提案"
-          : "当前没有可直接生成的条目";
+
+        if (plan.generatable > 0) {
+          el("generate-hint").textContent = "将生成 " + plan.generatable + " 条提案";
+        } else if (unanswered > 0) {
+          el("generate-hint").innerHTML =
+            "还有 <b>" + unanswered + "</b> 条没在第 3 步确认，" +
+            '<a href="/intake/confirm?v=' + encodeURIComponent(VARIANT) + '">去处理</a>' +
+            (noNeed ? "；另有 " + noNeed + " 条沿用杭州，无需提案" : "");
+        } else if (noNeed > 0) {
+          el("generate-hint").textContent =
+            "全部 " + noNeed + " 条都选了「沿用杭州」，没有需要生成的新提案";
+        } else {
+          el("generate-hint").textContent = "没有需要生成提案的条目（下方列了原因）";
+        }
         var gbtn = el("generate");
         if (gbtn) gbtn.disabled = plan.generatable === 0;
       });
