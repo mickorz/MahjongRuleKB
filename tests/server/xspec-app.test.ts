@@ -9,6 +9,8 @@ import type { Server } from "node:http";
 import { createXspecServer } from "../../apps/web/src/xspec-intake/xspec-app.ts";
 import { computeXspecSteps } from "../../apps/web/src/xspec-intake/progress.ts";
 import { createSession, readSession, checkSource } from "../../apps/web/src/xspec-intake/session.ts";
+import { writeBaseline } from "../../apps/web/src/xspec-intake/baseline.ts";
+import { scanKnowledge } from "../../apps/web/src/xspec-intake/knowledge.ts";
 import { XSPEC_FLOW_FILE, XSPEC_RULES_FILE, XspecPathError } from "../../apps/web/src/xspec-intake/paths.ts";
 import { hostAllowed } from "../../apps/web/src/app.ts";
 
@@ -59,9 +61,12 @@ const post = (path: string, body: unknown, withHeader = true) =>
   });
 
 describe("会话与状态（纯函数部分）", () => {
-  it("创建会话后第 2 步解锁、第 3 步起仍锁定", () => {
+  it("会话 + 基线确认后第 2 步解锁、第 3 步起仍锁定", () => {
     const s = createSession(root, { sourcePath: "knowledge/杭州麻将/index.md", targetGame: "新玩法" });
     expect(s.source_sha256).toHaveLength(64);
+    // 未确认基线时第 2 步是锁的（xspec 基线 Gate）
+    expect(computeXspecSteps(root, "新玩法").steps[1]!.kind).toBe("locked");
+    writeBaseline({ scan: scanKnowledge(root), targetGame: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
     const state = computeXspecSteps(root, "新玩法");
     expect(state.steps.map((x) => `${x.step}:${x.kind}`)).toEqual([
       "select:done",
@@ -163,6 +168,12 @@ describe("HTTP 接口", () => {
       target_game: "新玩法",
     });
     expect(created.status).toBe(200);
+    // 基线 Gate 未过时第 2 步锁定
+    const locked = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string }>;
+    };
+    expect(locked.steps[1]!.kind).toBe("locked");
+    await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
     const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
       steps: Array<{ step: string; kind: string }>;
       session?: { target_game: string };
@@ -210,5 +221,71 @@ describe("HTTP 接口", () => {
     expect(hostAllowed("127.0.0.1:4273", ["127.0.0.1:4273"])).toBe(true);
     expect(hostAllowed("evil.example.com", ["127.0.0.1:4273"])).toBe(false);
     expect(hostAllowed(undefined, ["127.0.0.1:4273"])).toBe(false);
+  });
+});
+
+describe("基线 Gate 的 HTTP 行为", () => {
+  const sessionBody = { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" };
+
+  it("GET baseline 返回候选、建议与链", async () => {
+    await start();
+    await post("/api/xspec/intake/session", sessionBody);
+    const r = await fetch(`${base}/api/xspec/intake/baseline?game=${encodeURIComponent("新玩法")}`);
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as {
+      candidates: Array<{ path: string; chain: unknown[] }>;
+      suggestion?: { path: string };
+      current: unknown;
+    };
+    expect(body.candidates.map((c) => c.path)).toEqual(["knowledge/通用基座/", "knowledge/杭州麻将/"]);
+    expect(body.suggestion?.path).toBe("knowledge/杭州麻将/");
+    expect(body.current).toBeNull();
+  });
+
+  it("写了待确认基线但未确认时第 2 步仍锁定", async () => {
+    await start();
+    await post("/api/xspec/intake/session", sessionBody);
+    const pinned = await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/" });
+    expect(pinned.status).toBe(200);
+    const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; reason?: string }>;
+    };
+    expect(state.steps[1]!.kind).toBe("locked");
+    expect(state.steps[1]!.reason).toContain("基线");
+  });
+
+  it("confirm=true 后第 2 步解锁", async () => {
+    await start();
+    await post("/api/xspec/intake/session", sessionBody);
+    const confirmed = await post("/api/xspec/intake/baseline", {
+      target_game: "新玩法",
+      path: "knowledge/杭州麻将/",
+      confirm: true,
+    });
+    expect(confirmed.status).toBe(200);
+    const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; done: boolean }>;
+    };
+    expect(state.steps[0]!.done).toBe(true);
+    expect(state.steps[1]!.kind).toBe("current");
+  });
+
+  it("不带 path 时确认已有推荐", async () => {
+    await start();
+    await post("/api/xspec/intake/session", sessionBody);
+    await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/" });
+    const again = await post("/api/xspec/intake/baseline", { target_game: "新玩法" });
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as { baseline: { status: string } };
+    expect(body.baseline.status).toBe("confirmed");
+  });
+
+  it("选目标自身作基线被拒", async () => {
+    await start();
+    await post("/api/xspec/intake/session", sessionBody);
+    const r = await post("/api/xspec/intake/baseline", { target_game: "杭州麻将", path: "knowledge/杭州麻将/" });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toBe("baseline_self");
   });
 });

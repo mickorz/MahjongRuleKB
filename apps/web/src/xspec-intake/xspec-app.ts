@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { hostAllowed } from "../app.ts";
 import { baselineCandidates, listStageFiles, scanKnowledge } from "./knowledge.ts";
+import { baselineView, confirmBaseline, readBaseline, writeBaseline } from "./baseline.ts";
 import { XspecPathError } from "./paths.ts";
 import { xspecPageHtml } from "./page.ts";
 import { computeXspecSteps, fallbackStep, isXspecStep, type XspecStep } from "./progress.ts";
@@ -168,6 +169,18 @@ export function createXspecServer(options: XspecServerOptions): Server {
       }
     }
 
+    if (path === "/api/xspec/intake/baseline") {
+      const game = url.searchParams.get("game") ?? "";
+      if (!game) return json(res, 400, { error: "missing_game" });
+      try {
+        const scan = scanKnowledge(root);
+        const view = baselineView(scan, game);
+        return json(res, 200, { ...view, current: view.current ?? readBaseline(root, game) ?? null });
+      } catch (e) {
+        return json(res, 400, { error: (e as XspecPathError).code ?? "baseline_error", message: (e as Error).message });
+      }
+    }
+
     if (path === "/api/xspec/intake/files") {
       const lib = url.searchParams.get("lib") ?? "";
       try {
@@ -193,6 +206,7 @@ export function createXspecServer(options: XspecServerOptions): Server {
       }
       const libName = url.searchParams.get("lib") ?? state.session?.source_path.split("/")[1];
       const scan = scanKnowledge(root);
+      const baseline = game ? baselineView(scan, game) : undefined;
       const activeLibrary = libName ? scan.libraries.find((l) => l.name === libName) : undefined;
       return html(
         res,
@@ -204,6 +218,7 @@ export function createXspecServer(options: XspecServerOptions): Server {
           localFonts: existsSync(join(fontsDir, "fonts.css")),
           projectRoot: root,
           problems: state.problems,
+          ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
           ...(state.session ? { session: { source_path: state.session.source_path, target_game: state.session.target_game } } : {}),
           ...(activeLibrary ? { activeLibrary: { name: activeLibrary.name, files: libName ? listStageFiles(root, libName) : [] } } : {}),
         }),
@@ -248,5 +263,29 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
       return json(res, 400, { error: err.code ?? "session_error", message: err.message });
     }
   }
+  if (url.pathname === "/api/xspec/intake/baseline") {
+    const body = await readJsonBody(req);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    const path = typeof body.path === "string" ? body.path : "";
+    const confirm = body.confirm === true;
+    if (!game) return json(res, 400, { error: "missing_game", message: "需要 target_game" });
+    const scan = scanKnowledge(root);
+    if (!path) {
+      // 不带 path = 确认已有推荐（等价于用户点「确认」而没改选）
+      try {
+        return json(res, 200, { ok: true, baseline: confirmBaseline(scan, game) });
+      } catch (e) {
+        return json(res, 400, { error: (e as XspecPathError).code ?? "baseline_error", message: (e as Error).message });
+      }
+    }
+    try {
+      const baseline = writeBaseline({ scan, targetGame: game, path, confirm });
+      console.log(`[xspec] 基线${confirm ? "已确认" : "待确认"}：${baseline.recommendedPath} → ${game}`);
+      return json(res, 200, { ok: true, baseline });
+    } catch (e) {
+      return json(res, 400, { error: (e as XspecPathError).code ?? "baseline_error", message: (e as Error).message });
+    }
+  }
+
   return json(res, 404, { error: "not_found" });
 }

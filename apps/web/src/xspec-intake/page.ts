@@ -5,6 +5,7 @@
 // 全部换成 xspec；两个领域不共用 HTML 模板，避免一边改坏另一边。
 import type { XspecStepState, XspecStep } from "./progress.ts";
 import type { KnowledgeLibrary } from "./knowledge.ts";
+import type { BaselineView } from "./baseline.ts";
 
 export interface XspecPageOptions {
   step: XspecStep;
@@ -14,6 +15,8 @@ export interface XspecPageOptions {
   session?: { source_path: string; target_game: string };
   /** 当前展示的知识库（用于列 Markdown） */
   activeLibrary?: { name: string; files: Array<{ name: string; path: string; bytes: number }> };
+  /** 基线候选与建议（第 1 步的 Gate） */
+  baseline?: BaselineView;
   /** 状态级问题（会话缺失、原文变更等） */
   problems?: readonly string[];
   localFonts?: boolean;
@@ -90,6 +93,55 @@ function selectBody(options: XspecPageOptions): string {
   <div class="row">
     <button class="btn gold" id="start" type="button" disabled>用选中文件开始</button>
     <span class="muted small" id="hint">先选一个 Markdown 文件</span>
+  </div>
+  ${options.session ? baselineBody(options) : ""}`;
+}
+
+/** 基线 Gate 区块：只列可用候选，确认后第 2 步才解锁 */
+function baselineBody(options: XspecPageOptions): string {
+  const view = options.baseline;
+  if (!view) return "";
+  if (view.current?.status === "confirmed" && view.current.recommendedPath) {
+    return `
+    <hr class="sep" />
+    <div class="note ok">基线已确认：<code>${escapeHtml(view.current.recommendedPath)}</code>
+      （${escapeHtml(view.current.name ?? "")}）。如需更换，从下面重新选择并确认。</div>
+    ${candidateList(view, view.current.recommendedPath)}`;
+  }
+  const problems = view.problems.length
+    ? `<div class="note warn">${view.problems.map((p) => `<div>${escapeHtml(p)}</div>`).join("")}</div>`
+    : "";
+  const suggest = view.suggestion
+    ? `<p class="muted small">建议：<code>${escapeHtml(view.suggestion.path)}</code>
+        （${escapeHtml(view.suggestion.name)}）。确认后才会拆原子点——这是 xspec 第 1 步的硬门。</p>`
+    : "";
+  return `
+  <hr class="sep" />
+  <h2 class="sec">确认基线<span class="muted small">（Gate：未确认不能进入第 2 步）</span></h2>
+  ${problems}${suggest}
+  ${candidateList(view, view.current?.recommendedPath ?? view.suggestion?.path)}`;
+}
+
+function candidateList(view: BaselineView, checked?: string): string {
+  const rows = view.candidates
+    .map((c) => {
+      const chain = c.chain.map((x) => escapeHtml(x.name)).join(" → ");
+      return `<li><label><input type="radio" name="base" value="${escapeHtml(c.path)}"${c.path === checked ? " checked" : ""} />
+        <span class="bname">${escapeHtml(c.name)}</span>
+        <code>${escapeHtml(c.path)}</code>
+        <span class="muted small">展开：${chain}</span></label></li>`;
+    })
+    .join("");
+  const noCandidates = view.candidates.length === 0 ? `<li class="muted">没有可用候选（知识库缺少全文基线或基线链有问题）</li>` : "";
+  const rejected = view.rejected.length
+    ? `<details class="muted small"><summary>不可用的库（${view.rejected.length}）</summary><ul>${view.rejected
+        .map((r) => `<li>${escapeHtml(r.name)}：${escapeHtml(r.reasons.join("；"))}</li>`)
+        .join("")}</ul></details>`
+    : "";
+  return `<div class="listbox bases"><ul>${rows}${noCandidates}</ul></div>${rejected}
+  <div class="row">
+    <button class="btn gold" id="confirm-base" type="button"${checked ? "" : " disabled"}>确认该基线</button>
+    <span class="muted small" id="base-hint">${checked ? "" : "先选一个候选基线"}</span>
   </div>`;
 }
 
@@ -164,6 +216,11 @@ ${fontLink}
                 border-bottom:1px solid rgba(34,29,22,.07); cursor:pointer; }
   .listbox li:last-child { border-bottom:0; }
   .listbox li.on { background:#F4EDDD; }
+  .sep { border:0; border-top:1px solid var(--line); margin:22px 0 16px; }
+  .sec { font:600 15px/1.4 "Noto Serif SC",serif; margin:0 0 10px; }
+  .listbox.bases li { display:block; cursor:default; }
+  .listbox.bases label { display:block; cursor:pointer; }
+  .listbox.bases .bname { font-weight:500; margin:0 8px; }
   .tag { font-size:11px; color:var(--gold); border:1px solid rgba(168,132,46,.4);
          border-radius:999px; padding:0 6px; margin-left:6px; }
   .listbox li.muted { cursor:default; }
@@ -242,6 +299,40 @@ ${fontLink}
       })
       .catch(function (e) { start.disabled = false; hint.textContent = "请求失败：" + e.message; });
   });
+
+  // 基线 Gate：选候选 → 确认 → 第 2 步解锁
+  var confirmBtn = document.getElementById("confirm-base");
+  var baseHint = document.getElementById("base-hint");
+  if (confirmBtn) {
+    var radios = [].slice.call(document.querySelectorAll('input[name="base"]'));
+    radios.forEach(function (r) {
+      r.addEventListener("change", function () {
+        confirmBtn.disabled = false;
+        if (baseHint) baseHint.textContent = "将写入 " + r.value + " 并标记已确认";
+      });
+    });
+    confirmBtn.addEventListener("click", function () {
+      var checked = document.querySelector('input[name="base"]:checked');
+      if (!checked) return;
+      confirmBtn.disabled = true;
+      var target = (game.value || "").trim();
+      fetch("/api/xspec/intake/baseline", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rule-studio": "1" },
+        body: JSON.stringify({ path: checked.value, target_game: target, confirm: true })
+      })
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+        .then(function (res) {
+          if (!res.ok) {
+            confirmBtn.disabled = false;
+            if (baseHint) baseHint.textContent = (res.body && (res.body.message || res.body.error)) || "写入失败";
+            return;
+          }
+          location.href = "/intake/atoms?game=" + encodeURIComponent(target);
+        })
+        .catch(function (e) { confirmBtn.disabled = false; if (baseHint) baseHint.textContent = "请求失败：" + e.message; });
+    });
+  }
 })();
 </script>
 </body>

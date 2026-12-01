@@ -7,6 +7,7 @@
 // P0 只实现「第 1 步可选原文、其余锁定」；后续阶段逐个解除锁定，
 // 但门禁函数从第一天起就是唯一判定处，避免页面各自判断。
 import { existsSync } from "node:fs";
+import { readBaseline } from "./baseline.ts";
 import { resolveInside, xspecPaths } from "./paths.ts";
 import { checkSource, readSession, type XspecSession } from "./session.ts";
 
@@ -85,13 +86,16 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
     if (!status.sourceValid) problems.push(status.reason ?? "原文不可用");
   }
 
-  const hasBaseline = session ? hasFile(root, xspecPaths.baseline(game)) : false;
+  // 基线 Gate：必须存在 baseline.md 且状态为「已确认」，否则第 2 步不解锁
+  const baseline = session ? readBaseline(root, game) : undefined;
+  const baselineConfirmed = baseline?.status === "confirmed";
+  const hasBaseline = Boolean(baseline);
   const atomsPath = `${xspecPaths.diffDir(game)}/atoms.md`;
   const hasAtoms = session ? hasFile(root, atomsPath) : false;
 
   const done: Record<XspecStep, boolean> = {
-    select: Boolean(session) && sourceValid,
-    // P1 起：baseline.md 状态为「已确认」才算完成基线 Gate；本阶段只要求存在
+    // 第 1 步 = 选原文 + 确认基线（xspec 的基线 Gate）
+    select: Boolean(session) && sourceValid && baselineConfirmed,
     atoms: hasAtoms,
     confirm: false,
     cards: false,
@@ -99,7 +103,13 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
   };
 
   const summary: Record<XspecStep, string | undefined> = {
-    select: session ? (sourceValid ? "原文已锁定" : "原文已变更") : "未开始",
+    select: !session
+      ? "未开始"
+      : !sourceValid
+        ? "原文已变更"
+        : baselineConfirmed
+          ? `基线已确认 · ${baseline?.name ?? ""}`
+          : "待确认基线",
     atoms: hasAtoms ? "已有过程稿" : hasBaseline ? "待拆解" : "待确认基线",
     confirm: undefined,
     cards: undefined,
@@ -115,10 +125,16 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
     ...(summary[step] ? { summary: summary[step] } : {}),
   }));
 
-  // 门禁：select 永远可进；atoms 需会话 + 原文有效；更后步骤在 P0 一律锁定
+  // 门禁：select 永远可进；atoms 需「会话 + 原文有效 + 基线已确认」；更后步骤后续阶段解锁
   const gate: Record<XspecStep, string | undefined> = {
     select: undefined,
-    atoms: !session ? "先选择原文与目标玩法" : !sourceValid ? "原文已变更，请重新选择" : undefined,
+    atoms: !session
+      ? "先选择原文与目标玩法"
+      : !sourceValid
+        ? "原文已变更，请重新选择"
+        : !baselineConfirmed
+          ? "先确认基线（xspec 第 1 步 Gate）"
+          : undefined,
     confirm: "P2 未开放：先完成基线确认与原子点拆解",
     cards: "P3 未开放：先完成原子点与问题确认",
     commit: "P4 未开放：先完成卡片预览",
