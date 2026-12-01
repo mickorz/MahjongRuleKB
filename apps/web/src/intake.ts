@@ -506,8 +506,15 @@ ${fontLink}
       var pad = function (n) { return String(n).padStart(2, "0"); };
       var stamp = pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds());
       var color = kind === "err" ? "#A34A3C" : kind === "ok" ? "#4F7A54" : "#5E5447";
-      progressLines.push('<div style="color:' + color + '"><span style="color:#938979">[' + stamp + "]</span> " + text + "</div>");
-      if (progressLines.length > 200) progressLines.shift();
+      // 多行文本：首行带时间戳，后续行缩进对齐
+      var lines = String(text).split(String.fromCharCode(10));
+      var html = "";
+      lines.forEach(function (line, i) {
+        var prefix = i === 0 ? '<span style="color:#938979">[' + stamp + "]</span> " : '<span style="color:#B8AFA2">          </span>';
+        html += '<div style="color:' + color + '">' + prefix + line + "</div>";
+      });
+      progressLines.push(html);
+      if (progressLines.length > 400) progressLines.shift();
       el2.innerHTML =
         '<div class="muted" style="margin-bottom:6px">处理日志</div>' +
         '<div id="progress-log" style="max-height:260px;overflow:auto;background:#FAF8F3;border:1px solid rgba(34,29,22,.10);' +
@@ -571,11 +578,27 @@ ${fontLink}
             } else if (evt.type === "chunk_start") {
               var where = (evt.headingPath || []).join(" > ") || "（无标题）";
               pushLog("第 " + (evt.index + 1) + "/" + evt.total + " 段：" + where + "（" + evt.chars + " 字符）");
+              if (evt.preview) {
+                pushLog("原文：" + evt.preview + (evt.chars > 200 ? " …" : ""));
+              }
               if (evt.candidates && evt.candidates.length) {
-                pushLog("　候选基座卡 " + evt.candidates.length + " 张：" + evt.candidates.slice(0, 4).join("、"));
+                var candLines = ["候选基座卡（" + evt.candidates.length + " 张，供模型判断这条改的是哪张卡）："];
+                evt.candidates.forEach(function (c, i) {
+                  candLines.push("  " + (i + 1) + ". " + (c.name || "（无名称）") + "  [" + c.id + "]");
+                });
+                pushLog(candLines.join(String.fromCharCode(10)));
               }
             } else if (evt.type === "chunk_done") {
-              pushLog("　完成：+" + evt.requirements + " 条需求（返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）", "ok");
+              var doneLines = ["完成：+" + evt.requirements + " 条需求（模型返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）"];
+              if (evt.items && evt.items.length) {
+                evt.items.forEach(function (stmt, i) {
+                  doneLines.push("  " + (i + 1) + ". " + stmt);
+                });
+                if (evt.requirements > evt.items.length) {
+                  doneLines.push("  …（另有 " + (evt.requirements - evt.items.length) + " 条未在此展开）");
+                }
+              }
+              pushLog(doneLines.join(String.fromCharCode(10)), "ok");
             } else if (evt.type === "chunk_error") {
               pushLog("　失败：" + evt.message + "（" + evt.ms + " ms）", "err");
             } else if (evt.type === "assembling") {

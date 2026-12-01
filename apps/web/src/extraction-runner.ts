@@ -65,8 +65,27 @@ export interface ExtractionRunInput {
 /** 提取过程中的进度事件 */
 export type ExtractionProgressEvent =
   | { type: "start"; model: string; chunks: number; sourcePath: string; bytes: number; warning?: string }
-  | { type: "chunk_start"; index: number; total: number; headingPath: string[]; chars: number; candidates: string[] }
-  | { type: "chunk_done"; index: number; total: number; requirements: number; rawLength: number; ms: number }
+  | {
+      type: "chunk_start";
+      index: number;
+      total: number;
+      headingPath: string[];
+      chars: number;
+      /** 候选基座卡：带名称，日志里要能读懂而不只是一串 ID */
+      candidates: Array<{ id: string; name: string }>;
+      /** 本段原文前 200 字，便于核对切块是否合理 */
+      preview: string;
+    }
+  | {
+      type: "chunk_done";
+      index: number;
+      total: number;
+      requirements: number;
+      rawLength: number;
+      ms: number;
+      /** 本段提取到的条目陈述，日志按列表展示 */
+      items: string[];
+    }
   | { type: "chunk_error"; index: number; total: number; message: string; ms: number }
   | { type: "assembling"; totalItems: number }
   | { type: "done"; requirements: number; questions: number; rejected: number; savedTo: string };
@@ -140,7 +159,8 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
       total: limited.length,
       headingPath: chunk.headingPath,
       chars: chunk.content.length,
-      candidates: candidates.map((c) => c.id),
+      candidates: candidates.map((c) => ({ id: c.id, name: c.name })),
+      preview: chunk.content.slice(0, 200).replace(/\s+/g, " ").trim(),
     });
     const chunkStartedAt = Date.now();
     const { system, user } = buildExtractionPrompt({
@@ -183,6 +203,12 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
       requirements: items.length - before,
       rawLength: raw.length,
       ms: Date.now() - chunkStartedAt,
+      // 本次新增的条目陈述（日志里按列表展开，而不是只说"+54 条"）
+      items: items
+        .slice(before)
+        .map((it) => String(it.statement ?? "").trim())
+        .filter((t) => t.length > 0)
+        .slice(0, 20),
     });
     // 解析失败不中断：记入 rawLengths，靠最终 batch 为空来暴露
   }
