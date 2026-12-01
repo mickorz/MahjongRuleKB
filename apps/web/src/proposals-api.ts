@@ -33,7 +33,7 @@ import {
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
-interface StoredProposal {
+export interface StoredProposal {
   id: string;
   proposal_type: "rule" | "config";
   change_id: string | null;
@@ -151,21 +151,27 @@ function listProposals(res: ServerResponse, kbRoot: string): void {
   jsonOut(res, 200, { proposals });
 }
 
-function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+/**
+ * 创建提案记录（纯业务，不含 HTTP）。供 /api/proposals 与需求分析的自动生成复用。
+ * 目标路径与内容一律由服务端推导，不接受调用方指定。
+ */
+export function createProposalRecord(
+  kbRoot: string,
+  body: Record<string, unknown>,
+): { ok: true; proposal: StoredProposal; preview: { path: string; content: string; bytes: number } } | { ok: false; status: number; error: string; issues?: string[] } {
   const type = body.proposal_type;
   if (type !== "rule" && type !== "config") {
-    return jsonOut(res, 400, { error: "bad_proposal_type", hint: "只支持 rule / config" });
+    return { ok: false, status: 400, error: "bad_proposal_type" };
   }
   const schema = proposalInputSchemaFor(type);
-  if (!schema) return jsonOut(res, 400, { error: "unsupported_type" });
+  if (!schema) return { ok: false, status: 400, error: "unsupported_type" };
   const parsed = schema.safeParse(body.input ?? body);
   if (!parsed.success) {
-    return jsonOut(res, 400, { error: "invalid_proposal", issues: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`) });
+    return { ok: false, status: 400, error: "invalid_proposal", issues: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`) };
   }
   const input = parsed.data as RuleProposalInput | ConfigProposalInput;
   const targetVariant = input.target_variant;
 
-  // 目标路径与内容由服务端推导，不接受 Agent 指定
   const targetPath = targetPathOf(targetVariant, input);
   const targetAbs = join(kbRoot, targetPath);
   const targetSha = existsSync(targetAbs) ? sha256(readFileSync(targetAbs)) : null;
@@ -181,9 +187,9 @@ function createProposal(res: ServerResponse, kbRoot: string, body: Record<string
   const proposal: StoredProposal = {
     id,
     proposal_type: input.proposal_type,
-    change_id: typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : null,
+    change_id: typeof body.change_id === "string" && /^CHG-d{3}$/.test(body.change_id) ? body.change_id : null,
     target_variant: targetVariant,
-    status: "ready", // 契约校验通过即 ready；人工确认后才能 approved
+    status: "ready",
     base_binding: base,
     target_path: targetPath,
     target_sha256: targetSha,
@@ -197,13 +203,15 @@ function createProposal(res: ServerResponse, kbRoot: string, body: Record<string
     input,
   };
   writeProposalAtomic(kbRoot, proposal);
+  return { ok: true, proposal, preview: { path: targetPath, content, bytes: Buffer.byteLength(content, "utf8") } };
+}
 
-  jsonOut(res, 200, {
-    ok: true,
-    proposal: { ...proposal, input: undefined },
-    // 预览：让调用方看到将要写入的文本，但不落盘
-    preview: { path: targetPath, content, bytes: Buffer.byteLength(content, "utf8") },
-  });
+function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
+  const result = createProposalRecord(kbRoot, body);
+  if (!result.ok) {
+    return jsonOut(res, result.status, { error: result.error, ...(result.issues ? { issues: result.issues } : {}) });
+  }
+  jsonOut(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined }, preview: result.preview });
 }
 
 function approveProposal(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
@@ -279,4 +287,49 @@ function applyStoredProposal(res: ServerResponse, kbRoot: string, id: string, bo
 }
 
 /** 供测试与调用方复用的导出 */
+/**
+ * 更新 ready 状态提案的正文（骨架卡的人补内容）。
+ *
+ * 边界：
+ * - 只允许 ready（approved/applied 的正文不能再改，否则与已批准内容不符）
+ * - 只允许 rule 类型且有 content 的（inherit 没有正文）
+ * - 改完重算 target_sha256 吗？不需要：target 还没写入，它是"提案创建时目标文件的状态"，
+ *   用于 apply 时防止外部改动。这里改的是提案自身内容，不动基线。
+ */
+export function updateProposalBody(
+  kbRoot: string,
+  id: string,
+  body: string,
+): { ok: true; proposal: StoredProposal } | { ok: false; status: number; error: string; message?: string } {
+  const proposal = readProposal(kbRoot, id);
+  if (!proposal) return { ok: false, status: 404, error: "proposal_not_found" };
+  if (proposal.status !== "ready") {
+    return { ok: false, status: 409, error: "not_ready", message: `只有 ready 可编辑正文，当前是 ${proposal.status}` };
+  }
+  if (proposal.proposal_type !== "rule") {
+    return { ok: false, status: 400, error: "not_rule_proposal" };
+  }
+  const input = proposal.input as { operation?: string; content?: { meta: unknown; body: string } };
+  if (input.operation === "inherit" || !input.content) {
+    return { ok: false, status: 400, error: "no_body", message: "继承提案没有正文可编辑" };
+  }
+  if (!body.trim()) return { ok: false, status: 400, error: "empty_body" };
+
+  const next: StoredProposal = {
+    ...proposal,
+    updated_at: new Date().toISOString(),
+    input: { ...(input as object), content: { ...input.content, body } } as StoredProposal["input"],
+  };
+  writeProposalAtomic(kbRoot, next);
+  return { ok: true, proposal: next };
+}
+
+/** 读提案的正文（供界面预填编辑器） */
+export function readProposalBody(kbRoot: string, id: string): string | undefined {
+  const proposal = readProposal(kbRoot, id);
+  if (!proposal || proposal.proposal_type !== "rule") return undefined;
+  const input = proposal.input as { content?: { body?: string } };
+  return input.content?.body;
+}
+
 export { readProposal, nextProposalId, readBaseBinding, proposalPath };

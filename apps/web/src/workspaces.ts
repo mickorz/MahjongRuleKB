@@ -30,6 +30,9 @@ ${fontLink}
     background: #221D16; color: #FEFCF8; display: inline-flex; align-items: center; gap: 8px;
   }
   .ws-new:hover { background: #3A332B; }
+  .ws-ghost { padding: 11px 16px; font-size: 13px; border: 1px solid rgba(34,29,22,.18); border-radius: 8px;
+    background: #fff; color: #5E5447; cursor: pointer; }
+  .ws-ghost:hover { border-color: #A8842E; color: #8C6C22; }
   .ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
   .ws-card {
     background: #fff; border: 1px solid rgba(34,29,22,.10); border-radius: 9px; overflow: hidden;
@@ -108,7 +111,10 @@ ${fontLink}
       <h1>策划PRD工作区</h1>
       <p class="ws-sub" id="ws-sub">加载中…</p>
     </div>
-    <button class="ws-new" id="ws-new">＋ 新建工作区</button>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="ws-ghost" id="ws-settings">工作区设置</button>
+      <button class="ws-new" id="ws-new">＋ 新建工作区</button>
+    </div>
   </div>
   <div class="ws-grid" id="ws-grid"></div>
   <input type="file" id="zip-picker" accept=".zip,application/zip" hidden />
@@ -276,6 +282,45 @@ ${fontLink}
       .catch(function () { toast("导出失败（网络错误）"); });
   };
 
+  // ── 工作区设置：库目录 + 内置模板（浏览器直启时没有 Electron 传环境变量） ──
+  var settingsDialog = document.createElement("dialog");
+  settingsDialog.className = "ws-dialog";
+  settingsDialog.innerHTML =
+    "<h3>工作区设置</h3>" +
+    '<p class="ws-sub" style="margin:0 0 14px;font-size:12px">新建工作区时从这里拷贝模板、并放到库目录下。留空则用默认值。</p>' +
+    '<label style="font-size:12px;color:#5E5447">工作区库目录<input id="set-dir" placeholder="默认 ~/KBWorkspaces" /></label>' +
+    '<div style="font-size:11px;color:#938979;margin:4px 0 12px" id="set-dir-src"></div>' +
+    '<label style="font-size:12px;color:#5E5447">内置模板目录<input id="set-tpl" placeholder="默认当前工作区" /></label>' +
+    '<div style="font-size:11px;color:#938979;margin:4px 0 0" id="set-tpl-src"></div>' +
+    '<div class="actions"><button id="set-cancel">取消</button><button class="gold" id="set-save">保存</button></div>';
+document.body.appendChild(settingsDialog);
+
+var sourceLabel = function (s) { return s === "env" ? "（来自环境变量）" : s === "config" ? "（已保存的配置）" : "（默认）"; };
+
+var openSettings = function () {
+  fetch("/api/workspaces/settings").then(function (r) { return r.json(); }).then(function (d) {
+    document.getElementById("set-dir").value = d.workspacesDir || "";
+    document.getElementById("set-tpl").value = d.templateDir || "";
+    document.getElementById("set-dir-src").textContent = (d.sources && d.sources.workspacesDir) ? sourceLabel(d.sources.workspacesDir) : "";
+    document.getElementById("set-tpl-src").textContent = (d.sources && d.sources.templateDir) ? sourceLabel(d.sources.templateDir) : "";
+    settingsDialog.showModal();
+  }).catch(function (e) { toast("读取设置失败：" + e.message); });
+};
+
+document.getElementById("ws-settings").addEventListener("click", openSettings);
+document.getElementById("set-cancel").addEventListener("click", function () { settingsDialog.close(); });
+document.getElementById("set-save").addEventListener("click", function () {
+  post("/api/workspaces/settings", {
+    workspacesDir: document.getElementById("set-dir").value,
+    templateDir: document.getElementById("set-tpl").value,
+  }).then(function (r) {
+    if (!r.data.ok) { toast("保存失败：" + (r.data.message || r.data.error || r.status)); return; }
+    toast("设置已保存");
+    settingsDialog.close();
+    load();
+  });
+});
+
   var load = function () {
     fetch("/api/workspaces").then(function (r) { return r.json(); }).then(function (data) {
       var list = data.workspaces || [];
@@ -336,8 +381,7 @@ ${fontLink}
     // 默认名走「xx麻将」格式（不带「杭州-」前缀），用户可直接改
     nameDialog("新建工作区", "例如：湖州麻将", "新玩法麻将").then(function (name) {
       if (!name) return;
-      toast("正在创建工作区（复制规则资产与文档）…");
-      // main 的设计：新建后进 /intake 需求分析（前置步骤）；这里只补明确的反馈，不再自行改动去向
+      toast("正在创建工作区（保留规则卡，不继承原始资料）…");
       act("/api/workspaces/create", { name: name }, "已创建并切换，正在打开需求分析…").then(function (ok) {
         if (ok) setTimeout(function () { location.href = "/intake"; }, 700);
         else load();

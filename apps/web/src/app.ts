@@ -67,11 +67,18 @@ import {
   listWorkspaces,
   readConfigKbDir,
   resolveUserDataDir,
+  resolveWorkspacesSettings,
+  saveWorkspacesSettings,
   switchWorkspace,
   type WorkspacesEnv,
 } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
 import { intakeHtml } from "./intake.ts";
+import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAnswer, writeProgressFile } from "./intake-progress.ts";
+import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
+import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
+import { syncCoverageFromAnswers } from "./intake-coverage.ts";
+import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
 import { SNAPSHOT_SCOPE } from "../../../packages/studio-runtime/src/snapshot/manifest.ts";
@@ -83,11 +90,12 @@ function exportDir(): string {
 
 /** 工作区管理相关目录：桌面端 spawn 时经环境变量传入；浏览器直启时按默认约定推导 */
 function workspacesEnv(kbRoot: string): WorkspacesEnv {
+  // 浏览器直启时没有 Electron 传环境变量 → 靠 config.json 或默认推导
+  const settings = resolveWorkspacesSettings(kbRoot);
   return {
-    workspacesDir: process.env.RULE_STUDIO_WORKSPACES_DIR,
-    // 桌面端由 main.mjs 传入 userData；浏览器直启时落到仓库 .rule-studio（已 gitignore）
+    workspacesDir: settings.workspacesDir,
     userDataDir: resolveUserDataDir(),
-    templateDir: process.env.RULE_STUDIO_TEMPLATE,
+    ...(settings.templateDir ? { templateDir: settings.templateDir } : {}),
     currentKb: kbRoot,
   };
 }
@@ -126,7 +134,9 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
   try {
     if (pathname === "/api/workspaces/create") {
       if (!name) return json(res, 400, { error: "bad_name", message: "请填写工作区名称" });
-      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name) });
+      // includeSources：是否继承模板的原始资料（默认否，让「导入资料」那步有实际意义）
+      const includeSources = body.includeSources === true;
+      return json(res, 200, { ok: true, needsRestart: false, workspace: createWorkspace(env, name, { includeSources }) });
     }
     if (pathname === "/api/workspaces/switch") {
       if (!dir) return json(res, 400, { error: "bad_dir" });
@@ -212,12 +222,15 @@ export type ApiRoute =
   | { kind: "providers" }
   | { kind: "onboarding" }
   | { kind: "workspaces" }
+  | { kind: "workspaces-settings" }
   | { kind: "workspaces-page" }
   | { kind: "workspaces-export" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
-  | { kind: "intake-page" }
+  | { kind: "intake-page"; step: string }
   | { kind: "variant-sources"; variant: string }
+  | { kind: "intake-plan"; variant: string }
+  | { kind: "proposal-body"; id: string }
   | { kind: "not-found" };
 
 /** 纯函数路由解析：便于单测，不碰文件系统 */
@@ -242,11 +255,15 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
+  if (pathname === "/api/workspaces/settings") return { kind: "workspaces-settings" };
   if (pathname === "/api/workspaces/export") return { kind: "workspaces-export" };
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
-  if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page" };
+  if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page", step: "" };
+  if (/^\/intake\/[a-z]+$/.test(pathname)) return { kind: "intake-page", step: pathname.split("/")[2]! };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/sources$/.test(pathname)) return { kind: "variant-sources", variant: pathname.split("/")[3]! };
+  if (/^\/api\/variant\/[a-z][a-z0-9-]*\/intake\/plan$/.test(pathname)) return { kind: "intake-plan", variant: pathname.split("/")[3]! };
+  if (/^\/api\/proposals\/[A-Z]{2}-\d{3}\/body$/.test(pathname)) return { kind: "proposal-body", id: pathname.split("/")[3]! };
   if (pathname === "/workspaces" || pathname === "/workspaces.html") return { kind: "workspaces-page" };
   if (pathname === "/chat-widget/chat-lib.js") return { kind: "chat-widget", name: "chat-lib.js" };
   if (pathname === "/chat-widget/chat-lib.css") return { kind: "chat-widget", name: "chat-lib.css" };
@@ -457,11 +474,51 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "intake-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
-      text(res, 200, intakeHtml({ localFonts }), "text/html; charset=utf-8");
+      // 变体：工作区里全部非基座变体；?v= 指定时校验后用指定值
+      const currentWs = listWorkspaces(workspacesEnv(kbRoot)).find((w) => w.current);
+      const allVariants = currentWs?.variants ?? [];
+      const targets = allVariants.filter((v) => v !== "hangzhou");
+      const requested = url.searchParams.get("v") ?? "";
+      const variant =
+        requested && targets.includes(requested)
+          ? requested
+          : targets[0] ?? allVariants[0] ?? "xiaoshan";
+      const states = computeSteps(kbRoot, variant);
+
+      // 未指定步骤：落到最靠后的未完成步骤
+      const wanted = route.step && isIntakeStep(route.step) ? route.step : defaultStep(states);
+      // 手输 URL 绕过权限：重定向回允许的步骤并提示
+      const verdict = canVisit(states, wanted);
+      if (!verdict.ok) {
+        res.writeHead(303, { location: `/intake/${verdict.fallback}?blocked=${encodeURIComponent(wanted)}` });
+        res.end();
+        return;
+      }
+      writeProgressFile(kbRoot, variant, wanted);
+      text(
+        res,
+        200,
+        intakeHtml({
+          localFonts,
+          step: wanted,
+          states,
+          variant,
+          variants: targets.length > 0 ? targets : [variant],
+          ...(currentWs?.name ? { workspaceName: currentWs.name } : {}),
+        }),
+        "text/html; charset=utf-8",
+      );
       return;
     }
     if (route.kind === "variant-sources") {
       return json(res, 200, { variant: route.variant, files: listSourceFiles(kbRoot, route.variant) });
+    }
+    if (route.kind === "intake-plan") {
+      return json(res, 200, buildProposalPlan(kbRoot, route.variant));
+    }
+    if (route.kind === "proposal-body") {
+      const body = readProposalBody(kbRoot, route.id);
+      return body === undefined ? json(res, 404, { error: "no_body" }) : json(res, 200, { id: route.id, body });
     }
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -478,6 +535,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
     if (route.kind === "onboarding") {
       return json(res, 200, onboardingState(kbRoot));
+    }
+    if (route.kind === "workspaces-settings") {
+      return json(res, 200, resolveWorkspacesSettings(kbRoot));
     }
     if (route.kind === "workspaces") {
       return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
@@ -691,6 +751,68 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     );
   }
 
+  // 需求分析第 5 步：查看提案计划
+  const planMatch = /^\/api\/variant\/([^/]+)\/intake\/plan$/.exec(ctx.url.pathname);
+  if (planMatch) {
+    return json(res, 200, buildProposalPlan(ctx.kbRoot, decodeURIComponent(planMatch[1]!)));
+  }
+
+  // 需求分析第 5 步：编辑 ready 提案的正文（补骨架槽位）
+  const bodyMatch = /^\/api\/proposals\/([A-Z]{2}-\d{3})\/body$/.exec(ctx.url.pathname);
+  if (bodyMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    const text = typeof body.body === "string" ? body.body : "";
+    const result = updateProposalBody(ctx.kbRoot, bodyMatch[1]!, text);
+    if (!result.ok) {
+      return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
+    }
+    return json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
+  }
+
+  // 需求分析第 5 步：按确认结论生成提案（并把 not_applicable 等结论同步进覆盖矩阵）
+  const genMatch = /^\/api\/variant\/([^/]+)\/intake\/generate$/.exec(ctx.url.pathname);
+  if (genMatch) {
+    const variant = decodeURIComponent(genMatch[1]!);
+    try {
+      const result = generateProposals(ctx.kbRoot, variant);
+      // 覆盖矩阵：不生成提案的处置（尤其 not_applicable）也要有账
+      const coverage = syncCoverageFromAnswers(ctx.kbRoot, variant);
+      return json(res, 200, { ok: true, ...result, coverage });
+    } catch (e) {
+      return json(res, 500, { error: "generate_failed", message: (e as Error).message });
+    }
+  }
+
+  // 需求分析第 3 步：记录一条问题回答
+  const answerMatch = /^\/api\/variant\/([^/]+)\/intake\/answer$/.exec(ctx.url.pathname);
+  if (answerMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    // change_id：显式传入优先；否则从最新提取产物推断（前端不需要知道 Change 号）
+    const earliest = readExtraction(ctx.kbRoot);
+    const changeId =
+      typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id)
+        ? body.change_id
+        : earliest?.change_id ?? "CHG-001";
+    const index = typeof body.index === "number" && body.index >= 0 ? Math.floor(body.index) : -1;
+    if (index < 0) return json(res, 400, { error: "bad_index" });
+    const answers = writeAnswer(ctx.kbRoot, changeId, index, {
+      choice: typeof body.choice === "string" ? body.choice.slice(0, 200) : "",
+      skipped: body.skipped === true,
+      answered_at: new Date().toISOString(),
+    });
+    return json(res, 200, { ok: true, answers });
+  }
+
   // 原子需求提取（需要真实模型，耗时较长）
   const extractMatch = /^\/api\/variant\/([^/]+)\/extract$/.exec(ctx.url.pathname);
   if (extractMatch) {
@@ -714,6 +836,38 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     body = (await readBody(req)) as Record<string, unknown>;
   } catch (e) {
     return json(res, 400, { error: "bad_body", message: (e as Error).message });
+  }
+
+  // 工作区库目录/模板设置：无 variant 概念
+  if (ctx.url.pathname === "/api/workspaces/settings") {
+    try {
+      const saved = saveWorkspacesSettings({
+        ...(typeof body.workspacesDir === "string" ? { workspacesDir: body.workspacesDir } : {}),
+        ...(typeof body.templateDir === "string" ? { templateDir: body.templateDir } : {}),
+      });
+      return json(res, 200, { ok: true, ...saved });
+    } catch (e) {
+      return json(res, 400, { error: "save_failed", message: (e as Error).message });
+    }
+  }
+
+  // 新建玩法变体（需求分析第一步的「＋新建玩法」）
+  if (ctx.url.pathname === "/api/workspaces/variant") {
+    const name = typeof body.variant === "string" ? body.variant : "";
+    if (!name) return json(res, 400, { error: "bad_variant", message: "请提供玩法名" });
+    try {
+      const result = createVariantSkeleton(ctx.kbRoot, name);
+      return json(res, 200, {
+        ok: true,
+        variant: result.variant,
+        dir: result.dir,
+        base_version: result.base.version,
+        created: result.created,
+        message: result.created ? "已创建玩法骨架" : "该玩法已存在，未做改动",
+      });
+    } catch (e) {
+      return json(res, 400, { error: "create_variant_failed", message: (e as Error).message });
+    }
   }
 
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前

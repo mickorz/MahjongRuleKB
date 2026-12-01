@@ -4,6 +4,7 @@
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { createZip, readZip, type ZipEntryInput } from "./zip.ts";
@@ -82,6 +83,65 @@ export function readConfigKbDir(): string | undefined {
   return kbDir && isWorkspaceDir(kbDir) ? resolve(kbDir) : undefined;
 }
 
+/**
+ * 工作区库目录与内置模板的配置（浏览器直启时没有 Electron 传环境变量，必须能配）。
+ *
+ * 优先级：环境变量 > config.json > 默认推导
+ * - 库目录默认 ~/KBWorkspaces（多工作区放一起）
+ * - 模板默认取「当前工作区」：从已有工作区新建最符合直觉，
+ *   仓库里不一定有 kb-default（那是桌面端打包产物）
+ */
+export interface WorkspacesSettings {
+  workspacesDir: string;
+  templateDir: string;
+  /** 各项来源，便于设置面板显示"来自环境变量/配置/默认" */
+  sources: { workspacesDir: "env" | "config" | "default"; templateDir: "env" | "config" | "default" };
+}
+
+export function resolveWorkspacesSettings(currentKb?: string): WorkspacesSettings {
+  const config = readConfig(resolveUserDataDir());
+
+  const envDir = process.env.RULE_STUDIO_WORKSPACES_DIR;
+  const cfgDir = typeof config.workspacesDir === "string" && config.workspacesDir ? config.workspacesDir : "";
+  // 默认库目录：当前工作区的父目录（用户的工作区通常就放在库目录下，
+  // 这样能直接看到已有工作区，而不是落到 C 盘一个空目录）
+  const fallbackDir =
+    currentKb && isWorkspaceDir(currentKb) ? dirname(resolve(currentKb)) : join(homedir(), "KBWorkspaces");
+  const workspacesDir = envDir || cfgDir || fallbackDir;
+
+  const envTpl = process.env.RULE_STUDIO_TEMPLATE;
+  const cfgTpl = typeof config.templateDir === "string" && config.templateDir ? config.templateDir : "";
+  // 默认模板是 userData 下的**独立快照**，不能指向用户工作区——
+  // 否则用户删掉那个工作区，新建就报「内置模板缺失」（真实踩过两次）。
+  const fallbackTpl = join(resolveUserDataDir(), "kb-default");
+  const templateDir = envTpl || cfgTpl || fallbackTpl;
+
+  return {
+    workspacesDir: resolve(workspacesDir),
+    templateDir: templateDir ? resolve(templateDir) : "",
+    sources: {
+      workspacesDir: envDir ? "env" : cfgDir ? "config" : "default",
+      templateDir: envTpl ? "env" : cfgTpl ? "config" : "default",
+    },
+  };
+}
+
+/** 保存工作区设置到 userData/config.json（只写这两项，其它键保留） */
+export function saveWorkspacesSettings(input: { workspacesDir?: string; templateDir?: string }): WorkspacesSettings {
+  const userData = resolveUserDataDir();
+  const config = readConfig(userData);
+  if (typeof input.workspacesDir === "string" && input.workspacesDir.trim()) {
+    config.workspacesDir = resolve(input.workspacesDir.trim());
+  }
+  if (typeof input.templateDir === "string") {
+    // 允许清空（回到默认推导）
+    if (input.templateDir.trim()) config.templateDir = resolve(input.templateDir.trim());
+    else delete config.templateDir;
+  }
+  writeConfig(userData, config);
+  return resolveWorkspacesSettings();
+}
+
 export function isWorkspaceDir(dir: string): boolean {
   return existsSync(join(dir, WORKSPACE_META));
 }
@@ -127,17 +187,85 @@ function managedGuess(env: WorkspacesEnv, dir: string): boolean {
 }
 
 /** 新建工作区：从模板拷贝到库目录，写 workspace.json.name，登记并设为当前 */
-export function createWorkspace(env: WorkspacesEnv, name: string): WorkspaceEntry {
+/**
+ * 确保内置模板快照存在。
+ *
+ * 为什么需要：模板如果直接指向用户工作区，用户删掉它就再也新建不了
+ * （真实踩过两次）。所以在 userData 下维护一份**独立快照**：
+ * - 已有快照 → 直接用
+ * - 没有且给了 sourceKb（合法工作区）→ 从它拷贝一份
+ * - 都没有 → 返回 undefined，调用方给「请到设置页指定模板」的提示
+ *
+ * 快照只含规则资产，不含 .rule-studio（运行时数据）。
+ */
+export function ensureTemplateSnapshot(userDataDir: string, sourceKb?: string): string | undefined {
+  const tpl = join(userDataDir, "kb-default");
+  if (isWorkspaceDir(tpl)) return tpl;
+  if (!sourceKb || !isWorkspaceDir(sourceKb)) return undefined;
+
+  mkdirSync(tpl, { recursive: true });
+  for (const entry of readdirSync(sourceKb, { withFileTypes: true })) {
+    if (entry.name === ".rule-studio") continue;
+    // 快照要保留完整数据（含 sources/documents），它是新建工作区的原料
+    cpSync(join(sourceKb, entry.name), join(tpl, entry.name), { recursive: true });
+  }
+  const metaPath = join(tpl, WORKSPACE_META);
+  if (!existsSync(metaPath)) {
+    writeFileSync(
+      metaPath,
+      `${JSON.stringify({ version: 1, name: "内置模板", createdAt: new Date().toISOString(), variants: ["hangzhou", "xiaoshan"] }, null, 2)}
+`,
+      "utf8",
+    );
+  }
+  return isWorkspaceDir(tpl) ? tpl : undefined;
+}
+
+export interface CreateWorkspaceOptions {
+  /**
+   * 是否继承模板里的原始资料与生成文档（默认 false）。
+   *
+   * 为什么默认不继承：需求分析的第一步是「导入资料」，
+   * 如果新库直接带着模板的 sources，向导会判定第 1 步已完成、
+   * 直接落到第 2 步——用户会觉得"新建怎么跳过了导入"。
+   * 规则卡（rulebook/specs）仍会继承，那是可用的结构化起点。
+   */
+  includeSources?: boolean;
+}
+
+export function createWorkspace(env: WorkspacesEnv, name: string, options: CreateWorkspaceOptions = {}): WorkspaceEntry {
   if (!env.workspacesDir) throw new Error("未配置工作区库目录");
-  if (!env.templateDir || !isWorkspaceDir(env.templateDir)) throw new Error("内置模板缺失，无法新建工作区");
+  // 模板缺失时先尝试从当前工作区生成独立快照（而不是直接报错）
+  let templateDir: string | undefined = env.templateDir;
+  if (!templateDir || !isWorkspaceDir(templateDir)) {
+    templateDir = ensureTemplateSnapshot(env.userDataDir ?? resolveUserDataDir(), env.currentKb);
+  }
+  if (!templateDir || !isWorkspaceDir(templateDir)) {
+    throw new Error(
+      "内置模板缺失，无法新建工作区。请到「工作区设置」指定一个合法工作区目录作为模板，" +
+        "或先把任一工作区放在库目录下让它生成模板快照",
+    );
+  }
+  const includeSources = options.includeSources === true;
   const slug = `ws-${Date.now().toString(36)}`;
   const dir = resolve(join(env.workspacesDir, slug));
   mkdirSync(env.workspacesDir, { recursive: true });
   // 只拷数据，不继承模板来源的 .rule-studio（快照 blobs / 会话 / 审计）
   // —— 那些是本机运行痕迹，带上会让新建慢十几秒且语义错误（新库不该有旧库历史）
-  for (const entry of readdirSync(env.templateDir, { withFileTypes: true })) {
+  for (const entry of readdirSync(templateDir, { withFileTypes: true })) {
     if (entry.name === ".rule-studio") continue;
-    cpSync(join(env.templateDir, entry.name), join(dir, entry.name), { recursive: true });
+    // 不含资料时：文档（documents）也跳过——它是按模板资料生成的，
+    // 留着会出现"文档引用了不存在的原始证据"
+    if (!includeSources && entry.name === "documents") continue;
+    if (entry.name === "rulebook") {
+      mkdirSync(join(dir, "rulebook"), { recursive: true });
+      for (const sub of readdirSync(join(templateDir, "rulebook"), { withFileTypes: true })) {
+        if (!includeSources && sub.name === "sources") continue;
+        cpSync(join(templateDir, "rulebook", sub.name), join(dir, "rulebook", sub.name), { recursive: true });
+      }
+      continue;
+    }
+    cpSync(join(templateDir, entry.name), join(dir, entry.name), { recursive: true });
   }
   // 改元数据名字（模板里的 workspace.json 保持结构）
   const metaPath = join(dir, WORKSPACE_META);
