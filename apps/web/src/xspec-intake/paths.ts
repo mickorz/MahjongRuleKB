@@ -166,6 +166,8 @@ export const xspecPaths = {
   knowledge: (game: string) => `${KNOWLEDGE_DIR}/${assertGameName(game)}`,
   knowledgeIndex: (game: string) => `${KNOWLEDGE_DIR}/${assertGameName(game)}/index.md`,
   diffDir: (game: string) => `${XTEMP_DIR}/${assertGameName(game)}/diff`,
+  /** 上传的变体差异文档：放 xtemp（过程稿区），不进 knowledge 事实源 */
+  sourceDir: (game: string) => `${XTEMP_DIR}/${assertGameName(game)}/source`,
   session: (game: string) => `${XTEMP_DIR}/${assertGameName(game)}/diff/session.json`,
   baseline: (game: string) => `${XTEMP_DIR}/${assertGameName(game)}/diff/baseline.md`,
 } as const;

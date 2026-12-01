@@ -20,6 +20,7 @@ import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
 import { xspecPageHtml } from "./page.ts";
 import { computeXspecSteps, fallbackStep, isXspecStep, type XspecStep } from "./progress.ts";
 import { createSession, readSession } from "./session.ts";
+import { INTAKE_MAX_BYTES, listUploadedSources, saveUploadedSource } from "./upload.ts";
 
 const NO_STORE = { "cache-control": "no-store, must-revalidate" } as const;
 
@@ -113,6 +114,13 @@ export function createXspecServer(options: XspecServerOptions): Server {
 
     if (req.method === "POST") {
       if (!writeGuard(req, res)) return;
+      // 上传走原始字节体，必须在 JSON 解析之前分流
+      if (url.pathname === "/api/xspec/intake/upload") {
+        handleUpload(req, res, url, root).catch((e: Error) => {
+          if (!res.headersSent) json(res, 500, { error: "upload_failed", message: e.message });
+        });
+        return;
+      }
       handlePost(req, res, url, root).catch((e: Error) => {
         const status = e instanceof XspecPathError ? 400 : 500;
         json(res, status, { error: (e as XspecPathError).code ?? "internal_error", message: e.message });
@@ -234,6 +242,16 @@ export function createXspecServer(options: XspecServerOptions): Server {
       }
     }
 
+    if (path === "/api/xspec/intake/sources") {
+      const game = url.searchParams.get("game") ?? "";
+      if (!game) return json(res, 400, { error: "missing_game" });
+      try {
+        return json(res, 200, { game, sources: listUploadedSources(root, game), maxBytes: INTAKE_MAX_BYTES });
+      } catch (e) {
+        return json(res, 400, { error: (e as XspecPathError).code ?? "bad_game", message: (e as Error).message });
+      }
+    }
+
     if (path === "/api/xspec/intake/files") {
       const lib = url.searchParams.get("lib") ?? "";
       try {
@@ -262,6 +280,7 @@ export function createXspecServer(options: XspecServerOptions): Server {
       const baseline = game ? baselineView(scan, game) : undefined;
       const atomsView = game ? readAtomsWs(root, game) : undefined;
       const questionsFile = game ? resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`) : "";
+      const uploaded = game ? listUploadedSources(root, game) : [];
       const cardsView = atomsView && game ? await buildCardsView(root, game, atomsView) : undefined;
       const checkView = game && existsSync(resolveInside(root, `${xspecPaths.diffDir(game)}/check-mechanical.md`))
         ? await runCheckCards(root, game).catch(() => undefined)
@@ -282,6 +301,7 @@ export function createXspecServer(options: XspecServerOptions): Server {
           projectRoot: root,
           problems: state.problems,
           ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
+          ...(uploaded.length > 0 ? { uploaded } : {}),
           ...(atomsView ? { atoms: atomsView, atomsText: readAtomsText(root, game!) ?? undefined } : {}),
           ...(questionsView ? { questions: questionsView } : {}),
           ...(cardsView ? { cards: cardsView } : {}),
@@ -314,6 +334,50 @@ export function createXspecServer(options: XspecServerOptions): Server {
   });
 
   return server;
+}
+
+/**
+ * 上传变体差异文档：原始字节体 + X-Filename 头（URL 编码）。
+ *
+ * 为什么不用 multipart：本地上传只需要一个文件，multipart 解析器是纯粹的额外复杂度；
+ * 麻将版 Intake 也是这么做的，保持一致。
+ */
+async function handleUpload(req: IncomingMessage, res: ServerResponse, url: URL, root: string): Promise<void> {
+  const game = url.searchParams.get("game") ?? "";
+  const rawName = req.headers["x-filename"];
+  if (!game) return json(res, 400, { error: "missing_game", message: "需要 ?game=<玩法名>" });
+  if (!rawName || typeof rawName !== "string") return json(res, 400, { error: "missing_filename" });
+  let fileName = rawName;
+  try {
+    fileName = decodeURIComponent(rawName);
+  } catch {
+    // 非法编码就按原样用，交给契约里的文件名检查兜住
+  }
+
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let tooBig = false;
+  for await (const chunk of req) {
+    total += (chunk as Buffer).length;
+    if (tooBig) continue; // 已超限：丢弃后续数据但不断连
+    if (total > INTAKE_MAX_BYTES) {
+      tooBig = true;
+      chunks.length = 0;
+      continue;
+    }
+    chunks.push(chunk as Buffer);
+  }
+  if (tooBig) return json(res, 413, { error: "file_too_large", limit: INTAKE_MAX_BYTES });
+  if (total === 0) return json(res, 400, { error: "empty_file" });
+
+  try {
+    const saved = saveUploadedSource(root, game, fileName, Buffer.concat(chunks));
+    console.log(`[xspec] 上传原文：${saved.path}（${(saved.bytes / 1024).toFixed(1)} KB）`);
+    return json(res, 200, { ok: true, source: saved });
+  } catch (e) {
+    const code = (e as XspecPathError).code ?? "upload_failed";
+    return json(res, code === "duplicate_source" ? 409 : 400, { error: code, message: (e as Error).message });
+  }
 }
 
 async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, root: string): Promise<void> {

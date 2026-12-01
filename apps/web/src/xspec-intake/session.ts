@@ -9,12 +9,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 
 import { readKnowledgeFile } from "./knowledge.ts";
+import { readSourceText } from "./upload.ts";
 import { assertGameName, resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
 
 export interface XspecSession {
   version: 1;
-  /** 原文逻辑路径，如 knowledge/杭州麻将/index.md */
+  /** 原文逻辑路径：knowledge/xxx.md（选已有）或 xtemp/<玩法>/source/xxx.md（上传） */
   source_path: string;
+  /** 原文来源类型，便于界面区分「上传的差异文档」与「知识库里已有的文件」 */
+  source_kind: "upload" | "knowledge";
   /** 原文内容 SHA-256：变了就让后续步骤失效 */
   source_sha256: string;
   /** 目标玩法目录名（knowledge/<game>/） */
@@ -36,6 +39,7 @@ export function readSession(root: string, game: string): XspecSession | undefine
     if (data?.version !== 1) return undefined;
     if (typeof data.source_path !== "string" || typeof data.source_sha256 !== "string") return undefined;
     if (typeof data.target_game !== "string") return undefined;
+    if (data.source_kind !== "upload" && data.source_kind !== "knowledge") return undefined;
     return data;
   } catch {
     return undefined;
@@ -62,13 +66,23 @@ export function createSession(root: string, input: CreateSessionInput): XspecSes
   const sourcePath = input.sourcePath;
 
   // 读一次原文：既校验存在性，也算出 hash（不信任客户端传来的 hash）
-  const file = readKnowledgeFile(root, sourcePath);
-  const sourceGame = sourcePath.slice("knowledge/".length).split("/")[0]?.replace(/\/+$/, "") ?? "";
-  if (sourceGame && sourceGame === targetGame) {
-    throw new XspecPathError(
-      "target_equals_source",
-      `目标玩法与原文所在库相同（${targetGame}）：请另起一个 knowledge/<新玩法>/ 目录，避免把原文覆盖成差异卡`,
-    );
+  const isUpload = sourcePath.startsWith("xtemp/");
+  const text = isUpload ? readSourceText(root, sourcePath) : readKnowledgeFile(root, sourcePath).text;
+
+  if (isUpload) {
+    // 上传件必须正好落在本玩法的 source/ 下，防止拿别的玩法的过程稿当原文
+    const expected = `${xspecPaths.sourceDir(targetGame)}/`;
+    if (!sourcePath.startsWith(expected)) {
+      throw new XspecPathError("source_wrong_place", `上传的原文应位于 ${expected} 下，收到：${sourcePath}`);
+    }
+  } else {
+    const sourceGame = sourcePath.slice("knowledge/".length).split("/")[0]?.replace(/\/+$/, "") ?? "";
+    if (sourceGame && sourceGame === targetGame) {
+      throw new XspecPathError(
+        "target_equals_source",
+        `目标玩法与原文所在库相同（${targetGame}）：请另起一个 knowledge/<新玩法>/ 目录，避免把原文覆盖成差异卡`,
+      );
+    }
   }
 
   const existing = readSession(root, targetGame);
@@ -83,7 +97,8 @@ export function createSession(root: string, input: CreateSessionInput): XspecSes
   const session: XspecSession = {
     version: 1,
     source_path: sourcePath,
-    source_sha256: sha256(file.text),
+    source_kind: isUpload ? "upload" : "knowledge",
+    source_sha256: sha256(text),
     target_game: targetGame,
     created_at: existing?.created_at ?? now,
     updated_at: now,

@@ -21,6 +21,8 @@ export interface XspecPageOptions {
   activeLibrary?: { name: string; files: Array<{ name: string; path: string; bytes: number }> };
   /** 基线候选与建议（第 1 步的 Gate） */
   baseline?: BaselineView;
+  /** 本玩法已上传的差异文档 */
+  uploaded?: Array<{ path: string; originalName: string; bytes: number; version: number }>;
   /** 第 2 步产物视图 */
   atoms?: AtomWorkspace;
   /** 第 3 步问答视图 */
@@ -91,7 +93,7 @@ function selectBody(options: XspecPageOptions): string {
         .map((f) => {
           // 会话已选定的原文默认选中：避免刷新后误选别的文件当原文
           const current = options.session?.source_path === f.path;
-          return `<li data-path="${escapeHtml(f.path)}" data-current="${current ? "1" : "0"}"><span class="fname">${escapeHtml(f.name)}${current ? ' <span class="tag">当前原文</span>' : ""}</span><span class="muted">${(f.bytes / 1024).toFixed(1)} KB</span></li>`;
+          return `<li data-path="${escapeHtml(f.path)}" data-kind="knowledge" data-current="${current ? "1" : "0"}"><span class="fname">${escapeHtml(f.name)}${current ? ' <span class="tag">当前原文</span>' : ""}</span><span class="muted">${(f.bytes / 1024).toFixed(1)} KB</span></li>`;
         })
         .join("")
     : `<li class="muted">该库没有 Markdown 文件</li>`;
@@ -103,18 +105,43 @@ function selectBody(options: XspecPageOptions): string {
   return `
   ${problemHtml}${sessionNote}
   <div class="row">
-    <label class="muted" for="lib">知识库</label>
+    <label class="muted" for="lib">浏览 knowledge 库</label>
     <select id="lib">${libraryOptions(options.libraries, options.activeLibrary?.name)}</select>
     <label class="muted" for="game" style="margin-left:8px">目标玩法</label>
     <input id="game" type="text" placeholder="如：萧山麻将" value="${escapeHtml(options.session?.target_game ?? "")}" />
   </div>
-  <p class="muted small">原文来自 <code>knowledge/</code>；目标写到 <code>knowledge/&lt;玩法&gt;/</code>，过程稿写 <code>xtemp/&lt;玩法&gt;/diff/</code>。目标不能等于原文所在库。</p>
-  <div class="listbox"><ul id="files">${fileRows}</ul></div>
+  <p class="muted small">原文默认<b>上传变体差异文档</b>（存到 <code>xtemp/&lt;玩法&gt;/source/</code>），也可从 <code>knowledge/</code> 里选已有 Markdown；
+    基线从 <code>knowledge/</code> 任选一个库；产出写 <code>knowledge/&lt;玩法&gt;/</code>，过程稿写 <code>xtemp/&lt;玩法&gt;/diff/</code>。</p>
+  <div class="drop" id="drop">
+    <div class="big">拖拽变体差异文档到这里，或点击选择</div>
+    <div class="small">只接受 .md，单文件不超过 5MB；保存到 <code>xtemp/&lt;玩法&gt;/source/</code>，不改动 <code>knowledge/</code></div>
+  </div>
+  <input type="file" id="file" accept=".md,text/markdown" hidden />
+  <div class="list" id="uploaded">${uploadedList(options)}</div>
+  <details class="pick"><summary>或从 <code>knowledge/</code> 里选一份已有 Markdown 作为原文</summary>
+    <div class="listbox"><ul id="files">${fileRows}</ul></div>
+  </details>
   <div class="row">
-    <button class="btn gold" id="start" type="button" disabled>用选中文件开始</button>
-    <span class="muted small" id="hint">先选一个 Markdown 文件</span>
+    <button class="btn gold" id="start" type="button" disabled>用这份原文开始</button>
+    <span class="muted small" id="hint">先上传或选择一个 Markdown 文件</span>
   </div>
   ${options.session ? baselineBody(options) : ""}`;
+}
+
+/** 已上传原文列表（点击即选为原文） */
+function uploadedList(options: XspecPageOptions): string {
+  const sources = options.uploaded ?? [];
+  if (sources.length === 0) return `<div class="muted small">还没有上传差异文档。</div>`;
+  return sources
+    .map(
+      (src) =>
+        `<div class="src${options.session?.source_path === src.path ? " on" : ""}" data-path="${escapeHtml(src.path)}" data-kind="upload">
+          <span class="fname">${escapeHtml(src.originalName)}</span>
+          <span class="muted small">v${src.version} · ${(src.bytes / 1024).toFixed(1)} KB</span>
+          ${options.session?.source_path === src.path ? '<span class="tag">当前原文</span>' : ""}
+        </div>`,
+    )
+    .join("");
 }
 
 /** 基线 Gate 区块：只列可用候选，确认后第 2 步才解锁 */
@@ -464,6 +491,16 @@ ${fontLink}
   .ans.ok { color:#4F7A54; }
   .ans.warn { color:#8C6C22; }
   .qidx { margin-top:6px; }
+  .drop { border:1px dashed rgba(168,132,46,.5); border-radius:10px; padding:22px; text-align:center;
+    background:#FDF9F0; cursor:pointer; margin-bottom:12px; }
+  .drop.hot { background:#F7EEDC; border-color:var(--gold); }
+  .drop .big { font-size:14px; margin-bottom:6px; }
+  .drop .small { color:var(--muted); font-size:12px; }
+  .list .src { display:flex; justify-content:space-between; gap:10px; align-items:center;
+    padding:8px 12px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; background:#FEFCF8; }
+  .list .src.on { border-color:var(--gold); background:#F4EDDD; }
+  .pick { margin:12px 0; font-size:13px; }
+  .pick summary { cursor:pointer; color:var(--gold); margin-bottom:8px; }
   .stage { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; background:#FEFCF8; }
   .stagehead { display:flex; align-items:baseline; gap:10px; margin-bottom:8px; }
   .card-text { min-height:200px; }
@@ -706,24 +743,93 @@ ${fontLink}
   if (!lib || !files || !start) return;
   // 其余步骤（atoms/confirm）的控件在下面统一绑定
 
-  // 会话已定的原文自动选中（按钮直接可用）
-  (function preselect() {
-    var cur = files.querySelector('li[data-current="1"]');
-    if (cur) selectFile(cur);
-  })();
+  var uploaded = document.getElementById("uploaded");
+  var drop = document.getElementById("drop");
+  var fileInput = document.getElementById("file");
+  var gameInput = document.getElementById("game");
 
-  function selectFile(li) {
-    [].forEach.call(files.querySelectorAll("li[data-path]"), function (x) { x.classList.remove("on"); });
-    li.classList.add("on");
-    picked = li.getAttribute("data-path") || "";
+  /** 统一标记选中：上传项与 knowledge 项都能选 */
+  function markPicked(path) {
+    picked = path || "";
+    [].forEach.call(document.querySelectorAll("[data-path]"), function (el) { el.classList.remove("on"); });
+    if (picked) {
+      var hit = document.querySelector('[data-path="' + picked.replace(/"/g, '\\"') + '"]');
+      if (hit) hit.classList.add("on");
+    }
     start.disabled = !picked;
-    hint.textContent = picked ? "将使用 " + picked : "先选一个 Markdown 文件";
+    hint.textContent = picked ? "将使用 " + picked : "先上传或选择一个 Markdown 文件";
   }
+
+  function selectFrom(el) {
+    var path = el.getAttribute("data-path") || "";
+    if (el.getAttribute("data-kind") === "upload" && gameInput && !gameInput.value.trim()) {
+      hint.textContent = "先填目标玩法，再选上传的原文";
+      gameInput.focus();
+      return;
+    }
+    markPicked(path);
+  }
+
+  (function preselect() {
+    if (!GAME) return;
+    var cur = document.querySelector('[data-current="1"]') || document.querySelector(".list .src");
+    if (cur) markPicked(cur.getAttribute("data-path"));
+  })();
 
   files.addEventListener("click", function (ev) {
     var li = ev.target.closest && ev.target.closest("li[data-path]");
-    if (li) selectFile(li);
+    if (li) selectFrom(li);
   });
+
+  if (uploaded) {
+    uploaded.addEventListener("click", function (ev) {
+      var el = ev.target.closest && ev.target.closest("[data-path]");
+      if (el) selectFrom(el);
+    });
+  }
+
+  /* ---------- 上传变体差异文档 ---------- */
+  async function uploadFile(file) {
+    if (!file) return;
+    var target = (gameInput.value || "").trim();
+    if (!target) { hint.textContent = "先填目标玩法目录名（上传会存到 xtemp/<玩法>/source/）"; gameInput.focus(); return; }
+    hint.textContent = "正在上传 " + file.name + " …";
+    try {
+      var res = await fetch("/api/xspec/intake/upload?game=" + encodeURIComponent(target), {
+        method: "POST",
+        headers: { "x-rule-studio": "1", "x-filename": encodeURIComponent(file.name), "content-type": "text/markdown" },
+        body: file
+      });
+      var body = await res.json();
+      if (!res.ok) { hint.textContent = body.message || body.error || "上传失败"; return; }
+      // 记住目标玩法，刷新后不丢
+      var url = new URL(location.href);
+      url.searchParams.set("game", target);
+      url.searchParams.set("lib", document.getElementById("lib") ? document.getElementById("lib").value : "");
+      location.href = url.toString();
+    } catch (e) {
+      hint.textContent = "上传失败：" + e.message;
+    }
+  }
+
+  if (drop) {
+    drop.addEventListener("click", function () { fileInput && fileInput.click(); });
+    ["dragenter", "dragover"].forEach(function (t) {
+      drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.add("hot"); });
+    });
+    ["dragleave", "drop"].forEach(function (t) {
+      drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.remove("hot"); });
+    });
+    drop.addEventListener("drop", function (ev) {
+      var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+      uploadFile(f);
+    });
+  }
+  if (fileInput) {
+    fileInput.addEventListener("change", function () {
+      uploadFile(fileInput.files && fileInput.files[0]);
+    });
+  }
 
   lib.addEventListener("change", function () {
     var url = new URL(location.href);
