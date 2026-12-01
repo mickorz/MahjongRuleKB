@@ -603,7 +603,7 @@ ${fontLink}
             '<span class="stat"><b>' + items.filter(function (i) { return i.blocked; }).length + "</b>待补正文</span>" +
             '<span class="stat"><b>' + skipped.length + "</b>不生成</span>" +
           "</div>" + rows +
-          (skipRows ? "<div class=\"muted\" style=\"margin:14px 0 6px\">不生成提案的条目</div>" + skipRows : "");
+          (skipRows ? '<div class="muted" style="margin:14px 0 6px">不生成提案的条目</div>' + skipRows : "");
         el("generate-hint").textContent = plan.generatable > 0
           ? "将生成 " + plan.generatable + " 条提案"
           : "当前没有可直接生成的条目";
