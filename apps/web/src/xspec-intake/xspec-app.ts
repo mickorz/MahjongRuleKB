@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 import { hostAllowed } from "../app.ts";
 import { baselineCandidates, listStageFiles, scanKnowledge } from "./knowledge.ts";
 import { baselineView, confirmBaseline, readBaseline, writeBaseline } from "./baseline.ts";
-import { XspecPathError } from "./paths.ts";
+import { readAtomWorkspace, readAtomsText, saveAtoms } from "./atoms.ts";
+import { buildQuestionBoard, parseQuestions, readAnswers, saveAnswers, type AnswerSubmission } from "./questions.ts";
+import { resolveInside, XspecPathError, xspecPaths } from "./paths.ts";
 import { xspecPageHtml } from "./page.ts";
 import { computeXspecSteps, fallbackStep, isXspecStep, type XspecStep } from "./progress.ts";
 import { createSession, readSession } from "./session.ts";
@@ -169,6 +171,29 @@ export function createXspecServer(options: XspecServerOptions): Server {
       }
     }
 
+    if (path === "/api/xspec/intake/atoms") {
+      const game = url.searchParams.get("game") ?? "";
+      if (!game) return json(res, 400, { error: "missing_game" });
+      try {
+        const ws = readAtomWorkspace(root, game);
+        return json(res, 200, { ...ws, text: readAtomsText(root, game) ?? null });
+      } catch (e) {
+        return json(res, 400, { error: (e as XspecPathError).code ?? "atoms_error", message: (e as Error).message });
+      }
+    }
+
+    if (path === "/api/xspec/intake/questions") {
+      const game = url.searchParams.get("game") ?? "";
+      if (!game) return json(res, 400, { error: "missing_game" });
+      try {
+        const file = resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`);
+        const parsed = existsSync(file) ? parseQuestions(readFileSync(file, "utf8")) : { questions: [], raw: "" };
+        return json(res, 200, buildQuestionBoard(parsed, readAnswers(root, game)));
+      } catch (e) {
+        return json(res, 400, { error: (e as XspecPathError).code ?? "questions_error", message: (e as Error).message });
+      }
+    }
+
     if (path === "/api/xspec/intake/baseline") {
       const game = url.searchParams.get("game") ?? "";
       if (!game) return json(res, 400, { error: "missing_game" });
@@ -207,6 +232,12 @@ export function createXspecServer(options: XspecServerOptions): Server {
       const libName = url.searchParams.get("lib") ?? state.session?.source_path.split("/")[1];
       const scan = scanKnowledge(root);
       const baseline = game ? baselineView(scan, game) : undefined;
+      const atomsView = game ? readAtomWorkspace(root, game) : undefined;
+      const questionsFile = game ? resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`) : "";
+      const questionsView =
+        game && questionsFile && existsSync(questionsFile)
+          ? buildQuestionBoard(parseQuestions(readFileSync(questionsFile, "utf8")), readAnswers(root, game))
+          : undefined;
       const activeLibrary = libName ? scan.libraries.find((l) => l.name === libName) : undefined;
       return html(
         res,
@@ -219,6 +250,8 @@ export function createXspecServer(options: XspecServerOptions): Server {
           projectRoot: root,
           problems: state.problems,
           ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
+          ...(atomsView ? { atoms: atomsView, atomsText: readAtomsText(root, game!) ?? undefined } : {}),
+          ...(questionsView ? { questions: questionsView } : {}),
           ...(state.session ? { session: { source_path: state.session.source_path, target_game: state.session.target_game } } : {}),
           ...(activeLibrary ? { activeLibrary: { name: activeLibrary.name, files: libName ? listStageFiles(root, libName) : [] } } : {}),
         }),
@@ -263,6 +296,40 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
       return json(res, 400, { error: err.code ?? "session_error", message: err.message });
     }
   }
+  if (url.pathname === "/api/xspec/intake/atoms") {
+    const body = await readJsonBody(req, 1024 * 1024);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    const text = typeof body.text === "string" ? body.text : "";
+    if (!game) return json(res, 400, { error: "missing_game", message: "需要 target_game" });
+    if (!text.trim()) return json(res, 400, { error: "atoms_empty", message: "内容为空" });
+    try {
+      const parsed = saveAtoms(root, game, text);
+      // 保存后立刻回报交叉校验结果，别让用户以为存了就对了
+      const ws = readAtomWorkspace(root, game);
+      console.log(`[xspec] atoms.md 已保存：${parsed.atoms.length} 条（${game}），校验问题 ${ws.problems.length} 项`);
+      return json(res, 200, { ok: true, atoms: parsed.atoms.length, problems: ws.problems, warnings: ws.warnings });
+    } catch (e) {
+      return json(res, 400, { error: (e as XspecPathError).code ?? "atoms_error", message: (e as Error).message });
+    }
+  }
+
+  if (url.pathname === "/api/xspec/intake/answers") {
+    const body = await readJsonBody(req);
+    const game = typeof body.target_game === "string" ? body.target_game : "";
+    const raw = body.answers;
+    if (!game) return json(res, 400, { error: "missing_game", message: "需要 target_game" });
+    if (!raw || typeof raw !== "object") return json(res, 400, { error: "missing_answers", message: "需要 answers 对象" });
+    const qFile = resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`);
+    if (!existsSync(qFile)) return json(res, 400, { error: "no_questions", message: "还没有 questions.md" });
+    const parsed = parseQuestions(readFileSync(qFile, "utf8"));
+    const submissions: Record<string, AnswerSubmission> = {};
+    for (const [id, value] of Object.entries(raw as Record<string, AnswerSubmission>)) submissions[id] = value;
+    const saved = saveAnswers(root, game, parsed, submissions);
+    const board = buildQuestionBoard(parsed, saved);
+    console.log(`[xspec] answers.json 已更新：提交 ${Object.keys(submissions).length} 条（${game}）`);
+    return json(res, 200, { ok: true, answers: saved, board });
+  }
+
   if (url.pathname === "/api/xspec/intake/baseline") {
     const body = await readJsonBody(req);
     const game = typeof body.target_game === "string" ? body.target_game : "";

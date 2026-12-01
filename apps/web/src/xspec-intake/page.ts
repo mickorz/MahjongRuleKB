@@ -6,6 +6,8 @@
 import type { XspecStepState, XspecStep } from "./progress.ts";
 import type { KnowledgeLibrary } from "./knowledge.ts";
 import type { BaselineView } from "./baseline.ts";
+import type { AtomWorkspace } from "./atoms.ts";
+import type { QuestionBoard } from "./questions.ts";
 
 export interface XspecPageOptions {
   step: XspecStep;
@@ -17,6 +19,12 @@ export interface XspecPageOptions {
   activeLibrary?: { name: string; files: Array<{ name: string; path: string; bytes: number }> };
   /** 基线候选与建议（第 1 步的 Gate） */
   baseline?: BaselineView;
+  /** 第 2 步产物视图 */
+  atoms?: AtomWorkspace;
+  /** 第 3 步问答视图 */
+  questions?: QuestionBoard;
+  /** 当前编辑中的 atoms.md 原文 */
+  atomsText?: string;
   /** 状态级问题（会话缺失、原文变更等） */
   problems?: readonly string[];
   localFonts?: boolean;
@@ -145,6 +153,101 @@ function candidateList(view: BaselineView, checked?: string): string {
   </div>`;
 }
 
+
+/** 第 2 步：原子点与模块稿（无 AI：解析 + 校验 + 手工编辑保存） */
+function atomsBody(options: XspecPageOptions): string {
+  const ws = options.atoms;
+  if (!ws) return `<div class="note warn">还没有读取到第 2 步产物。</div>`;
+  const problemHtml = ws.problems.length
+    ? `<div class="note warn"><strong>交叉校验未通过（${ws.problems.length} 项）</strong>${ws.problems
+        .map((p) => `<div>· ${escapeHtml(p)}</div>`)
+        .join("")}</div>`
+    : `<div class="note ok">交叉校验通过：${ws.atomFile?.atoms.length ?? 0} 条原子点，${ws.modules.length} 个模块稿，每条恰好归入一处。</div>`;
+  const warnHtml = ws.warnings.length
+    ? `<div class="note warn">${ws.warnings.map((w) => `<div>· ${escapeHtml(w)}</div>`).join("")}</div>`
+    : "";
+
+  const moduleRows = ws.modules
+    .map((m) => `<tr><td><code>${escapeHtml(m.fileName)}</code></td><td>${escapeHtml(m.stage)}</td><td>${m.atoms.length}</td></tr>`)
+    .join("");
+
+  // 只预览前 60 条：664 条的完整表会让页面变重，完整内容在下面的编辑器里
+  const preview = ws.atomFile?.atoms.slice(0, 60) ?? [];
+  const atomRows = preview
+    .map(
+      (a) =>
+        `<tr><td><code>${escapeHtml(a.id)}</code></td><td>${escapeHtml(a.module)}</td><td>${escapeHtml(a.sentence)}${a.lowConfidence ? ' <span class="tag">低置信</span>' : ""}</td></tr>`,
+    )
+    .join("");
+
+  return `
+  ${problemHtml}${warnHtml}
+  <p class="muted small">本阶段不接模型：产物由 <code>xtemp/${escapeHtml(options.session?.target_game ?? "<玩法>")}/diff/</code> 下的
+    <code>atoms.md</code> 与 <code>modules/</code> 提供，可在这里直接编辑保存。格式：
+    <code>- **A001**｜模块：ST-002 …</code> 下一行缩进 <code>- 原句：…</code>；模块稿每行 <code>- **A001** 原句</code>。</p>
+  ${ws.modules.length ? `<table class="tbl"><thead><tr><th>模块稿</th><th>阶段</th><th>原子点</th></tr></thead><tbody>${moduleRows}</tbody></table>` : ""}
+  ${ws.atomFile && ws.atomFile.atoms.length > preview.length ? `<p class="muted small">下面只预览前 ${preview.length} 条，共 ${ws.atomFile.atoms.length} 条；全部内容见「编辑 atoms.md」。</p>` : ""}
+  ${atomRows ? `<div class="listbox"><table class="tbl"><thead><tr><th>编号</th><th>模块</th><th>原句</th></tr></thead><tbody>${atomRows}</tbody></table></div>` : ""}
+  <details class="edit"><summary>编辑 atoms.md</summary>
+    <textarea id="atoms-text" spellcheck="false">${escapeHtml(options.atomsText ?? ws.atomFile?.raw ?? "")}</textarea>
+    <div class="row"><button class="btn" id="save-atoms" type="button">保存并重新校验</button>
+      <span class="muted small" id="atoms-hint">保存前会解析：编号重复、缺原句都会拒绝写入</span></div>
+  </details>`;
+}
+
+/** 第 3 步：确认问题（只写 answers.json，questions.md 由 Skill 维护） */
+function confirmBody(options: XspecPageOptions): string {
+  const board = options.questions;
+  if (!board) return `<div class="note warn">还没有读取到 questions.md。</div>`;
+  if (board.questions.length === 0) {
+    return `<div class="note ok">没有待确认问题，第 2 步产物可以直接进入卡片预览。</div>`;
+  }
+  const noteHtml = board.notes.length
+    ? `<div class="note ${board.pendingCount > 0 ? "warn" : "ok"}">${board.notes.map((n) => `<div>${escapeHtml(n)}</div>`).join("")}</div>`
+    : "";
+
+  const cards = board.questions
+    .map((q, index) => {
+      const done = q.state === "answered";
+      const submitted = q.state === "submitted";
+      const optionHtml = q.options.length
+        ? `<div class="opts">${q.options
+            .map(
+              (o) =>
+                `<label><input type="radio" name="opt-${escapeHtml(q.id)}" value="${escapeHtml(o)}" />${escapeHtml(o)}</label>`,
+            )
+            .join("")}</div>`
+        : "";
+      const answerLine = done
+        ? `<div class="ans ok">已确认：${escapeHtml(q.reply ?? "")}</div>`
+        : submitted
+          ? `<div class="ans warn">已提交，待按答案重算：${escapeHtml(q.submitted ?? "")}</div>`
+          : "";
+      return `<div class="qcard${done ? " done" : ""}" data-qid="${escapeHtml(q.id)}">
+        <div class="qhead"><span class="qid">${escapeHtml(q.id)}</span>
+          <span class="qtitle">${escapeHtml(q.title)}</span>
+          <span class="tag">${escapeHtml(q.category || "未分类")}</span>
+          <span class="tag">${escapeHtml(q.location || "—")}</span></div>
+        <div class="qtext">${escapeHtml(q.question)}</div>
+        <div class="qsug">建议：${escapeHtml(q.suggestion || "无")}</div>
+        ${optionHtml}
+        ${done ? "" : `<div class="row" style="margin-top:8px">
+          <input type="text" class="qcus" placeholder="自定义答复（可留空）" />
+          ${q.options.length ? "" : `<label class="acc-l"><input type="checkbox" class="qacc" />按建议</label>`}
+        </div>`}
+        ${answerLine}
+        <div class="qidx muted small">第 ${index + 1} / ${board.questions.length} 条</div>
+      </div>`;
+    })
+    .join("");
+
+  return `
+  ${noteHtml}
+  <p class="muted small">本页只写 <code>answers.json</code>；<code>questions.md</code> 的正文与状态由 Skill/模型维护（与 ask-board.js 同一约定）。</p>
+  <div id="qcards">${cards}</div>
+  <div class="row"><button class="btn gold" id="submit-answers" type="button">提交本轮答复</button>
+    <span class="muted small" id="q-hint"></span></div>`;
+}
 /** 已开放但未实现的步骤：明确写清"未开放"，不假装可用 */
 function placeholderBody(step: XspecStep): string {
   return `<div class="note warn">「${escapeHtml(step)}」在 P0 阶段未开放。当前可完成第 1 步：选择原文与目标玩法。</div>`;
@@ -157,9 +260,11 @@ export function xspecPageHtml(options: XspecPageOptions): string {
   const body =
     options.step === "select"
       ? selectBody(options)
-      : options.steps.find((s) => s.step === options.step)?.done
-        ? placeholderBody(options.step)
-        : placeholderBody(options.step);
+      : options.step === "atoms"
+        ? atomsBody(options)
+        : options.step === "confirm"
+          ? confirmBody(options)
+          : placeholderBody(options.step);
 
   const currentIndex = options.steps.findIndex((s) => s.step === options.step);
   const prev = currentIndex > 0 ? options.steps[currentIndex - 1] : undefined;
@@ -221,6 +326,27 @@ ${fontLink}
   .listbox.bases li { display:block; cursor:default; }
   .listbox.bases label { display:block; cursor:pointer; }
   .listbox.bases .bname { font-weight:500; margin:0 8px; }
+  .tbl { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .tbl th, .tbl td { text-align:left; padding:6px 10px; border-bottom:1px solid rgba(34,29,22,.07); vertical-align:top; word-break:break-word; }
+  .tbl td:first-child { white-space:nowrap; }
+  .tbl th { color:var(--muted); font-weight:500; }
+  .edit { margin-top:16px; }
+  .edit summary { cursor:pointer; color:var(--gold); font-size:13px; }
+  textarea { width:100%; min-height:260px; margin-top:10px; font:12px/1.5 ui-monospace,Consolas,monospace;
+    color:inherit; background:#FEFCF8; border:1px solid rgba(34,29,22,.18); border-radius:8px; padding:10px; resize:vertical; }
+  .qcard { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#FEFCF8; }
+  .qcard.done { background:#F5F7F2; }
+  .qhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .qid { font-family:ui-monospace,Consolas,monospace; color:var(--gold); font-size:12px; }
+  .qtitle { font-weight:500; }
+  .qtext { margin:8px 0 4px; }
+  .qsug { color:var(--muted); font-size:12.5px; }
+  .opts { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:13px; }
+  .opts label, .acc-l { display:flex; align-items:center; gap:5px; cursor:pointer; }
+  .ans { margin-top:8px; font-size:12.5px; }
+  .ans.ok { color:#4F7A54; }
+  .ans.warn { color:#8C6C22; }
+  .qidx { margin-top:6px; }
   .tag { font-size:11px; color:var(--gold); border:1px solid rgba(168,132,46,.4);
          border-radius:999px; padding:0 6px; margin-left:6px; }
   .listbox li.muted { cursor:default; }
@@ -233,7 +359,7 @@ ${fontLink}
   footer.nav { display:flex; justify-content:space-between; margin-top:18px; }
 </style>
 </head>
-<body>
+<body data-game="${escapeHtml(options.session?.target_game ?? "")}">
 <div class="wrap">
   <header>
     <h1>差异结构化 · Intake</h1>
@@ -245,13 +371,77 @@ ${fontLink}
 </div>
 <script>
 (function () {
+  var GAME = document.body.getAttribute("data-game") || "";
   var lib = document.getElementById("lib");
   var game = document.getElementById("game");
   var files = document.getElementById("files");
   var start = document.getElementById("start");
   var hint = document.getElementById("hint");
   var picked = "";
+  // 第 2 步：保存 atoms.md（服务端先解析，再写盘）
+  var saveAtomsBtn = document.getElementById("save-atoms");
+  if (saveAtomsBtn) {
+    saveAtomsBtn.addEventListener("click", function () {
+      var area = document.getElementById("atoms-text");
+      var hintEl = document.getElementById("atoms-hint");
+      saveAtomsBtn.disabled = true;
+      fetch("/api/xspec/intake/atoms", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rule-studio": "1" },
+        body: JSON.stringify({ target_game: GAME, text: area ? area.value : "" })
+      })
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+        .then(function (res) {
+          saveAtomsBtn.disabled = false;
+          if (!res.ok) { if (hintEl) hintEl.textContent = (res.body && (res.body.message || res.body.error)) || "保存失败"; return; }
+          location.reload();
+        })
+        .catch(function (e) { saveAtomsBtn.disabled = false; if (hintEl) hintEl.textContent = "请求失败：" + e.message; });
+    });
+  }
+
+  // 第 3 步：提交答复（只写 answers.json）
+  var submitBtn = document.getElementById("submit-answers");
+  if (submitBtn) {
+    submitBtn.addEventListener("click", function () {
+      var answers = {};
+      var cards = document.querySelectorAll(".qcard:not(.done)");
+      [].forEach.call(cards, function (card) {
+        var id = card.getAttribute("data-qid");
+        var rad = card.querySelector("input[type=radio]:checked");
+        var acc = card.querySelector(".qacc");
+        var cus = card.querySelector(".qcus");
+        var entry = {};
+        if (rad) entry.option = rad.value;
+        if (acc && acc.checked) entry.accept = true;
+        if (cus && cus.value.trim()) entry.custom = cus.value.trim();
+        if (entry.option || entry.accept || entry.custom) answers[id] = entry;
+      });
+      if (!Object.keys(answers).length) {
+        var h0 = document.getElementById("q-hint");
+        if (h0) h0.textContent = "没有可提交的答复：选一个选项、勾「按建议」或填自定义";
+        return;
+      }
+      submitBtn.disabled = true;
+      fetch("/api/xspec/intake/answers", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rule-studio": "1" },
+        body: JSON.stringify({ target_game: GAME, answers: answers })
+      })
+        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+        .then(function (res) {
+          submitBtn.disabled = false;
+          var h = document.getElementById("q-hint");
+          if (!res.ok) { if (h) h.textContent = (res.body && (res.body.message || res.body.error)) || "提交失败"; return; }
+          if (h) h.textContent = "已提交 " + Object.keys(answers).length + " 条，刷新后按答案重算";
+          setTimeout(function () { location.reload(); }, 600);
+        })
+        .catch(function (e) { submitBtn.disabled = false; var h = document.getElementById("q-hint"); if (h) h.textContent = "请求失败：" + e.message; });
+    });
+  }
+
   if (!lib || !files || !start) return;
+  // 其余步骤（atoms/confirm）的控件在下面统一绑定
 
   // 会话已定的原文自动选中（按钮直接可用）
   (function preselect() {

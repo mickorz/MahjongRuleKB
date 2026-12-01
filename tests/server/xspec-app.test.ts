@@ -1,7 +1,7 @@
 // xspec Intake 服务端装配测试（不需要打包，直接起本机服务）
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -287,5 +287,156 @@ describe("基线 Gate 的 HTTP 行为", () => {
     expect(r.status).toBe(400);
     const body = (await r.json()) as { error: string };
     expect(body.error).toBe("baseline_self");
+  });
+});
+
+describe("第 2 步产物与问答 Gate（HTTP）", () => {
+  const ATOMS_MD = [
+    "# 原子点",
+    "",
+    "来源：`knowledge/杭州麻将/index.md`",
+    "共 2 条",
+    "",
+    "- **A001**｜模块：ST-002 开局前准备",
+    "  - 原句：开局等 5 秒。",
+    "- **A002**｜模块：ST-002 开局前准备",
+    "  - 原句：定庄后掷骰洗牌。",
+    "",
+  ].join("\n");
+  const MOD = ["# ST-002 开局前准备", "", "- **A001** 开局等 5 秒。", "- **A002** 定庄后掷骰洗牌。", ""].join("\n");
+  const QUESTIONS_MD = [
+    "# 待确认问题",
+    "",
+    "## Q-01 开局等待时长",
+    "",
+    "- 类别：待澄清",
+    "- 位置：A001",
+    "- 反问：好友房是否保持 5 秒？",
+    "- 选项：沿用基线 / 修改基线",
+    "- 建议：沿用基线",
+    "- 状态：待确认",
+    "",
+  ].join("\n");
+
+  async function setup(): Promise<void> {
+    await start();
+    await post("/api/xspec/intake/session", { source_path: "knowledge/杭州麻将/index.md", target_game: "新玩法" });
+    await post("/api/xspec/intake/baseline", { target_game: "新玩法", path: "knowledge/杭州麻将/", confirm: true });
+  }
+
+  const write = (rel: string, text: string) => {
+    const full = join(root, rel);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text, "utf8");
+  };
+
+  it("缺产物时第 3 步锁在第 2 步", async () => {
+    await setup();
+    const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; reason?: string }>;
+    };
+    expect(state.steps[1]!.kind).toBe("current");
+    expect(state.steps[2]!.kind).toBe("locked");
+    expect(state.steps[2]!.reason).toContain("atoms.md");
+  });
+
+  it("交叉校验通过后第 3 步解锁", async () => {
+    await setup();
+    write("xtemp/新玩法/diff/atoms.md", ATOMS_MD);
+    write("xtemp/新玩法/diff/modules/ST-002-开局前准备.md", MOD);
+    const state = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; summary?: string; reason?: string; done: boolean }>;
+    };
+    expect(state.steps[1]!.done).toBe(true);
+    // 没有 questions.md = 没有待确认问题，第 3 步直接视为完成；第 4 步属 P3，仍锁定
+    expect(state.steps[2]!.done).toBe(true);
+    expect(state.steps[3]!.kind).toBe("locked");
+    expect(state.steps[3]!.reason).toContain("P3");
+    expect(state.steps[1]!.summary).toContain("2 条原子点");
+  });
+
+  it("GET atoms 返回校验结论与原文", async () => {
+    await setup();
+    write("xtemp/新玩法/diff/atoms.md", ATOMS_MD);
+    write("xtemp/新玩法/diff/modules/ST-002-开局前准备.md", MOD);
+    const body = (await (await fetch(`${base}/api/xspec/intake/atoms?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      problems: string[];
+      modules: unknown[];
+      text: string;
+    };
+    expect(body.problems).toEqual([]);
+    expect(body.modules).toHaveLength(1);
+    expect(body.text).toContain("A001");
+  });
+
+  it("保存 atoms.md 时非法内容被拒且不落盘", async () => {
+    await setup();
+    const r = await post("/api/xspec/intake/atoms", { target_game: "新玩法", text: "# 原子点\n" });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toBe("atoms_empty");
+    expect(existsSync(join(root, "xtemp/新玩法/diff/atoms.md"))).toBe(false);
+  });
+
+  it("保存合法 atoms.md 后返回校验结果", async () => {
+    await setup();
+    write("xtemp/新玩法/diff/modules/ST-002-开局前准备.md", MOD);
+    const r = await post("/api/xspec/intake/atoms", { target_game: "新玩法", text: ATOMS_MD });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { atoms: number; problems: string[] };
+    expect(body.atoms).toBe(2);
+    expect(body.problems).toEqual([]);
+  });
+
+  it("有问题未答时第 3 步保持锁定，答完解锁", async () => {
+    await setup();
+    write("xtemp/新玩法/diff/atoms.md", ATOMS_MD);
+    write("xtemp/新玩法/diff/modules/ST-002-开局前准备.md", MOD);
+    write("xtemp/新玩法/diff/questions.md", QUESTIONS_MD);
+
+    const before = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; reason?: string; done: boolean }>;
+    };
+    // 第 3 步本身要能进（否则没法逐条答复），锁的是后面的卡片预览
+    expect(before.steps[2]!.kind).toBe("current");
+    expect(before.steps[2]!.done).toBe(false);
+    expect(before.steps[3]!.kind).toBe("locked");
+    expect(before.steps[3]!.reason).toContain("答完");
+
+    const submitted = await post("/api/xspec/intake/answers", {
+      target_game: "新玩法",
+      answers: { "Q-01": { option: "沿用基线" } },
+    });
+    expect(submitted.status).toBe(200);
+
+    const after = (await (await fetch(`${base}/api/xspec/intake/state?game=${encodeURIComponent("新玩法")}`)).json()) as {
+      steps: Array<{ step: string; kind: string; reason?: string; done: boolean }>;
+    };
+    // 提交即视为可继续（无 AI 模式下 questions.md 状态翻转要靠 Skill，见执行报告）
+    expect(after.steps[2]!.done).toBe(true);
+    expect(after.steps[3]!.reason).toContain("P3");
+  });
+
+  it("answers.json 形状与 ask-board.js 一致（option/accept/custom 拼接）", async () => {
+    await setup();
+    write("xtemp/新玩法/diff/questions.md", QUESTIONS_MD.replace("- 选项：沿用基线 / 修改基线", "- 选项：沿用基线 / 修改基线 / 新增规则"));
+    await post("/api/xspec/intake/answers", {
+      target_game: "新玩法",
+      answers: { "Q-01": { option: "修改基线", custom: "按杭州写法" } },
+    });
+    const raw = JSON.parse(readFileSync(join(root, "xtemp/新玩法/diff/answers.json"), "utf8")) as Record<
+      string,
+      { answer: string; at: number }
+    >;
+    expect(raw["Q-01"]!.answer).toBe("修改基线；补充：按杭州写法");
+    expect(typeof raw["Q-01"]!.at).toBe("number");
+  });
+
+  it("没有 questions.md 时提交答复被拒", async () => {
+    await setup();
+    const r = await post("/api/xspec/intake/answers", { target_game: "新玩法", answers: { "Q-01": { accept: true } } });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toBe("no_questions");
   });
 });

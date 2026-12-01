@@ -6,8 +6,10 @@
 //
 // P0 只实现「第 1 步可选原文、其余锁定」；后续阶段逐个解除锁定，
 // 但门禁函数从第一天起就是唯一判定处，避免页面各自判断。
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { readAtomWorkspace } from "./atoms.ts";
 import { readBaseline } from "./baseline.ts";
+import { buildQuestionBoard, parseQuestions, readAnswers } from "./questions.ts";
 import { resolveInside, xspecPaths } from "./paths.ts";
 import { checkSource, readSession, type XspecSession } from "./session.ts";
 
@@ -42,6 +44,15 @@ export interface XspecState {
   steps: XspecStepState[];
   /** 会话/原文级问题（有值时后续步骤全部锁定） */
   problems: string[];
+}
+
+/** 读项目根内的文本文件；读不到返回空串（调用方已用 hasFile 判过存在性） */
+function readFileAt(root: string, logicalPath: string): string {
+  try {
+    return readFileSync(resolveInside(root, logicalPath), "utf8");
+  } catch {
+    return "";
+  }
 }
 
 /** 判定文件存在（逻辑路径在项目根内） */
@@ -90,14 +101,24 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
   const baseline = session ? readBaseline(root, game) : undefined;
   const baselineConfirmed = baseline?.status === "confirmed";
   const hasBaseline = Boolean(baseline);
-  const atomsPath = `${xspecPaths.diffDir(game)}/atoms.md`;
-  const hasAtoms = session ? hasFile(root, atomsPath) : false;
+  // 第 2 步：atoms.md + modules/ 交叉校验通过才算完成
+  const atomWs = session ? readAtomWorkspace(root, game) : undefined;
+  const hasAtoms = Boolean(atomWs?.atomFile) && (atomWs?.modules.length ?? 0) > 0;
+  const atomsValid = hasAtoms && (atomWs?.problems.length ?? 1) === 0;
+
+  // 问答 Gate：questions.md 存在则以「无未答复题」为通过条件
+  const questionsPath = `${xspecPaths.diffDir(game)}/questions.md`;
+  const hasQuestions = session ? hasFile(root, questionsPath) : false;
+  const questionBoard = hasQuestions
+    ? buildQuestionBoard(parseQuestions(readFileAt(root, questionsPath)), readAnswers(root, game))
+    : undefined;
+  const confirmReady = !hasQuestions || (questionBoard?.ready ?? false);
 
   const done: Record<XspecStep, boolean> = {
     // 第 1 步 = 选原文 + 确认基线（xspec 的基线 Gate）
     select: Boolean(session) && sourceValid && baselineConfirmed,
-    atoms: hasAtoms,
-    confirm: false,
+    atoms: atomsValid,
+    confirm: atomsValid && confirmReady,
     cards: false,
     commit: false,
   };
@@ -110,8 +131,16 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
         : baselineConfirmed
           ? `基线已确认 · ${baseline?.name ?? ""}`
           : "待确认基线",
-    atoms: hasAtoms ? "已有过程稿" : hasBaseline ? "待拆解" : "待确认基线",
-    confirm: undefined,
+    atoms: atomWs?.atomFile
+      ? atomsValid
+        ? `${atomWs.atomFile.atoms.length} 条原子点 · ${atomWs.modules.length} 个模块稿`
+        : `产物有问题（${atomWs.problems.length} 项）`
+      : hasBaseline
+        ? "待准备过程稿"
+        : "待确认基线",
+    confirm: hasQuestions
+      ? `${questionBoard?.answeredCount ?? 0}/${questionBoard?.questions.length ?? 0} 已确认 · ${questionBoard?.submittedCount ?? 0} 待重算`
+      : "没有待确认问题",
     cards: undefined,
     commit: undefined,
   };
@@ -135,8 +164,12 @@ export function computeXspecSteps(root: string, game?: string): XspecState {
         : !baselineConfirmed
           ? "先确认基线（xspec 第 1 步 Gate）"
           : undefined,
-    confirm: "P2 未开放：先完成基线确认与原子点拆解",
-    cards: "P3 未开放：先完成原子点与问题确认",
+    confirm: !atomsValid
+      ? hasAtoms
+        ? "先修好原子点与模块稿的交叉校验问题"
+        : "先准备 atoms.md 与 modules/（xspec 第 2 步产物）"
+      : undefined,
+    cards: confirmReady ? "P3 未开放：卡片预览待实现" : "先答完待确认问题",
     commit: "P4 未开放：先完成卡片预览",
   };
 
