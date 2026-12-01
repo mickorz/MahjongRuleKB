@@ -32,7 +32,7 @@ description_en: >-
 
 | | **Bun 单文件（默认）** | Electron 安装版（`--electron`） |
 | --- | --- | --- |
-| 产物 | `apps/desktop/dist-bun/RuleStudio-<ver>-win-x64.exe` | `apps/desktop/dist/RuleStudio-<ver>-win-x64.exe` |
+| 产物 | `build/bun/RuleStudio-<ver>-win-x64.exe` | `build/electron/RuleStudio-<ver>-win-x64.exe` |
 | 体积 | **~87 MB（单文件）** | ~95 MB 安装包（装完 ~308 MB） |
 | 安装 | 不需要 | 需要（NSIS，可选目录/快捷方式） |
 | 界面 | 默认浏览器标签页 | 原生窗口 1440×900 + 菜单 |
@@ -53,10 +53,12 @@ description_en: >-
 
 | 产物 | 位置 |
 | --- | --- |
-| Bun 单文件 exe | `apps/desktop/dist-bun/RuleStudio-<version>-win-x64.exe` |
-| Electron 安装包 | `apps/desktop/dist/RuleStudio-<version>-win-x64.exe` |
-| Electron 免安装目录 | `apps/desktop/dist/win-unpacked/`（含 `portable.txt` 绿色版标记） |
+| Bun 单文件 exe | `build/bun/RuleStudio-<version>-win-x64.exe` |
+| Electron 安装包 | `build/electron/RuleStudio-<version>-win-x64.exe` |
+| Electron 免安装目录 | `build/electron/win-unpacked/`（含 `portable.txt` 绿色版标记） |
 | 打包中间产物 | `apps/desktop/assets/`（Bun 用）、`apps/desktop/out/`（Electron 用） |
+
+> 两种形态的**最终产物统一放仓库根 `build/`**（`build/bun/`、`build/electron/`，已 gitignore）。分目录是为了避免两种形态同名 `RuleStudio-<ver>-win-x64.exe` 互相覆盖。
 
 以上目录均在 `.gitignore` 中，不进仓库。
 
@@ -97,7 +99,7 @@ node .pi/skills/build-desktop/scripts/build-desktop.mjs --both     # 再加 Elec
 
 ## 硬性规则
 
-1. **必须验证打包产物，不能只信 build 成功**。冒烟跑的是 `dist-bun/` 或 `dist/win-unpacked/resources/` 里那份，不是源码——这是唯一能证明"发出去的东西能用"的证据。
+1. **必须验证打包产物，不能只信 build 成功**。冒烟跑的是 `build/bun/` 的 exe 或 `build/electron/win-unpacked/resources/` 里那份，不是源码——这是唯一能证明"发出去的东西能用"的证据。
 2. **打包前必须设 `RULE_STUDIO_WORKSPACE`**。仓库里没有 `documents/` 与 `rulebook/`（2026-11-30 物理分离），没工作区直接失败，不要用空目录糊过去。
 3. **Bun 形态的静态资源来自预构建产物**。缺 `apps/web/src/chat-widget` / `settings-widget` 就先跑 `node vendor/xc-chat/build.mjs`——它们不是源码，是构建物。
 4. **内嵌知识库必须排除 `.rule-studio`**。会话、审计、快照是本机痕迹，打进包既臃肿又泄漏历史（曾经因为没排除导致新建工作区要 13 秒）。
@@ -109,12 +111,12 @@ node .pi/skills/build-desktop/scripts/build-desktop.mjs --both     # 再加 Elec
 
 ```bash
 # Bun 单文件：bun 把源码编进二进制，用运行行为验证比 grep 可靠
-RULE_STUDIO_DATA=<临时目录> apps/desktop/dist-bun/RuleStudio-<ver>-win-x64.exe --no-open --port 4402 &
+RULE_STUDIO_DATA=<临时目录> build/bun/RuleStudio-<ver>-win-x64.exe --no-open --port 4402 &
 curl -s http://127.0.0.1:4402/<改动相关路由>
 
 # Electron：两处都要命中
 grep -c "<改动特征串>" apps/desktop/out/server/index.mjs
-grep -c "<改动特征串>" apps/desktop/dist/win-unpacked/resources/server/index.mjs
+grep -c "<改动特征串>" build/electron/win-unpacked/resources/server/index.mjs
 ```
 
 ## References

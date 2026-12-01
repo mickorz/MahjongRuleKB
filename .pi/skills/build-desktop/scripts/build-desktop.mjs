@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
 const desktop = join(repo, "apps/desktop");
+/** 两种形态的产物统一放仓库根 build/（已 gitignore）；分目录避免同名 exe 互相覆盖 */
+const buildRoot = join(repo, "build");
 const args = process.argv.slice(2);
 const dirOnly = args.includes("--dir");
 const dryRun = args.includes("--dry-run");
@@ -151,7 +153,7 @@ async function buildBun() {
   execFileSync(process.execPath, [join(here, "stage-bun-assets.mjs")], { cwd: repo, env, stdio: "inherit" });
 
   console.log("[bun] 3/4 编译单文件 exe");
-  const outDir = join(desktop, "dist-bun");
+  const outDir = join(buildRoot, "bun");
   const outFile = join(outDir, `RuleStudio-${pkg.version}-win-x64.exe`);
   mkdirSync(outDir, { recursive: true });
   execFileSync(
@@ -166,7 +168,7 @@ async function buildBun() {
 
   console.log("[bun] 4/4 冒烟：跑编译产物");
   const port = 4300 + Math.floor(Math.random() * 400);
-  const dataDir = join(desktop, "dist-bun/.smoke-data");
+  const dataDir = join(buildRoot, "bun/.smoke-data");
   const child = spawn(outFile, ["--no-open", "--port", String(port)], {
     env: { ...env, RULE_STUDIO_DATA: dataDir },
     stdio: ["ignore", "pipe", "pipe"],
@@ -211,7 +213,7 @@ async function buildElectron() {
   }
 
   console.log("[electron] 4/5 校验产物");
-  const dist = join(desktop, "dist");
+  const dist = join(buildRoot, "electron");
   const unpacked = join(dist, "win-unpacked");
   const installer = join(dist, `RuleStudio-${pkg.version}-win-x64.exe`);
   for (const [path, label] of [

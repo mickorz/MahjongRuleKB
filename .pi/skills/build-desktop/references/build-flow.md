@@ -75,7 +75,7 @@ const staticRoot = process.env.RULE_STUDIO_STATIC_DIR ?? dirname(fileURLToPath(i
 
 第 3 条最容易漏：静态资源解不出来时页面能开但组件全丢，只有单独请求才能发现。
 
-数据目录用 `dist-bun/.smoke-data`，不碰用户真实数据。
+数据目录用 `build/bun/.smoke-data`，不碰用户真实数据。
 
 ---
 
@@ -114,20 +114,20 @@ npx electron-builder --win nsis
 | 症状 | 原因 / 修法 |
 | --- | --- |
 | 卡在 `downloading url=https://github.com/...` | 没走镜像，设 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` |
-| `remove ... Access is denied` | **有正在运行的 exe 占着 dist**：`Get-CimInstance Win32_Process \| Where-Object { $_.ExecutablePath -like '*win-unpacked*' } \| ForEach-Object { Stop-Process -Id $_.ProcessId -Force }` |
+| `remove ... Access is denied` | **有正在运行的 exe 占着 build/electron**：`Get-CimInstance Win32_Process \| Where-Object { $_.ExecutablePath -like '*win-unpacked*' } \| ForEach-Object { Stop-Process -Id $_.ProcessId -Force }` |
 | `default Electron icon is used` | 无害警告：未配应用图标 |
 | 签名报错 | `electron-builder.yml` 已设 `signAndEditExecutable: false`，检查是否被改 |
 
 ### 第 4 步 — 校验产物 + 绿色版标记
 
-除体积检查外，脚本会往 `dist/win-unpacked/` 写 `portable.txt`：
+除体积检查外，脚本会往 `build/electron/win-unpacked/` 写 `portable.txt`：
 
 - 有它 → 运行时数据写 `win-unpacked/data/`（绿色版，可整目录拷走）
 - 安装版不含它 → 数据写 `%APPDATA%/mahjong-rule-studio-desktop`
 
 ### 第 5 步 — 冒烟
 
-用 `ELECTRON_RUN_AS_NODE=1` 跑 `dist/win-unpacked/resources/server/index.mjs`，检查表同上。
+用 `ELECTRON_RUN_AS_NODE=1` 跑 `build/electron/win-unpacked/resources/server/index.mjs`，检查表同上。
 
 ---
 
@@ -135,7 +135,7 @@ npx electron-builder --win nsis
 
 | | Bun 单文件 | Electron |
 | --- | --- | --- |
-| 程序 | 一个 exe（内嵌 Bun 运行时 + 服务 + 静态资源 + 知识库） | exe + `resources/app.asar` + `resources/{server,kb-default}` |
+| 程序 | `build/bun/` 下一个 exe（内嵌 Bun 运行时 + 服务 + 静态资源 + 知识库） | `build/electron/` 下 exe + `win-unpacked/resources/{app.asar,server,kb-default}` |
 | 数据 | `%LOCALAPPDATA%/RuleStudio` | `%APPDATA%/mahjong-rule-studio-desktop`（绿色版在 `data/`） |
 | 首次启动 | 解出静态资源与知识库到数据目录 | 从 `resources/kb-default` 拷到 userData |
 | 升级方式 | 换文件 | NSIS 安装器（见升级方案文档） |

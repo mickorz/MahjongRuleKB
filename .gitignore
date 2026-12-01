@@ -60,3 +60,6 @@ dev-examples/bun-exe-spike/assets/
 # Bun 单文件打包：assets 与产物不入库
 apps/desktop/assets/
 apps/desktop/dist-bun/
+
+# 桌面端打包产物（Bun 单文件 / Electron 安装包），统一出到仓库根 build/
+build/
