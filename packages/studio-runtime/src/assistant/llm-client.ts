@@ -14,6 +14,8 @@ export interface ChatModelConfig {
   model: string;
   /** provider/model-id：用户在界面里选的那一条 */
   modelKey?: string;
+  /** 解析过程中的告警（例如走了全局兜底），调用方应展示给用户 */
+  warning?: string;
 }
 
 export class ChatModelUnavailable extends Error {
@@ -74,13 +76,30 @@ export function resolveChatModel(
   }
 
   // 无 providers.json 且未指定：兑底 provider 的第一个模型
+  //
+  // 注意：这是"存量环境零迁移"用的兜底，但**静默走它很危险**——
+  // ~/.pi/agent/models.json 里可能是用户在这个项目根本没打算用的 provider
+  //（真实踩过：新建工作区没带 providers.json，解析跑成了 glm-5.3-flash）。
+  // 所以带上 warning，由调用方展示给用户。
   const fb = fallbackProviderConfig({
     ...(options.modelsFile ? { modelsFile: options.modelsFile } : {}),
     ...(options.env ? { env: options.env } : {}),
   });
   if (fb) {
     const modelId = fb.modelIds[0];
-    if (modelId) return { baseUrl: fb.baseUrl, apiKey: fb.apiKey, model: modelId, modelKey: `${fb.provider}/${modelId}` };
+    if (modelId) {
+      warnings.push(
+        `未配置 ${PROVIDERS_PATH}，正在使用全局兜底模型 ${fb.provider}/${modelId}（来自 ~/.pi/agent/models.json 或环境变量）。` +
+          `要固定用某个模型请到工作台「设置」页配置 provider`,
+      );
+      return {
+        baseUrl: fb.baseUrl,
+        apiKey: fb.apiKey,
+        model: modelId,
+        modelKey: `${fb.provider}/${modelId}`,
+        warning: warnings.join("；"),
+      };
+    }
     warnings.push(`兑底 provider ${fb.provider} 没有模型清单，无法确定模型`);
   }
   throw new ChatModelUnavailable(

@@ -748,6 +748,18 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     );
   }
 
+  // 需求分析第 2 步（流式）：边跑边推进度，避免只看到一句「正在调用模型」
+  const extractStreamMatch = /^\/api\/variant\/([^/]+)\/extract\/stream$/.exec(ctx.url.pathname);
+  if (extractStreamMatch) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      return json(res, 400, { error: "bad_body", message: (e as Error).message });
+    }
+    return variantExtractStream(res, ctx.kbRoot, decodeURIComponent(extractStreamMatch[1]!), body);
+  }
+
   // 需求分析第 5 步：查看提案计划
   const planMatch = /^\/api\/variant\/([^/]+)\/intake\/plan$/.exec(ctx.url.pathname);
   if (planMatch) {
@@ -1236,6 +1248,79 @@ function assistantModels(res: ServerResponse, kbRoot: string): void {
     default: def.key ?? null,
     ...(def.warning ? { warning: def.warning } : {}),
   });
+}
+
+/**
+ * POST /api/variant/:variant/extract/stream：SSE 版提取
+ *
+ * 事件：start / chunk_start / chunk_done / chunk_error / assembling / done / error
+ * 为什么单独一个端点：提取要跑 20-60 秒，阻塞请求期间用户只能看到一句话，
+ * 不知道卡在哪一段、有没有报错。
+ */
+async function variantExtractStream(
+  res: ServerResponse,
+  kbRoot: string,
+  variant: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  if (!variantPattern.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const send = (payload: unknown): void => {
+    res.write(`data: ${JSON.stringify(payload)}
+
+`);
+  };
+
+  const sources = listSourceFiles(kbRoot, variant);
+  if (sources.length === 0) {
+    send({ type: "error", message: `变体 ${variant} 下没有已登记的源文件，请先导入` });
+    res.end();
+    return;
+  }
+  const sourcePath = typeof body.source_path === "string" ? body.source_path : sources[0]!.path;
+  const changeId = typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : "CHG-001";
+  const sourceRecordId = typeof body.source_record_id === "string" && /^SRC-\d{6}$/.test(body.source_record_id)
+    ? body.source_record_id
+    : "SRC-000001";
+  const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
+  const maxChunks = typeof body.max_chunks === "number" && body.max_chunks > 0 ? Math.min(body.max_chunks, 40) : undefined;
+
+  try {
+    const result = await runExtraction({
+      kbRoot,
+      variant,
+      changeId,
+      sourceRecordId,
+      sourcePath,
+      idPrefix: idPrefixOf(variant),
+      ...(model ? { model } : {}),
+      ...(maxChunks ? { maxChunks } : {}),
+      onProgress: (event) => send(event),
+    });
+    // done 事件已由 runExtraction 发出，这里补一个汇总方便前端收口
+    send({
+      type: "result",
+      ok: true,
+      model: result.model,
+      change_id: changeId,
+      requirements: result.batch.requirements.length,
+      questions: result.questions.length,
+      rejected: result.rejected.length,
+      chunks: { processed: result.chunksProcessed, total: result.chunksTotal },
+      saved_to: result.savedTo,
+    });
+  } catch (err) {
+    const message = (err as Error).message;
+    send({ type: /模型不可用/.test(message) ? "error" : "error", message: message.slice(0, 300) });
+  } finally {
+    res.end();
+  }
 }
 
 /**

@@ -93,7 +93,8 @@ export function intakeHtml(options: IntakePageOptions): string {
         <button class="btn gold" id="analyze">开始分析</button>
         <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
       </div>
-      <div id="analysis" style="margin-top:16px"></div>`,
+      <div id="analysis" style="margin-top:16px"></div>
+      <div id="progress" style="margin-top:14px"></div>`,
     confirm: `<div id="questions"></div>`,
     requirements: `<div id="reqs"></div>`,
     proposals: `<div id="plan"></div><div class="row" style="margin:16px 0">
@@ -370,12 +371,37 @@ ${fontLink}
         });
       });
     };
-    el("analyze").addEventListener("click", function () {
+    // ── 进度日志：时间戳 + 一行一条，自动滚到末尾 ──
+    var progressLines = [];
+    var pushLog = function (text, kind) {
+      var el2 = el("progress");
+      if (!el2) return;
+      var t = new Date();
+      var pad = function (n) { return String(n).padStart(2, "0"); };
+      var stamp = pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds());
+      var color = kind === "err" ? "#A34A3C" : kind === "ok" ? "#4F7A54" : "#5E5447";
+      progressLines.push('<div style="color:' + color + '"><span style="color:#938979">[' + stamp + "]</span> " + text + "</div>");
+      if (progressLines.length > 200) progressLines.shift();
+      el2.innerHTML =
+        '<div class="muted" style="margin-bottom:6px">处理日志</div>' +
+        '<div id="progress-log" style="max-height:260px;overflow:auto;background:#FAF8F3;border:1px solid rgba(34,29,22,.10);' +
+        'border-radius:7px;padding:8px 10px;font:12px/1.7 ui-monospace,monospace">' + progressLines.join("") + "</div>";
+      var log = document.getElementById("progress-log");
+      if (log) log.scrollTop = log.scrollHeight;
+    };
+
+    el("analyze").addEventListener("click", async function () {
       var btn = el("analyze");
       btn.disabled = true;
-      el("analyze-hint").textContent = "正在调用模型，请稍候…";
-      api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources").then(function (res) {
-        var files = res.data.files || [];
+      el("analysis").innerHTML = "";
+      progressLines = [];
+      var pc = el("progress");
+      if (pc) pc.innerHTML = "";
+      el("analyze-hint").textContent = "分析中…";
+
+      try {
+        var srcRes = await api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources");
+        var files = (srcRes.data.files) || [];
         if (!files.length) {
           btn.disabled = false;
           el("analyze-hint").textContent = "";
@@ -383,27 +409,74 @@ ${fontLink}
           return;
         }
         var first = files[0];
-        var m = /^CHG-(\\d{3})-/.exec(first.name);
+        var m = /^CHG-(\d{3})-/.exec(first.name);
         var changeId = m ? "CHG-" + m[1] : "CHG-001";
-        return api("/api/variant/" + encodeURIComponent(VARIANT) + "/extract", {
-          change_id: changeId,
-          source_path: first.path,
-          source_record_id: "SRC-000001",
-        }).then(function (r) {
-          btn.disabled = false;
-          if (!r.ok) {
-            el("analyze-hint").textContent = "";
-            toast("分析失败：" + (r.data.message || r.data.error || r.status));
-            return;
-          }
-          el("analyze-hint").textContent = "分析完成，可以进入下一步";
-          renderSummary(r.data);
+
+        var res = await fetch("/api/variant/" + encodeURIComponent(VARIANT) + "/extract/stream", {
+          method: "POST",
+          headers: { "content-type": "application/json", "X-Rule-Studio": "1" },
+          body: JSON.stringify({ change_id: changeId, source_path: first.path, source_record_id: "SRC-000001" }),
         });
-      }).catch(function (e) {
+        if (!res.ok || !res.body) {
+          var errData = await res.json().catch(function () { return {}; });
+          throw new Error(errData.message || errData.error || ("HTTP " + res.status));
+        }
+
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+        var SEP = String.fromCharCode(10, 10);
+        var finalResult = null;
+        for (;;) {
+          var piece = await reader.read();
+          if (piece.done) break;
+          buffer += decoder.decode(piece.value, { stream: true });
+          var cut = buffer.indexOf(SEP);
+          while (cut >= 0) {
+            var frame = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            cut = buffer.indexOf(SEP);
+            if (frame.indexOf("data:") !== 0) continue;
+            var evt;
+            try { evt = JSON.parse(frame.slice(5).trim()); } catch (e2) { continue; }
+            if (evt.type === "start") {
+              pushLog("模型 " + evt.model + " · " + evt.chunks + " 段 · " + Math.round(evt.bytes / 1024) + " KB");
+              if (evt.warning) pushLog("⚠ " + evt.warning, "err");
+            } else if (evt.type === "chunk_start") {
+              var where = (evt.headingPath || []).join(" > ") || "（无标题）";
+              pushLog("第 " + (evt.index + 1) + "/" + evt.total + " 段：" + where + "（" + evt.chars + " 字符）");
+              if (evt.candidates && evt.candidates.length) {
+                pushLog("　候选基座卡 " + evt.candidates.length + " 张：" + evt.candidates.slice(0, 4).join("、"));
+              }
+            } else if (evt.type === "chunk_done") {
+              pushLog("　完成：+" + evt.requirements + " 条需求（返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）", "ok");
+            } else if (evt.type === "chunk_error") {
+              pushLog("　失败：" + evt.message + "（" + evt.ms + " ms）", "err");
+            } else if (evt.type === "assembling") {
+              pushLog("已收集 " + evt.totalItems + " 条原始条目，开始装配与校验");
+            } else if (evt.type === "done") {
+              pushLog("装配完成：" + evt.requirements + " 条需求 · " + evt.questions + " 个问题 · " + evt.rejected + " 条被拒", "ok");
+            } else if (evt.type === "result") {
+              finalResult = evt;
+            } else if (evt.type === "error") {
+              pushLog("错误：" + evt.message, "err");
+              throw new Error(evt.message);
+            }
+          }
+        }
+
         btn.disabled = false;
+        if (!finalResult) throw new Error("流结束但没有拿到汇总结果");
+        el("analyze-hint").textContent = "分析完成，可以进入下一步";
+        pushLog("全部完成，结果已保存", "ok");
+        renderSummary(finalResult);
+      } catch (e) {
+        var b2 = el("analyze");
+        if (b2) b2.disabled = false;
         el("analyze-hint").textContent = "";
+        pushLog("分析失败：" + e.message, "err");
         toast("分析失败：" + e.message);
-      });
+      }
     });
     loadExisting();
   }
