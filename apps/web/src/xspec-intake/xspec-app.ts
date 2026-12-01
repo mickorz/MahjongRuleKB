@@ -277,7 +277,8 @@ export function createXspecServer(options: XspecServerOptions): Server {
         return;
       }
       const scan = scanKnowledge(root);
-      const baseline = game ? baselineView(scan, game) : undefined;
+      // 基线候选常驻：没有会话也要能先看清有哪些知识库可选（确认时才需要目标玩法）
+      const baseline = baselineView(scan, game ?? "");
       const atomsView = game ? readAtomsWs(root, game) : undefined;
       const questionsFile = game ? resolveInside(root, `${xspecPaths.diffDir(game)}/questions.md`) : "";
       const uploaded = game ? listUploadedSources(root, game) : [];
@@ -299,7 +300,7 @@ export function createXspecServer(options: XspecServerOptions): Server {
           localFonts: existsSync(join(fontsDir, "fonts.css")),
           projectRoot: root,
           problems: state.problems,
-          ...(baseline ? { baseline: { ...baseline, current: readBaseline(root, game!) ?? undefined } } : {}),
+          ...(baseline ? { baseline: { ...baseline, current: game ? readBaseline(root, game) ?? undefined : undefined } } : {}),
           ...(uploaded.length > 0 ? { uploaded } : {}),
           ...(game ? { gameParam: game } : {}),
           ...(atomsView ? { atoms: atomsView, atomsText: readAtomsText(root, game!) ?? undefined } : {}),

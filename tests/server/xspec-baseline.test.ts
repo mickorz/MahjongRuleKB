@@ -129,6 +129,16 @@ describe("baselineView", () => {
     expect(view.candidates.map((c) => c.path)).not.toContain("knowledge/萧山麻将/");
   });
 
+  it("没有目标玩法时也能列候选（页面首屏用）", () => {
+    const view = baselineView(scan(), "");
+    expect(view.candidates.map((c) => c.path)).toEqual([
+      "knowledge/通用基座/",
+      "knowledge/杭州麻将/",
+      "knowledge/萧山麻将/",
+    ]);
+    expect(view.suggestion?.path).toBe("knowledge/通用基座/");
+  });
+
   it("没有会话时提示先建会话", () => {
     const view = baselineView(scan(), "新玩法");
     expect(view.problems.join()).toContain("还没有会话");

@@ -123,7 +123,8 @@ function chainOf(scan: KnowledgeScan, library: KnowledgeLibrary): BaselineChoice
 export function baselineView(scan: KnowledgeScan, targetGame: string): BaselineView {
   const { full, variants, rejected } = baselineCandidates(scan, targetGame);
   const candidates = [...full, ...variants].map((library) => chainOf(scan, library));
-  const session = readSession(scan.root, targetGame);
+  // 还没有目标玩法时（页面首屏）就没有会话可查：此时只给候选与全文基线建议
+  const session = targetGame ? readSession(scan.root, targetGame) : undefined;
   const sourceGame = session?.source_path.split("/")[1] ?? "";
 
   const problems = [...scan.problems];
