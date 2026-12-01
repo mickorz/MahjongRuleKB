@@ -46,6 +46,8 @@ export interface XspecPageOptions {
 }
 
 const GOLD = "#A8842E";
+/** 目标玩法的默认值：新建时预填，用户可直接改前缀（如「萧山麻将」） */
+export const DEFAULT_TARGET_GAME = "新玩法麻将";
 
 function stepper(steps: readonly XspecStepState[], current: XspecStep): string {
   return steps
@@ -86,7 +88,7 @@ function selectBody(options: XspecPageOptions): string {
   ${problemHtml}${sessionNote}
   <div class="row">
     <label class="muted" for="game">目标玩法</label>
-    <input id="game" type="text" placeholder="如：萧山麻将" value="${escapeHtml(options.session?.target_game ?? options.gameParam ?? "")}" />
+    <input id="game" type="text" placeholder="如：萧山麻将" value="${escapeHtml(options.session?.target_game ?? options.gameParam ?? DEFAULT_TARGET_GAME)}" />
   </div>
   <p class="muted small">原文只来自<b>上传的变体差异文档</b>（存到 <code>xtemp/&lt;玩法&gt;/source/</code>，不复制进 <code>knowledge/</code>）；
     基线从 <code>knowledge/</code> 任选一个<b>知识库</b>；产出写 <code>knowledge/&lt;玩法&gt;/</code>，过程稿写 <code>xtemp/&lt;玩法&gt;/diff/</code>。</p>
@@ -509,7 +511,7 @@ ${fontLink}
   footer.nav { display:flex; justify-content:space-between; margin-top:18px; }
 </style>
 </head>
-<body data-game="${escapeHtml(options.session?.target_game ?? options.gameParam ?? "")}">
+<body data-game="${escapeHtml(options.session?.target_game ?? options.gameParam ?? DEFAULT_TARGET_GAME)}">
 <div class="wrap">
   <header>
     <h1>差异结构化 · Intake</h1>
