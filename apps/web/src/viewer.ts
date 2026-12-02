@@ -712,6 +712,7 @@ ${fontLink}
       <span class="doc-name" id="doc-name"></span>
       <span class="doc-ver" id="doc-ver"></span>
       <a class="head-link" href="/" title="策划PRD工作区">工作区</a>
+      <a class="head-link" href="/runs" title="AI 运行记录与产物">运行</a>
       <a class="head-link" href="/snapshots" title="版本快照">快照</a>
       <a class="head-link" href="/settings" title="服务商与模型">设置</a>
     </div>
@@ -1287,6 +1288,20 @@ function chatTurnsPayload() {
     const items = [
       { id: "live-user", turnId: "turn-live", type: "userMessage", text: live.question, timestamp: live.startedAt },
     ];
+    // Skill 加载与步骤：跟工具分开，先列出来，让人一眼看出「用的是哪个技能、走到第几步」
+    (live.skills || []).forEach((skill, i) => {
+      items.push({
+        id: "live-skill-" + i,
+        turnId: "turn-live",
+        type: "dynamicToolCall",
+        toolCallId: "live-skill-call-" + i,
+        tool: skill.stepId ? "skill:" + skill.name + "#" + skill.stepId : "skill:" + skill.name,
+        status: skill.status === "failed" ? "failed" : skill.status === "started" ? "inProgress" : "completed",
+        arguments: skill.stepId ? { step: skill.stepId, title: skill.title } : { version: skill.version },
+        output: skill.status,
+        timestamp: skill.at || live.startedAt + i,
+      });
+    });
     live.tools.forEach((tool, i) => {
       items.push({
         id: "live-tool-" + i,
@@ -1896,7 +1911,7 @@ async function asstAsk(text) {
   const sendHtml = send.innerHTML;
   const startedAt = Date.now();
   // 流式：先把这一轮登记成 inProgress，工具一跑就在时间线上冒出来
-  asst.live = { question: content, startedAt, tools: [], text: "" };
+  asst.live = { question: content, startedAt, tools: [], skills: [], text: "" };
   asstRender();
   asstEl("asst-input").value = "";
   const composer = composerHandle();
@@ -1940,7 +1955,13 @@ async function asstAsk(text) {
     let result = null;
     await readSse(res, (event) => {
       if (!asst.live) return;
-      if (event.type === "tool_start") {
+      if (event.type === "skill_loaded") {
+        asst.live.skills.push({ name: event.name, version: event.version, status: "completed", at: Date.now() });
+      } else if (event.type === "skill_step") {
+        asst.live.skills.push({ name: event.name, stepId: event.stepId, title: event.title, status: event.status, at: Date.now() });
+      } else if (event.type === "skill_failed") {
+        asst.live.skills.push({ name: event.target || "(skill)", status: "failed", at: Date.now() });
+      } else if (event.type === "tool_start") {
         asst.live.tools.push({ name: event.name, args: event.args, at: Date.now() });
       } else if (event.type === "tool_end") {
         const slot = [...asst.live.tools].reverse().find((t) => t.name === event.name && t.ok === undefined);

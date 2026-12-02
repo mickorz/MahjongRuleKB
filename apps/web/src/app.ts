@@ -175,10 +175,16 @@ function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, 
     return json(res, 400, { error: "workspace_error", message: (e as Error).message });
   }
 }
-import { keywordOf, runAssistant, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
+import { keywordOf, runAssistant, SkillResumeError, type ChatMessage } from "../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/studio-runtime/src/generate/llm-generator.ts";
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import { createSkillProvider } from "./skills/provider.ts";
+import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
+import { createRunRecorder, isRunId, listRuns, newRunId, readRun, readRunEventsAfter } from "./skill-events.ts";
+import { createPolicy } from "../../../packages/workspace-core/src/index.ts";
+import { openWorkspace } from "../../../packages/workspace-core/src/node.ts";
+import { runsHtml } from "./runs.ts";
 import { getConfig } from "../../../packages/studio-runtime/src/query/configs.ts";
 import { searchRules } from "../../../packages/studio-runtime/src/query/rules.ts";
 
@@ -227,6 +233,11 @@ export type ApiRoute =
   | { kind: "workspaces-export" }
   | { kind: "snapshots" }
   | { kind: "snapshots-page" }
+  | { kind: "runs-page" }
+  | { kind: "assistant-runs" }
+  | { kind: "assistant-run"; id: string }
+  | { kind: "assistant-run-events"; id: string }
+  | { kind: "assistant-artifact" }
   | { kind: "intake-page"; step: string }
   | { kind: "variant-sources"; variant: string }
   | { kind: "intake-plan"; variant: string }
@@ -252,6 +263,12 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/providers") return { kind: "providers" };
   if (pathname === "/api/onboarding") return { kind: "onboarding" };
   if (pathname === "/api/assistant/pending") return { kind: "assistant-pending" };
+  if (pathname === "/api/assistant/runs") return { kind: "assistant-runs" };
+  if (pathname === "/api/assistant/artifact") return { kind: "assistant-artifact" };
+  if (/^\/api\/assistant\/runs\/[A-Za-z0-9_-]+$/.test(pathname)) return { kind: "assistant-run", id: pathname.split("/")[4]! };
+  if (/^\/api\/assistant\/runs\/[A-Za-z0-9_-]+\/events$/.test(pathname))
+    return { kind: "assistant-run-events", id: pathname.split("/")[4]! };
+  if (pathname === "/runs" || pathname === "/runs.html") return { kind: "runs-page" };
   if (pathname === "/api/proposals") return { kind: "proposals-list" };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/extraction$/.test(pathname)) return { kind: "extraction-read", variant: pathname.split("/")[3]! };
   if (pathname === "/api/workspaces") return { kind: "workspaces" };
@@ -466,6 +483,42 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       const settingsWidgetVersion = settingsWidget ? Math.round(statSync(settingsFile).mtimeMs) : 0;
       text(res, 200, settingsHtml({ localFonts, settingsWidget, settingsWidgetVersion }), "text/html; charset=utf-8");
       return;
+    }
+    if (route.kind === "runs-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      text(res, 200, runsHtml({ localFonts }), "text/html; charset=utf-8");
+      return;
+    }
+    if (route.kind === "assistant-runs") {
+      return json(res, 200, { runs: listRuns(kbRoot) });
+    }
+    if (route.kind === "assistant-run") {
+      if (!isRunId(route.id)) return json(res, 400, { ok: false, error: "bad_run_id" });
+      const run = readRun(kbRoot, route.id);
+      if (!run) return json(res, 404, { ok: false, error: "run_not_found" });
+      return json(res, 200, { ok: true, meta: { ...run.meta, events: run.events.length }, events: run.events });
+    }
+    if (route.kind === "assistant-run-events") {
+      if (!isRunId(route.id)) return json(res, 400, { ok: false, error: "bad_run_id" });
+      const after = Number(url.searchParams.get("after") ?? "0");
+      const events = readRunEventsAfter(kbRoot, route.id, Number.isFinite(after) ? after : 0);
+      return json(res, 200, { ok: true, run_id: route.id, events, last_sequence: events.at(-1)?.sequence ?? after });
+    }
+    if (route.kind === "assistant-artifact") {
+      const path = url.searchParams.get("path") ?? "";
+      try {
+        // 只读产出目录里的文本产物（不能借这个口子读正式规则或工作区外文件）
+        const workspace = openWorkspace({
+          root: kbRoot,
+          policy: createPolicy({ read: [`${WORKSPACE_WRITE_ROOT}/**`], write: [] }),
+          maxReadBytes: 64 * 1024,
+        });
+        const data = workspace.readFile(path, { maxBytes: 64 * 1024 });
+        const truncated = data.length >= 64 * 1024;
+        return json(res, 200, { ok: true, path, text: data, truncated });
+      } catch (error) {
+        return json(res, 400, { ok: false, error: "artifact_unavailable", message: (error as Error).message });
+      }
     }
     if (route.kind === "snapshots-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
@@ -1188,13 +1241,17 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
   }
 
   const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const runId = newRunId();
+  const recorder = createRunRecorder({ kbRoot, runId, sessionId, variant, model: client.model });
 
   runAssistant(
     { messages },
     {
       client,
       tools: toolsForVariant(kbRoot, variant),
+      skills: createSkillProvider({ kbRoot }),
       audit: { root: kbRoot, sessionId },
+      onEvent: (event) => recorder.record(event as unknown as { type: string }),
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
       // 无 tool_calls 能力时：服务端按关键词预检索一次规则，再让模型基于结果作答
       preRetrieval: async () => {
@@ -1209,6 +1266,7 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
     },
   )
     .then((result) => {
+      recorder.finish(result.pendingQuestion ? "waiting_user" : "completed");
       logAssistant(200, {
         mode: result.mode,
         rounds: result.rounds,
@@ -1217,10 +1275,12 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         grounded: result.grounded,
         claims: result.claims.length,
         budget_exceeded: result.budgetExceeded,
+        run: runId,
       });
       return json(res, 200, {
         ok: true,
         variant,
+        run_id: runId,
         session_id: sessionId,
         model: client.model,
         model_key: client.modelKey,
@@ -1232,12 +1292,14 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        loaded_skills: result.loadedSkills,
         ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
     })
     .catch((e: Error) => {
+      recorder.finish("failed", { error: e.message });
       logAssistant(502, { error: "assistant_failed", message: e.message.slice(0, 200) });
-      return json(res, 502, { error: "assistant_failed", message: e.message });
+      return json(res, 502, { error: "assistant_failed", message: e.message, run_id: runId });
     });
 }
 
@@ -1536,7 +1598,9 @@ async function variantIntake(
 function toolsForVariant(kbRoot: string, variant: string) {
   const specsDir = join(kbRoot, "rulebook", "specs", "variants", variant);
   const hasCards = existsSync(specsDir) && readdirSync(specsDir, { withFileTypes: true }).some((d) => d.isDirectory());
-  return hasCards ? [...READ_ONLY_TOOLS, ASK_TOOL_SPEC] : [...createIntakeTools(kbRoot, variant), ASK_TOOL_SPEC];
+  const domain = hasCards ? [...READ_ONLY_TOOLS, ASK_TOOL_SPEC] : [...createIntakeTools(kbRoot, variant), ASK_TOOL_SPEC];
+  // 工作区文件工具两个阶段都可用：读资料 → 写产出，但写只到 workspace-files/output/
+  return [...createWorkspaceTools(kbRoot), ...domain];
 }
 
 /** 默认 Change：工作台单会话场景下用一个固定 Change 承载 pending 与答案记录 */
@@ -1649,16 +1713,28 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
   }
 
   const sessionId = pending.session_id;
+  const runId = newRunId();
+  const recorder = createRunRecorder({ kbRoot, runId, sessionId, variant, model: client.model });
+  recorder.record({ type: "runtime_resumed", question_id: questionId });
   runAssistant(
     { messages: [] },
     {
       client,
       tools: toolsForVariant(kbRoot, variant),
+      skills: createSkillProvider({ kbRoot }),
       audit: { root: kbRoot, sessionId },
+      onEvent: (event) => recorder.record(event as unknown as { type: string }),
       resumeMessages: resumedMessages,
-      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+      resumeSkills: snapshot.loaded_skills,
+      onAskUserQuestion: ({ toolCallId, args, messages, loadedSkills }) => {
         const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
-        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: pending.code_version });
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, {
+          messages,
+          tool_call_id: toolCallId,
+          code_version: pending.code_version,
+          loaded_skills: loadedSkills,
+        });
+        recorder.record({ type: "checkpoint_saved", question_id: qid, skills: loadedSkills.map((s) => s.name) });
         savePendingQuestion(kbRoot, {
           ...pendingQuestionSchema.parse({
             ...pending,
@@ -1682,11 +1758,13 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
     },
   )
     .then((r) => {
+      recorder.finish(r.pendingQuestion ? "waiting_user" : "completed");
       const done: PendingQuestion = { ...resuming, status: "completed", revision: resuming.revision + 1, lease: null, completed_at: new Date().toISOString() };
       tryUpdatePendingQuestion(kbRoot, done, lease.lease_token);
       json(res, 200, {
         ok: true,
         question_id: questionId,
+        run_id: runId,
         status: "completed",
         variant,
         text: r.text,
@@ -1697,6 +1775,16 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
       });
     })
     .catch((e: Error) => {
+      recorder.finish("failed", { error: e.message });
+      if (e instanceof SkillResumeError) {
+        // Skill 在暂停期间变了：任务标记 stale，不静默用新版本继续
+        tryUpdatePendingQuestion(
+          kbRoot,
+          { ...answered, status: "stale", revision: answered.revision + 1, lease: null, stale_reason: e.message } as PendingQuestion,
+          lease.lease_token,
+        );
+        return json(res, 409, { error: "skill_stale", message: e.message, question_id: questionId });
+      }
       // 恢复失败：状态回到 answered，可重试（租约已释放）
       tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
       json(res, 502, { error: "resume_failed", message: e.message.slice(0, 300), question_id: questionId });
@@ -1765,7 +1853,9 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
 `);
   };
-  send({ type: "start", session_id: sessionId, model: client.model, model_key: client.modelKey });
+  const runId = newRunId();
+  const recorder = createRunRecorder({ kbRoot, runId, sessionId, variant, model: client.model });
+  send({ type: "start", session_id: sessionId, run_id: runId, model: client.model, model_key: client.modelKey });
 
   const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
@@ -1774,13 +1864,24 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
     {
       client,
       tools: toolsForVariant(kbRoot, variant),
+      skills: createSkillProvider({ kbRoot }),
       audit: { root: kbRoot, sessionId },
       context: { ...(title ? { title } : {}), ...(excerpt ? { excerpt } : {}) },
-      onEvent: (event) => send(event),
-      onAskUserQuestion: ({ toolCallId, args, messages }) => {
+      onEvent: (event) => {
+        // 先落盘再推送：界面刷新/重连能补回同一条时间线
+        recorder.record(event as unknown as { type: string });
+        send(event);
+      },
+      onAskUserQuestion: ({ toolCallId, args, messages, loadedSkills }) => {
         const qid = `PQ-${sessionId}-${Date.now().toString(36)}`;
         const now = new Date().toISOString();
-        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, { messages, tool_call_id: toolCallId, code_version: CODE_VERSION });
+        saveMessageSnapshot(kbRoot, DEFAULT_CHANGE_ID, qid, {
+          messages,
+          tool_call_id: toolCallId,
+          code_version: CODE_VERSION,
+          loaded_skills: loadedSkills,
+        });
+        recorder.record({ type: "checkpoint_saved", question_id: qid, skills: loadedSkills.map((s) => s.name) });
         savePendingQuestion(kbRoot, {
           question_id: qid,
           change_id: DEFAULT_CHANGE_ID,
@@ -1823,6 +1924,7 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
     },
   )
     .then((result) => {
+      recorder.finish(result.pendingQuestion ? "waiting_user" : "completed");
       logAssistant(200, {
         mode: result.mode,
         rounds: result.rounds,
@@ -1831,10 +1933,12 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         grounded: result.grounded,
         claims: result.claims.length,
         budget_exceeded: result.budgetExceeded,
+        run: runId,
       });
       send({
         type: "result",
         ok: true,
+        run_id: runId,
         variant,
         session_id: sessionId,
         model: client.model,
@@ -1847,13 +1951,15 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
         tool_calls: result.toolCalls,
         injected_ids: result.injectedIds.slice(0, 40),
         budget_exceeded: result.budgetExceeded,
+        loaded_skills: result.loadedSkills,
         ...(result.pendingQuestion ? { pending_question: result.pendingQuestion } : {}),
       });
       res.end();
     })
     .catch((e: Error) => {
+      recorder.finish("failed", { error: e.message });
       logAssistant(502, { error: "assistant_failed", message: e.message.slice(0, 200) });
-      send({ type: "error", error: "assistant_failed", message: e.message });
+      send({ type: "error", error: "assistant_failed", message: e.message, run_id: runId });
       res.end();
     });
 }

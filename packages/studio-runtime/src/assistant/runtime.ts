@@ -14,6 +14,25 @@ import { findTool, toolDefinitionsForModel, type ToolSpec } from "./tools.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, validateQuestionnaire } from "./ask-user/core.ts";
 import type { AskUserQuestionArgs } from "../../../kb-domain/src/contracts/pending-question.ts";
 import type { ToolResult } from "../query/types.ts";
+import {
+  catalogBlock,
+  catalogFor,
+  loadedNote,
+  parseUseSkillArgs,
+  rankSkills,
+  READ_SKILL_RESOURCE_TOOL_NAME,
+  REPORT_SKILL_PROGRESS_TOOL_NAME,
+  searchResult,
+  skillBlock,
+  SKILL_LIMITS,
+  USE_SKILL_DESCRIPTION,
+  USE_SKILL_PARAMETERS,
+  USE_SKILL_TOOL_NAME,
+  type LoadedSkill,
+  type LoadedSkillRef,
+  type SkillDescriptor,
+  type SkillProvider,
+} from "../../../skill-runtime/src/index.ts";
 
 export const DEFAULT_MAX_TOOL_CALLS = 8;
 export const DEFAULT_MAX_ROUNDS = 5;
@@ -57,8 +76,14 @@ export interface AuditEntry {
 /** 流式事件：SSE 端点把它们逐条推给界面，界面据此「边跑边出现」 */
 export type RuntimeEvent =
   | { type: "round"; round: number }
+  | { type: "llm_request_started"; round: number }
+  | { type: "llm_request_completed"; round: number; ms: number; toolCalls: number }
   | { type: "tool_start"; name: string; args: unknown }
   | { type: "tool_end"; name: string; ok: boolean; code?: string; ms: number; citations: string[] }
+  | { type: "skill_loaded"; name: string; version: string; contentHash: string; source: string }
+  | { type: "skill_failed"; target: string; code: string; message: string }
+  | { type: "skill_step"; name: string; stepId: string; status: "started" | "completed" | "failed"; title?: string }
+  | { type: "skill_resource_read"; name: string; path: string; chars: number }
   | { type: "thinking"; note: string }
   | { type: "text_delta"; text: string }
   | { type: "text_reset" }
@@ -95,6 +120,34 @@ export interface RuntimeOptions {
    * 用于用户回答提问后恢复执行 —— 不要额外追加 assistant 消息，否则会重复。
    */
   resumeMessages?: ChatMessage[];
+  /**
+   * Skill 目录/加载器（由 apps/* 注入，磁盘访问不进 Runtime）。
+   * 给了才会向模型暴露 use_skill 工具，并每轮把已加载正文注入 system。
+   */
+  skills?: SkillProvider;
+  /**
+   * 恢复模式下的 Skill 引用（来自暂停时的快照）。
+   * 恢复时按名称重新加载并校验版本/Hash：对不上就抛 SkillResumeError，绝不静默用新版本继续。
+   */
+  resumeSkills?: LoadedSkillRef[];
+}
+
+/** 恢复时 Skill 已变化或消失：调用方应把任务标记为 stale，让用户确认后重跑 */
+export class SkillResumeError extends Error {
+  readonly name: string;
+  readonly expected: LoadedSkillRef;
+  readonly actual?: { version: string; contentHash: string };
+
+  constructor(name: string, expected: LoadedSkillRef, actual?: { version: string; contentHash: string }) {
+    super(
+      actual
+        ? `Skill「${name}」在暂停期间发生变化（快照 ${expected.version}/${expected.contentHash.slice(0, 8)}，当前 ${actual.version}/${actual.contentHash.slice(0, 8)}）`
+        : `Skill「${name}」在暂停期间已不存在`,
+    );
+    this.name = "SkillResumeError";
+    this.expected = expected;
+    this.actual = actual;
+  }
 }
 
 /** 传给 onAskUserQuestion 的快照：messages 已含 assistant tool_calls 消息 */
@@ -103,6 +156,8 @@ export interface AskQuestionHookInput {
   args: AskUserQuestionArgs;
   /** 完整对话历史（含刚写入的 assistant tool_calls），恢复时原样回放 */
   messages: ChatMessage[];
+  /** 暂停瞬间已加载的 Skill 引用：调用方必须一起持久化，恢复时核对版本 */
+  loadedSkills: LoadedSkillRef[];
 }
 
 /** 回调返回：question_id 用于前端回填答案 */
@@ -129,6 +184,8 @@ export interface RuntimeResult {
   budgetExceeded: boolean;
   /** 模型名（由 client 回填，可选） */
   model?: string;
+  /** 本次调用加载过的 Skill（名称/版本/Hash），供暂停恢复时持久化 */
+  loadedSkills: LoadedSkillRef[];
   /**
    * 提问挂起：模型要求用户回答，本轮结束。
    * 调用方拿到后通过 SSE 推给前端，等 POST /api/assistant/answer 再恢复。
@@ -223,14 +280,257 @@ export async function runAssistant(
   const systemParts = [options.system ?? DEFAULT_SYSTEM];
   if (options.context?.title) systemParts.push(`当前文档：${options.context.title}`);
   if (options.context?.excerpt) systemParts.push(`文档内容节选：\n${options.context.excerpt}`);
+  const baseSystem = systemParts.join("\n\n");
 
   // 恢复模式：直接用传入的完整历史（含 assistant tool_calls 与 tool result），不再重建
   const messages: ChatMessage[] = options.resumeMessages
     ? options.resumeMessages.map((m) => ({ ...m }))
-    : [
-        { role: "system", content: systemParts.join("\n\n") },
-        ...input.messages.map((m) => ({ role: m.role, content: m.content })),
-      ];
+    : [{ role: "system", content: baseSystem }, ...input.messages.map((m) => ({ role: m.role, content: m.content }))];
+
+  // Skill 目录：扫描失败不能把助手整个拖不启，降级成「没有 Skill」并告诉模型
+  let skillCatalog: SkillDescriptor[] = [];
+  if (options.skills) {
+    try {
+      skillCatalog = await options.skills.list();
+    } catch {
+      skillCatalog = [];
+    }
+  }
+  const loadedSkills = new Map<string, LoadedSkill>();
+  let skillSearches = 0;
+  let skillBodyChars = 0;
+
+  // 恢复：按快照引用的名称重新加载，版本/Hash 对不上就明确失败（不静默换新版本）
+  for (const ref of options.resumeSkills ?? []) {
+    const skill = options.skills ? await options.skills.load(ref.name) : null;
+    if (!skill) {
+      emit({ type: "skill_failed", target: ref.name, code: "skill_resume_missing", message: `Skill「${ref.name}」已不存在` });
+      throw new SkillResumeError(ref.name, ref);
+    }
+    if (skill.descriptor.contentHash !== ref.contentHash || skill.descriptor.version !== ref.version) {
+      const actual = { version: skill.descriptor.version, contentHash: skill.descriptor.contentHash };
+      emit({ type: "skill_failed", target: ref.name, code: "skill_resume_stale", message: `Skill「${ref.name}」与快照不一致` });
+      throw new SkillResumeError(ref.name, ref, actual);
+    }
+    loadedSkills.set(ref.name, skill);
+    skillBodyChars += skill.body.length;
+  }
+
+  const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const catalogText = skillCatalog.length > 0 ? catalogBlock(catalogFor(skillCatalog, question), skillCatalog.length) : "";
+
+  /**
+   * 把 Skill 目录与已加载正文拼到 system 上（只作用于本次请求的副本，不污染历史/快照）。
+   * 为什么每次重新拼：历史会被压缩或截短，tool result 里的正文会先被丢；
+   * 挂在 system 上模型每一步都看得见同一个版本。
+   */
+  const withSkillContext = (list: ChatMessage[]): ChatMessage[] => {
+    const extra = catalogText + skillBlock(loadedSkills);
+    if (!extra) return list;
+    const index = list.findIndex((m) => m.role === "system");
+    if (index < 0) return [{ role: "system", content: extra.trim() }, ...list];
+    const copy = list.slice();
+    copy[index] = { ...copy[index]!, content: `${copy[index]!.content ?? ""}${extra}` };
+    return copy;
+  };
+
+  const availableTools = (): Set<string> =>
+    new Set([
+      ...tools.map((tool) => tool.name),
+      USE_SKILL_TOOL_NAME,
+      REPORT_SKILL_PROGRESS_TOOL_NAME,
+      READ_SKILL_RESOURCE_TOOL_NAME,
+    ]);
+
+  /** use_skill：加载或搜索；不写历史 assistant 消息，只回一条 tool result */
+  const handleUseSkill = async (raw: unknown): Promise<{ ok: boolean; content: string; code?: string }> => {
+    const parsed = parseUseSkillArgs(raw);
+    if (!parsed.ok) {
+      emit({ type: "skill_failed", target: "", code: parsed.code, message: parsed.message });
+      return { ok: false, code: parsed.code, content: JSON.stringify({ ok: false, error: { code: parsed.code, message: parsed.message } }) };
+    }
+
+    if (parsed.args.query) {
+      if (skillSearches >= SKILL_LIMITS.maxSearches) {
+        const message = `本次请求搜索 Skill 已达上限 ${SKILL_LIMITS.maxSearches} 次，请改用准确的 name 加载`;
+        emit({ type: "skill_failed", target: parsed.args.query, code: "skill_search_budget", message });
+        return { ok: false, code: "skill_search_budget", content: JSON.stringify({ ok: false, error: { code: "skill_search_budget", message } }) };
+      }
+      skillSearches += 1;
+      const candidates = rankSkills(skillCatalog, parsed.args.query, SKILL_LIMITS.maxCatalogCandidates + 1);
+      return { ok: true, content: searchResult(candidates.slice(0, SKILL_LIMITS.maxCatalogCandidates), candidates.length > SKILL_LIMITS.maxCatalogCandidates) };
+    }
+
+    const name = parsed.args.name!;
+    const known = skillCatalog.some((skill) => skill.name === name);
+    if (!known) {
+      const message = `找不到 Skill「${name}」。可用：${skillCatalog.map((skill) => skill.name).join("、") || "（无）"}`;
+      emit({ type: "skill_failed", target: name, code: "skill_not_found", message });
+      return { ok: false, code: "skill_not_found", content: JSON.stringify({ ok: false, error: { code: "skill_not_found", message } }) };
+    }
+    if (loadedSkills.has(name)) {
+      return { ok: true, content: `Skill「${name}」已经加载，正文就在系统提示词里，不必重复加载。` };
+    }
+    let skill: LoadedSkill | null;
+    try {
+      skill = await options.skills!.load(name);
+    } catch (error) {
+      const message = (error as Error).message;
+      emit({ type: "skill_failed", target: name, code: "skill_load_failed", message });
+      return { ok: false, code: "skill_load_failed", content: JSON.stringify({ ok: false, error: { code: "skill_load_failed", message } }) };
+    }
+    if (!skill) {
+      const message = `加载 Skill「${name}」失败：文件不存在或不可读`;
+      emit({ type: "skill_failed", target: name, code: "skill_load_failed", message });
+      return { ok: false, code: "skill_load_failed", content: JSON.stringify({ ok: false, error: { code: "skill_load_failed", message } }) };
+    }
+
+    if (skill.body.length > SKILL_LIMITS.maxBodyChars) {
+      const message = `Skill「${name}」正文 ${skill.body.length} 字，超过上限 ${SKILL_LIMITS.maxBodyChars}`;
+      emit({ type: "skill_failed", target: name, code: "skill_too_large", message });
+      return { ok: false, code: "skill_too_large", content: JSON.stringify({ ok: false, error: { code: "skill_too_large", message } }) };
+    }
+    if (skillBodyChars + skill.body.length > SKILL_LIMITS.maxTotalBodyChars) {
+      const message = `已加载 Skill 正文合计将超过 ${SKILL_LIMITS.maxTotalBodyChars} 字，请先完成任务再加载新 Skill`;
+      emit({ type: "skill_failed", target: name, code: "skill_context_budget", message });
+      return { ok: false, code: "skill_context_budget", content: JSON.stringify({ ok: false, error: { code: "skill_context_budget", message } }) };
+    }
+
+    if (loadedSkills.size >= SKILL_LIMITS.maxLoaded) {
+      const message = `最多同时加载 ${SKILL_LIMITS.maxLoaded} 个 Skill，已加载：${[...loadedSkills.keys()].join("、")}`;
+      emit({ type: "skill_failed", target: name, code: "skill_load_limit", message });
+      return { ok: false, code: "skill_load_limit", content: JSON.stringify({ ok: false, error: { code: "skill_load_limit", message } }) };
+    }
+
+    // requires 只做预检：缺工具就不加载，避免模型假装能执行
+    const available = availableTools();
+    const missing = skill.descriptor.requires.filter((tool) => !available.has(tool));
+    if (missing.length > 0) {
+      const message = `Skill「${name}」需要当前环境没有的工具：${missing.join("、")}。请改用现有工具完成任务，不要假装执行。`;
+      emit({ type: "skill_failed", target: name, code: "skill_requires_missing", message });
+      return { ok: false, code: "skill_requires_missing", content: JSON.stringify({ ok: false, error: { code: "skill_requires_missing", message, missing } }) };
+    }
+
+    loadedSkills.set(name, skill);
+    skillBodyChars += skill.body.length;
+    emit({
+      type: "skill_loaded",
+      name,
+      version: skill.descriptor.version,
+      contentHash: skill.descriptor.contentHash,
+      source: skill.descriptor.source,
+    });
+    return { ok: true, content: loadedNote(name, skill.body) };
+  };
+
+  const loadedSkillRefs = (): LoadedSkillRef[] =>
+    [...loadedSkills.values()].map((skill) => ({
+      name: skill.descriptor.name,
+      version: skill.descriptor.version,
+      contentHash: skill.descriptor.contentHash,
+    }));
+
+  /**
+   * report_skill_progress：模型自报步骤进度。
+   * 只用于展示 —— 真正的成功/失败仍以实际工具结果为准，不承认「模型说完成了」。
+   */
+  const handleSkillProgress = (raw: unknown): { ok: boolean; content: string; code?: string } => {
+    const record = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    const stepId = typeof record.step_id === "string" ? record.step_id.trim() : "";
+    const status = record.status;
+    const bad = (message: string) => {
+      emit({ type: "skill_failed", target: name, code: "invalid_params", message });
+      return { ok: false, code: "invalid_params", content: JSON.stringify({ ok: false, error: { code: "invalid_params", message } }) };
+    };
+    if (!name || !stepId) return bad("必须给 name 与 step_id");
+    if (status !== "started" && status !== "completed" && status !== "failed") {
+      return bad("status 只能是 started / completed / failed");
+    }
+    const skill = loadedSkills.get(name);
+    if (!skill) return bad(`Skill「${name}」还没加载，先 use_skill 再报进度`);
+    const steps = skill.descriptor.steps ?? [];
+    if (steps.length === 0) return bad(`Skill「${name}」没有声明 steps，无需报进度`);
+    const step = steps.find((item) => item.id === stepId);
+    if (!step) return bad(`Skill「${name}」没有步骤 ${stepId}（可用：${steps.map((item) => item.id).join("、")}）`);
+    emit({ type: "skill_step", name, stepId, status, title: step.title });
+    return { ok: true, content: JSON.stringify({ ok: true, data: { name, step_id: stepId, title: step.title, status } }) };
+  };
+
+  /**
+   * read_skill_resource：只读「已加载 Skill」自己目录里的文本资源。
+   * 权限与路径边界由 SkillProvider 负责；这里只做「必须先加载」与结果预算。
+   */
+  const handleReadSkillResource = async (raw: unknown): Promise<{ ok: boolean; content: string; code?: string }> => {
+    const record = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const name = typeof record.skill === "string" ? record.skill.trim() : "";
+    const path = typeof record.path === "string" ? record.path.trim() : "";
+    const bad = (message: string) => {
+      emit({ type: "skill_failed", target: name, code: "invalid_params", message });
+      return { ok: false, code: "invalid_params", content: JSON.stringify({ ok: false, error: { code: "invalid_params", message } }) };
+    };
+    if (!name || !path) return bad("必须给 skill 与 path");
+    if (!loadedSkills.has(name)) return bad(`Skill「${name}」还没加载，先 use_skill 再读它的资源`);
+    if (typeof options.skills!.readResource !== "function") return bad("当前环境不支持读取 Skill 资源");
+
+    let resource: { path: string; text: string };
+    try {
+      resource = await options.skills!.readResource(name, path);
+    } catch (error) {
+      const message = (error as Error).message;
+      emit({ type: "skill_failed", target: name, code: "skill_resource_failed", message });
+      return { ok: false, code: "skill_resource_failed", content: JSON.stringify({ ok: false, error: { code: "skill_resource_failed", message } }) };
+    }
+    if (resource.text.length > SKILL_LIMITS.maxResourceChars) {
+      const message = `资源超过 ${SKILL_LIMITS.maxResourceChars} 字：${path}`;
+      emit({ type: "skill_failed", target: name, code: "skill_resource_too_large", message });
+      return { ok: false, code: "skill_resource_too_large", content: JSON.stringify({ ok: false, error: { code: "skill_resource_too_large", message } }) };
+    }
+    emit({ type: "skill_resource_read", name, path: resource.path, chars: resource.text.length });
+    return { ok: true, content: JSON.stringify({ ok: true, data: { skill: name, path: resource.path, text: resource.text } }) };
+  };
+
+  const skillToolDefinition = {
+    type: "function",
+    function: { name: USE_SKILL_TOOL_NAME, description: USE_SKILL_DESCRIPTION, parameters: USE_SKILL_PARAMETERS },
+  };
+
+  const resourceToolDefinition = {
+    type: "function",
+    function: {
+      name: READ_SKILL_RESOURCE_TOOL_NAME,
+      description:
+        "读取已加载 Skill 自己目录内的文本资源（references / templates 等，仅 md/txt/json/yaml/csv，单文件上限 20KB）。跨 Skill、绝对路径与 `..` 一律拒绝。",
+      parameters: {
+        type: "object",
+        properties: {
+          skill: { type: "string", description: "Skill 名称（必须已加载）" },
+          path: { type: "string", description: "该 Skill 目录内的相对路径" },
+        },
+        required: ["skill", "path"],
+        additionalProperties: false,
+      },
+    },
+  };
+
+  const progressToolDefinition = {
+    type: "function",
+    function: {
+      name: REPORT_SKILL_PROGRESS_TOOL_NAME,
+      description:
+        "上报当前 Skill 步骤的开始/完成/失败，仅用于界面展示进度（真正的成功以实际工具结果为准）。只有声明了 steps 的 Skill 才能上报。",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Skill 名称（必须已加载）" },
+          step_id: { type: "string", description: "Skill steps 里的 id" },
+          status: { type: "string", enum: ["started", "completed", "failed"] },
+        },
+        required: ["name", "step_id", "status"],
+        additionalProperties: false,
+      },
+    },
+  };
 
   const injected = new Set<string>();
   const toolCalls: RuntimeToolCallLog[] = [];
@@ -240,8 +540,6 @@ export async function runAssistant(
   let mode: RuntimeResult["mode"] = "tool_calls";
   let content = "";
   let pendingQuestion: RuntimeResult["pendingQuestion"];
-
-  const question = [...input.messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
   /** 收口：告知原因后要一轮纯文本回答（不带 tools），空回答再催一次 */
   const requestFinal = async (why: string): Promise<string> => {
@@ -262,11 +560,30 @@ export async function runAssistant(
 
   /** 统一入口：有 chatStream 就走流式，正文逐字推到前端 */
   const callModel = async (payload: { messages: ChatMessage[]; tools?: unknown[] }): Promise<ChatResponse> => {
-    if (typeof options.client.chatStream !== "function") return options.client.chat({ messages: payload.messages, tools: payload.tools });
+    const withSkills = withSkillContext(payload.messages);
+    const payloadTools =
+      payload.tools && skillCatalog.length > 0
+        ? [...payload.tools, skillToolDefinition, progressToolDefinition, resourceToolDefinition]
+        : payload.tools;
+    emit({ type: "llm_request_started", round: rounds });
+    const startedAt = Date.now();
+    const done = (response: ChatResponse): ChatResponse => {
+      emit({
+        type: "llm_request_completed",
+        round: rounds,
+        ms: Date.now() - startedAt,
+        toolCalls: response.tool_calls?.length ?? 0,
+      });
+      return response;
+    };
+
+    if (typeof options.client.chatStream !== "function") {
+      return done(await options.client.chat({ messages: withSkills, tools: payloadTools }));
+    }
     let streamed = 0;
     const response = await options.client.chatStream({
-      messages: payload.messages,
-      tools: payload.tools,
+      messages: withSkills,
+      tools: payloadTools,
       onDelta: (text) => {
         streamed += text.length;
         emit({ type: "text_delta", text });
@@ -274,7 +591,7 @@ export async function runAssistant(
     });
     // 流出来的正文如果这一轮其实是要调工具，前端把这段丢掉，避免「话说一半又去查」
     if (streamed > 0 && (response.tool_calls?.length ?? 0) > 0) emit({ type: "text_reset" });
-    return response;
+    return done(response);
   };
 
   const runPreRetrieval = async (): Promise<string> => {
@@ -389,6 +706,7 @@ export async function runAssistant(
           toolCallId: call.id,
           args: parsedArgs as AskUserQuestionArgs,
           messages: messages.map((m) => ({ ...m })),
+          loadedSkills: loadedSkillRefs(),
         });
         emit({ type: "tool_start", name: ASK_USER_QUESTION_TOOL_NAME, args: parsedArgs });
         emit({ type: "tool_end", name: ASK_USER_QUESTION_TOOL_NAME, ok: true, ms: 0, citations: [] });
@@ -424,6 +742,91 @@ export async function runAssistant(
           messages.push({ role: "tool", tool_call_id: call.id, name, content: JSON.stringify(payload) });
           toolCalls.push({ name, args: rawArgs, ok: false, code: "tool_budget_exceeded", ms: 0 });
           audit({ ts: new Date().toISOString(), tool: name, args: rawArgs, ok: false, code: "tool_budget_exceeded", ms: 0, citations: [] });
+          continue;
+        }
+
+        // read_skill_resource：运行时控制工具，只读已加载 Skill 自己的文本资源
+        if (name === READ_SKILL_RESOURCE_TOOL_NAME) {
+          let parsed: unknown = {};
+          let parseFailed: string | undefined;
+          try {
+            parsed = JSON.parse(rawArgs);
+          } catch (error) {
+            parseFailed = (error as Error).message;
+          }
+          emit({ type: "tool_start", name, args: parsed });
+          const startedAt = Date.now();
+          const outcome = parseFailed
+            ? {
+                ok: false as const,
+                code: "invalid_params",
+                content: JSON.stringify({ ok: false, error: { code: "invalid_params", message: `参数不是合法 JSON：${parseFailed}` } }),
+              }
+            : await handleReadSkillResource(parsed);
+          const ms = Date.now() - startedAt;
+          toolCalls.push({ name, args: parsed, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms });
+          emit({ type: "tool_end", name, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms, citations: [] });
+          messages.push({ role: "tool", tool_call_id: call.id, name, content: outcome.content });
+          continue;
+        }
+
+        // report_skill_progress：运行时控制工具，只驱动进度事件
+        if (name === REPORT_SKILL_PROGRESS_TOOL_NAME) {
+          let parsed: unknown = {};
+          let parseFailed: string | undefined;
+          try {
+            parsed = JSON.parse(rawArgs);
+          } catch (error) {
+            parseFailed = (error as Error).message;
+          }
+          emit({ type: "tool_start", name, args: parsed });
+          const outcome = parseFailed
+            ? {
+                ok: false as const,
+                code: "invalid_params",
+                content: JSON.stringify({ ok: false, error: { code: "invalid_params", message: `参数不是合法 JSON：${parseFailed}` } }),
+              }
+            : handleSkillProgress(parsed);
+          toolCalls.push({ name, args: parsed, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms: 0 });
+          emit({ type: "tool_end", name, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms: 0, citations: [] });
+          messages.push({ role: "tool", tool_call_id: call.id, name, content: outcome.content });
+          continue;
+        }
+
+        // use_skill：Runtime 自己处理的控制工具（加载/搜索），不进业务工具注册表
+        if (name === USE_SKILL_TOOL_NAME) {
+          let parsed: unknown = {};
+          let parseFailed: string | undefined;
+          try {
+            parsed = JSON.parse(rawArgs);
+          } catch (error) {
+            parseFailed = (error as Error).message;
+          }
+          emit({ type: "tool_start", name, args: parsed });
+          const startedAt = Date.now();
+          const outcome = parseFailed
+            ? {
+                ok: false as const,
+                code: "invalid_params",
+                content: JSON.stringify({
+                  ok: false,
+                  error: { code: "invalid_params", message: `参数不是合法 JSON：${parseFailed}` },
+                }),
+              }
+            : await handleUseSkill(parsed);
+          const ms = Date.now() - startedAt;
+          toolCalls.push({ name, args: parsed, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms });
+          emit({ type: "tool_end", name, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code }), ms, citations: [] });
+          audit({
+            ts: new Date().toISOString(),
+            tool: name,
+            args: parsed,
+            ok: outcome.ok,
+            ...(outcome.ok ? {} : { code: outcome.code }),
+            ms,
+            citations: [],
+          });
+          messages.push({ role: "tool", tool_call_id: call.id, name, content: outcome.content });
           continue;
         }
 
@@ -512,6 +915,7 @@ export async function runAssistant(
       toolCalls,
       injectedIds: [...injected].sort(),
       budgetExceeded,
+      loadedSkills: loadedSkillRefs(),
       pendingQuestion,
     };
   }
@@ -530,5 +934,6 @@ export async function runAssistant(
     toolCalls,
     injectedIds: [...injected].sort(),
     budgetExceeded,
+    loadedSkills: loadedSkillRefs(),
   };
 }

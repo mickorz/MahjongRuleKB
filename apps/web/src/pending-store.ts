@@ -126,6 +126,8 @@ export interface MessageSnapshot {
   tool_call_id: string;
   /** 生成快照时的代码版本，用于 stale 判定 */
   code_version: string;
+  /** 暂停瞬间已加载的 Skill 引用（只存名称/版本/Hash，不存正文） */
+  loaded_skills?: Array<{ name: string; version: string; contentHash: string }>;
 }
 
 export function saveMessageSnapshot(

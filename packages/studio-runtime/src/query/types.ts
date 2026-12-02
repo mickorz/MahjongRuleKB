@@ -198,7 +198,8 @@ export const citationSchema = z.object({
 export type Citation = z.infer<typeof citationSchema>;
 
 export type ToolResult<T> =
-  | { ok: true; data: T; context: QueryContext; citations: Citation[] }
+  // context 是规则查询的溯源信息；工作区文件类工具没有规则上下文，允许省略
+  | { ok: true; data: T; context?: QueryContext; citations: Citation[] }
   | { ok: false; error: QueryError; context?: QueryContext };
 
 /* ---------------- 参数校验错误 → ToolResult ---------------- */
