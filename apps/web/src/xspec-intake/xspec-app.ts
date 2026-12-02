@@ -465,10 +465,14 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
     const overwrite = body.overwrite === true;
     try {
       const started = Date.now();
-      const result = await analyzeWithModel({ root, game, ...(modelKey ? { modelKey } : {}), overwrite });
+      const result = await analyzeWithModel({ root, game, clarifyRoot: root, ...(modelKey ? { modelKey } : {}), overwrite });
       console.log(
         `[xspec] AI 拆解完成：${result.atoms} 条原子点 / ${result.modules} 个模块稿 / ${result.questions} 个问题` +
           `（${result.chunks} 段，${result.model}，${((Date.now() - started) / 1000).toFixed(1)}s）`,
+      );
+      console.log(
+        `[xspec] 分析口径：技能 ${result.basis.skill}${result.basis.skillPath ? `（${result.basis.skillPath}）` : ""}` +
+          ` / rules ${result.basis.rulesChars} 字 / 基座卡片 ${result.basis.knowledgeCards} 条 / 工程 ${result.basis.root}`,
       );
       return json(res, 200, { ok: true, ...result });
     } catch (e) {

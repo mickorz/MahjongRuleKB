@@ -1,0 +1,137 @@
+// intake AI 分析口径验收：技能来自目标工程 .opencode/skills，知识来自目标工程 knowledge/
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  buildKnowledgeCardsBrief,
+  findClarifySkill,
+  listClarifySkills,
+  loadClarifySkill,
+  parseSkillDoc,
+  readClarifyRules,
+  resolveClarifyRoot,
+} from "../../apps/web/src/xspec-intake/clarify.ts";
+import { collectStages, systemPrompt } from "../../apps/web/src/xspec-intake/ai.ts";
+
+let root: string;
+
+const write = (logical: string, text: string): void => {
+  const abs = join(root, logical);
+  mkdirSync(resolve(abs, ".."), { recursive: true });
+  writeFileSync(abs, text, "utf8");
+};
+
+const SKILL = (name: string, description: string, body: string): string =>
+  ["---", `name: ${name}`, `description: ${description}`, "---", "", body].join("\n");
+
+beforeEach(() => {
+  root = resolve(tmpdir(), `clarify-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  // 技能：顶层 + 子技能（子技能名以数字开头，正好是 opencode 的写法）
+  write(".opencode/skills/xspec-structure-diff/SKILL.md", SKILL("xspec-structure-diff", "差异结构化总调度", "# 总调度"));
+  write(
+    ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md",
+    SKILL("2-diff-atom-skill", "拆原子点", "# 2-diff-atom-skill\n只拆句和归类。\n〔置信：低〕写法要用全角括号。"),
+  );
+  write(".opencode/skills/xspec-structure-diff/1-diff-baseline-skill/SKILL.md", SKILL("1-diff-baseline-skill", "推荐基线", "# 基线"));
+  write(".opencode/skills/xspec-structure-diff/references/rules.md", "# 差异规则\n只写一小局打牌。\n不写包厢和框架。\n");
+  // 知识库：全文基线 + 差异库，index.md 声明类型与基线
+  write("knowledge/通用基座/index.md", ["# 通用基座", "", "## 类型", "", "全文", ""].join("\n"));
+  write("knowledge/通用基座/ST-003-定庄.md", "# ST-003 定庄\n\n#### R-BANK-01 首局庄家\n\n- **触发**：首局\n");
+  write(
+    "knowledge/杭州麻将/index.md",
+    ["# 杭州麻将", "", "## 类型", "", "差异", "", "## 基线", "", "- 目录：`knowledge/通用基座/`", ""].join("\n"),
+  );
+  write("knowledge/杭州麻将/ST-003-定庄.md", "# ST-003 定庄\n\n#### R-HZ-BANK-01 连庄\n\n- **触发**：庄家胡牌\n");
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("目标工程根", () => {
+  it("显式路径必须是 xc-spec-clarify 结构", () => {
+    expect(resolveClarifyRoot(root)).toEqual({ root: resolve(root), via: "explicit" });
+    expect(() => resolveClarifyRoot(join(root, "nope"))).toThrowError(/根不可用/);
+  });
+});
+
+describe("技能读取", () => {
+  it("列出顶层与子技能，顶层目录先出现、子技能名允许数字开头", () => {
+    const names = listClarifySkills(root).map((skill) => skill.name);
+    expect(names).toEqual(["xspec-structure-diff", "1-diff-baseline-skill", "2-diff-atom-skill"]);
+  });
+
+  it("按步骤取技能正文，缺技能时降级并说明", () => {
+    const loaded = loadClarifySkill(root, "atoms");
+    expect(loaded.skill?.name).toBe("2-diff-atom-skill");
+    expect(loaded.skill?.body).toContain("只拆句和归类");
+    expect(loaded.warnings).toEqual([]);
+
+    const missing = loadClarifySkill(root, "cards");
+    expect(missing.skill).toBeUndefined();
+    expect(missing.warnings[0]).toMatch(/没有技能「3-diff-card-skill」/);
+  });
+
+  it("读差异口径 rules.md，缺文件时给 warning", () => {
+    expect(readClarifyRules(root).text).toContain("不写包厢和框架");
+    rmSync(join(root, ".opencode/skills/xspec-structure-diff/references/rules.md"));
+    const missing = readClarifyRules(root);
+    expect(missing.text).toBeUndefined();
+    expect(missing.warnings[0]).toMatch(/缺少/);
+  });
+
+  it("front matter 只取 name/description，正文原样保留", () => {
+    const parsed = parseSkillDoc(SKILL("a", "b", "# 正文\n内容"));
+    expect(parsed).toMatchObject({ name: "a", description: "b" });
+    expect(parsed.body).toContain("# 正文");
+  });
+});
+
+describe("知识卡片摘要", () => {
+  it("沿基线链收集已有卡片 ID 与名称", () => {
+    const brief = buildKnowledgeCardsBrief(root, "杭州麻将");
+    expect(brief.warnings).toEqual([]);
+    expect(brief.text).toContain("通用基座（全文库）");
+    expect(brief.text).toContain("R-BANK-01 首局庄家");
+    expect(brief.text).toContain("杭州麻将（差异库）");
+    expect(brief.text).toContain("R-HZ-BANK-01 连庄");
+  });
+
+  it("基线库不存在时返回 warning 而不是空成功", () => {
+    const brief = buildKnowledgeCardsBrief(root, "不存在");
+    expect(brief.text).toBe("");
+    expect(brief.warnings.join()).toMatch(/没有「不存在」/);
+  });
+});
+
+describe("提示词组装", () => {
+  it("外部口径进提示词，但 JSON 输出格式仍以后半段为准", () => {
+    const skill = findClarifySkill(root, "2-diff-atom-skill")!;
+    const prompt = systemPrompt(
+      [
+        { code: "ST-003", name: "定庄" },
+        { code: "ST-008", name: "单局结算" },
+      ],
+      { skill, rules: "只写一小局打牌。", knowledge: "- R-BANK-01 首局庄家" },
+    );
+    expect(prompt).toContain("执行技能（来自目标工程 .opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md）");
+    expect(prompt).toContain("只拆句和归类");
+    expect(prompt).toContain("差异口径（来自目标工程 references/rules.md）");
+    expect(prompt).toContain("基线已有卡片");
+    expect(prompt).toContain("- ST-003 定庄");
+    // 格式指令必须在外部口径之后，且明确优先级
+    expect(prompt.indexOf("输出格式以本提示词为准")).toBeLessThan(prompt.indexOf("只输出 JSON"));
+  });
+
+  it("没有外部口径时保持原提示词", () => {
+    const prompt = systemPrompt([{ code: "ST-001", name: "对局开始" }]);
+    expect(prompt).not.toContain("执行技能（来自目标工程");
+    expect(prompt).toContain("只输出 JSON");
+  });
+
+  it("collectStages 读的是目标工程 knowledge/ 的阶段文件", () => {
+    expect(collectStages(root, "杭州麻将")).toEqual([
+      { code: "ST-003", name: "定庄" },
+    ]);
+  });
+});

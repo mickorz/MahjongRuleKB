@@ -87,23 +87,32 @@ export function createRunRecorder(input: {
   writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
   let sequence = 0;
   let started = false;
+  let finished = false;
   let metaDirty = false;
   let metaTimer: ReturnType<typeof setTimeout> | undefined;
   // events.jsonl 必须逐条同步落盘；run.json 只是汇总视图，节流写避免长任务阻塞事件循环。
   const META_FLUSH_MS = 300;
 
   const persistMeta = (): void => {
-    writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
     metaDirty = false;
     metaTimer = undefined;
+    try {
+      writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+    } catch (error) {
+      // 运行目录已被删除（清理/测试）时汇总写失败不影响事件本身：events.jsonl 才是事实源。
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
   };
 
   const scheduleMetaPersist = (): void => {
+    if (finished) return;
     metaDirty = true;
     if (metaTimer) return;
     metaTimer = setTimeout(() => {
       if (metaDirty) persistMeta();
     }, META_FLUSH_MS);
+    // 定时器不拖住进程退出：没 flush 的汇总下次读 run.json 时按 events 重建也能接受
+    metaTimer.unref?.();
   };
 
   const flushMeta = (): void => {
@@ -145,6 +154,8 @@ export function createRunRecorder(input: {
   };
 
   const finish = (status: RunMeta["status"], extra: { error?: string } = {}): void => {
+    if (finished) return;
+    finished = true;
     if (!started) {
       started = true;
       append({ type: "run_started", variant: input.variant, session_id: input.sessionId });
@@ -158,6 +169,7 @@ export function createRunRecorder(input: {
     meta.finished_at = new Date().toISOString();
     if (extra.error) meta.error = extra.error.slice(0, SUMMARY_CHARS);
     // finish 是崩溃恢复与页面状态的关键点，必须强制落盘，不等节流计时器。
+    metaDirty = true;
     flushMeta();
   };
 

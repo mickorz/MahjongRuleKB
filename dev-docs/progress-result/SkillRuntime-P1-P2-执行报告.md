@@ -39,6 +39,23 @@
 | PDF | 只提取文本层（未压缩与 FlateDecode）；扫描件、加密件明确报错/告警，无 OCR |
 | Skill 目录缓存 | 每轮对话重新扫盘，Skill 数量上来后再加签名缓存 |
 
+## 三之二、intake AI 分析口径接入（2026-12-02 追加）
+
+`/intake` 第 2 步的 AI 拆解原先用仓库内置提示词，既没读目标工程的技能，也没给模型看基线已有卡片。
+现改为（实现 `apps/web/src/xspec-intake/clarify.ts` + `ai.ts`）：
+
+| 项 | 来源 | 上限 |
+| --- | --- | --- |
+| 执行技能 | `<目标工程>/.opencode/skills/<step>/SKILL.md`（`2-diff-atom-skill`） | 8KB，去 front matter |
+| 差异口径 | `<目标工程>/.opencode/skills/xspec-structure-diff/references/rules.md` | 6KB |
+| 基线已有卡片 | `<目标工程>/knowledge/<基线链>` 的 `#### ID 名称` | 6KB / 每库 40 条 |
+
+- 目标工程默认 `E:/WorkProjects/xc-spec-clarify`，可用 `XSPEC_PROJECT_ROOT` / `RULE_STUDIO_CLARIFY_ROOT` 覆盖；xspec flavor 直接传当前 projectRoot。
+- 任一项缺失都降级为内置提示词并写 `warnings`（不假装已按技能执行）；`AnalyzeResult.basis` 回传实际使用的技能、rules 字数、卡片数，服务端日志同时打印。
+- 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**，防止外部文档改掉输出契约。
+- 真实工程实测：技能 891 字 / rules 1759 字 / 基线卡片 80 条 / 提示词约 4.9KB。
+- 测试：`tests/server/xspec-clarify.test.ts`（10 条）；快速核对脚本 `dev-examples/xspec-clarify-check/check.ts`。
+
 ## 四、测试索引
 
 | 范围 | 文件 |
@@ -50,6 +67,7 @@
 | 内置 Skill 与工具对齐 | `tests/server/builtin-skills.test.ts` |
 | 工作区工具 | `tests/server/workspace-tools.test.ts` |
 | 运行事件 / `/runs` / 产物预览 | `tests/server/runs.test.ts` |
+| intake 分析口径（技能/知识） | `tests/server/xspec-clarify.test.ts` |
 | 外部 CLI 适配 | `tests/server/agent-cli.test.ts` |
 | 文档解析（文本/结构化） | `tests/packages/document-parser.test.ts` |
 | 文档解析（Office/PDF） | `tests/packages/document-parser-office.test.ts` |

@@ -7,16 +7,26 @@
 // - **模型不给 ID**：编号由服务端按顺序重排（A001…），避免跨分片重复/跳号。
 // - **阶段名由代码给定**：把基线链里的阶段清单塞进提示词，模型只能从里面选，不能自造 ST-099。
 // - 拆不出来/信息不足的句子归「超出范围」并生成范围确认问题，不静默丢句（xspec 要求）。
+// - **口径来自目标工程，不来自本仓库**：技能正文取 `.opencode/skills/2-diff-atom-skill/SKILL.md`，
+//   差异口径取 `references/rules.md`，基座已有卡片取 `knowledge/<基线库>` 的卡片标题。
+//   找不到目标工程时降级为内置提示词，并在 warnings 里说明，绝不假装「已按技能执行」。
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { createChatClient, resolveChatModel } from "../../../../packages/studio-runtime/src/assistant/llm-client.ts";
-import type { ChatMessage } from "../../../../packages/studio-runtime/src/assistant/runtime.ts";
+import type { ChatClient, ChatMessage } from "../../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { providersPath } from "../providers-store.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { existsSync as exists } from "node:fs";
 import { parseAtoms, parseModule, readAtomWorkspace } from "./atoms.ts";
+import {
+  buildKnowledgeCardsBrief,
+  loadClarifySkill,
+  readClarifyRules,
+  resolveClarifyRoot,
+  type ClarifySkill,
+} from "./clarify.ts";
 import { readBaseline } from "./baseline.ts";
 import { resolveBaselineChain, scanKnowledge } from "./knowledge.ts";
 import { parseQuestions } from "./questions.ts";
@@ -127,9 +137,37 @@ export function chunkSource(text: string, limit = CHUNK_CHARS): string[] {
   return chunks.filter((c) => c.trim().length > 0);
 }
 
-function systemPrompt(stages: readonly StageInfo[]): string {
+export interface PromptBasis {
+  /** 目标工程里对应步骤的技能正文（已截断） */
+  skill?: ClarifySkill;
+  /** 差异口径 rules.md（已截断） */
+  rules?: string;
+  /** 基线链已有卡片清单 */
+  knowledge?: string;
+}
+
+/** 组装系统提示词：口径段在前，内置硬性格式在后（格式要求不能被外部文档改掉） */
+export function systemPrompt(stages: readonly StageInfo[], basis: PromptBasis = {}): string {
+  const external: string[] = [];
+  if (basis.skill) {
+    external.push(`## 执行技能（来自目标工程 ${basis.skill.path}）`, basis.skill.body.trim());
+  }
+  if (basis.rules) {
+    external.push("## 差异口径（来自目标工程 references/rules.md）", basis.rules.trim());
+  }
+  if (basis.knowledge) {
+    external.push("## 基线已有卡片（用于判断「和基线相同 / 修改基座 / 新增」）", basis.knowledge.trim());
+  }
+  if (external.length > 0) {
+    external.push(
+      "",
+      "上面三节来自目标工程，是执行口径；与本提示词后面的 JSON 输出格式冲突时，**输出格式以本提示词为准**。",
+    );
+  }
+
   return [
     "你是麻将规则需求的结构化助手。任务：把一段「变体玩法差异文档」拆成原子点，并为每个原子点选一个阶段。",
+    ...(external.length > 0 ? ["", ...external] : []),
     "",
     "原子点定义：原文的每一句独立意思一个原子点；不合并两句，不改写句子，不漏句。",
     "原文里与打牌流程无关的内容（包厢、重连、托管、战绩等）也要保留，阶段填「超出范围」。",
@@ -321,6 +359,14 @@ export interface AnalyzeResult {
   modelKey?: string;
   warnings: string[];
   problems: string[];
+  /** 本次分析实际使用的口径来源（便于界面与日志核对） */
+  basis: {
+    root: string;
+    skill: string;
+    skillPath?: string;
+    rulesChars: number;
+    knowledgeCards: number;
+  };
 }
 
 export interface AnalyzeOptions {
@@ -330,6 +376,10 @@ export interface AnalyzeOptions {
   modelKey?: string;
   /** 覆盖已有产物（默认拒绝，避免手改的 atoms.md 被冲掉） */
   overwrite?: boolean;
+  /** 目标工程根（默认按 XSPEC_PROJECT_ROOT 或内置默认路径解析） */
+  clarifyRoot?: string;
+  /** 测试注入：给了就不去解析 providers.json */
+  client?: ChatClient;
 }
 
 /**
@@ -362,18 +412,34 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     throw new XspecPathError("no_stages", `基线库「${baselineLibName}」的链里没有 ST-xx 阶段文件，无法确定阶段清单`);
   }
 
+  // 口径来源：目标工程（xc-spec-clarify）的技能 / rules.md / 基线卡片。
+  // 任何一项取不到都降级为内置提示词并写 warning，不让分析静默跑在没有口径的提示词上。
+  const clarify = resolveClarifyRoot(options.clarifyRoot);
+  const loadedSkill = loadClarifySkill(clarify.root, "atoms");
+  const rules = readClarifyRules(clarify.root);
+  const knowledge = buildKnowledgeCardsBrief(clarify.root, baselineLibName);
+
   const providersFile = resolveProvidersFile(root);
-  const config = resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersFile.file });
-  const client = createChatClient(config);
+  const resolved = options.client
+    ? undefined
+    : resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersFile.file });
+  const client = options.client ?? createChatClient(resolved!);
+  const modelName = resolved?.model ?? "injected";
+
+  const prompt = systemPrompt(stages, {
+    ...(loadedSkill.skill ? { skill: loadedSkill.skill } : {}),
+    ...(rules.text ? { rules: rules.text } : {}),
+    ...(knowledge.text ? { knowledge: knowledge.text } : {}),
+  });
 
   const chunks = chunkSource(sourceText);
   const rawAtoms: RawAtom[] = [];
   const rawQuestions: RawQuestion[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = [...loadedSkill.warnings, ...rules.warnings, ...knowledge.warnings];
 
   for (const [index, chunk] of chunks.entries()) {
     const messages: ChatMessage[] = [
-      { role: "system", content: systemPrompt(stages) },
+      { role: "system", content: prompt },
       {
         role: "user",
         content: [
@@ -393,7 +459,7 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     }
   }
 
-  if (config.warning) warnings.push(config.warning);
+  if (resolved?.warning) warnings.push(resolved.warning);
   if (providersFile.warning) warnings.push(providersFile.warning);
 
   const rendered = renderAtomFiles(rawAtoms, rawQuestions, { sourcePath: session.source_path, stages });
@@ -446,9 +512,16 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     modules: rendered.modules.length,
     questions: rawQuestions.length,
     chunks: chunks.length,
-    model: config.model,
-    ...(config.modelKey ? { modelKey: config.modelKey } : {}),
+    model: modelName,
+    ...(resolved?.modelKey ? { modelKey: resolved.modelKey } : {}),
     warnings,
     problems,
+    basis: {
+      root: clarify.root,
+      skill: loadedSkill.skill?.name ?? "(内置提示词)",
+      ...(loadedSkill.skill ? { skillPath: loadedSkill.skill.path } : {}),
+      rulesChars: rules.text?.length ?? 0,
+      knowledgeCards: knowledge.text ? knowledge.text.split("\n").filter((line) => line.startsWith("- ")).length : 0,
+    },
   };
 }
