@@ -17,6 +17,7 @@ import {
 } from "../../../packages/studio-runtime/src/pipeline/extraction.ts";
 import type { ExtractionBatch } from "../../../packages/kb-domain/src/contracts/requirement.ts";
 import { createChatClient, resolveChatModel, ChatModelUnavailable } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import { requireProvidersConfig } from "./providers-store.ts";
 import { matchScore } from "./intake-tools.ts";
 import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
 
@@ -121,7 +122,9 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(input.model, { kbRoot: input.kbRoot }));
+    // 与设置页同一顺序找 providers.json；完全没有就报错，不退到全局兜底模型
+    const providers = requireProvidersConfig(input.kbRoot);
+    client = createChatClient(resolveChatModel(input.model, { kbRoot: input.kbRoot, providersFile: providers.file }));
   } catch (err) {
     if (err instanceof ChatModelUnavailable) throw new Error(`模型不可用：${err.message}`);
     throw err;

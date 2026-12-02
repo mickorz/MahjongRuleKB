@@ -28,10 +28,10 @@ const SYSTEM = [
   "语气简洁，先给结论再给依据；引用规则时写规则的中文名。",
 ].join("\n");
 
-/** 取一个可用的对话模型；未配置时抛 AssistantUnavailable */
-function resolveModel(): { baseUrl: string; apiKey: string; model: string } {
+/** 取一个可用的对话模型；未配置时抛 AssistantUnavailable（不静默落全局兜底模型） */
+function resolveModel(options: { kbRoot: string; providersFile: string }): { baseUrl: string; apiKey: string; model: string } {
   try {
-    return resolveChatModel();
+    return resolveChatModel(undefined, { kbRoot: options.kbRoot, providersFile: options.providersFile });
   } catch (error) {
     throw new AssistantUnavailable((error as Error).message);
   }
@@ -91,11 +91,11 @@ export function validateProposal(
 
 /** 让模型挑一段并给出改写；返回已校验的提案 */
 export async function proposeEdit(
-  input: { instruction: string; candidates: ReadonlyArray<EditCandidate> },
+  input: { instruction: string; candidates: ReadonlyArray<EditCandidate>; kbRoot: string; providersFile: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ proposal: { segment_id: string; after_text: string; reason: string }; model: string }> {
   if (input.candidates.length === 0) throw new EditProposalError("没有可编辑的段落（基座内容与数值段不可改）");
-  const { baseUrl, apiKey, model } = resolveModel();
+  const { baseUrl, apiKey, model } = resolveModel({ kbRoot: input.kbRoot, providersFile: input.providersFile });
 
   const list = input.candidates
     .map((c) => `- ${c.segment_id}｜${c.preview}`)

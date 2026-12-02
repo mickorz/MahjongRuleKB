@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 
 import {
   maskApiKey,
+  PROVIDERS_PATH,
   parseProvidersFile,
   providersFileSchema,
   serializeProvidersFile,
@@ -28,6 +29,40 @@ export function providersPath(_kbRoot: string): string {
   return userData ? join(userData, "providers.json") : join(homedir(), ".rule-studio", "providers.json");
 }
 
+/**
+ * 找 providers.json 的**实际**位置（按读取优先级）：
+ * 1. <库根>/.rule-studio/providers.json —— 设置页/库里自带的配置，必须先认；
+ * 2. 用户级 RULE_STUDIO_USER_DATA/providers.json 或 ~/.rule-studio/providers.json；
+ * 3. 都没有 → undefined。
+ *
+ * 踩过的坑：只查用户级落点，库里明明配了 bianfeng 却读不到，最终静默落进
+ * ~/.pi/agent/models.json 的全局兜底模型（实测 glm-5.3-flash 被当成「成功」）。
+ */
+export function resolveProvidersConfigFile(kbRoot: string): { file: string; scope: "workspace" | "user" } | undefined {
+  const inKb = join(kbRoot, PROVIDERS_PATH);
+  if (existsSync(inKb)) return { file: inKb, scope: "workspace" };
+  const user = providersPath(kbRoot);
+  if (existsSync(user)) return { file: user, scope: "user" };
+  const legacy = join(homedir(), ".rule-studio", "providers.json");
+  if (existsSync(legacy) && legacy !== user) return { file: legacy, scope: "user" };
+  return undefined;
+}
+
+/**
+ * 取 provider 配置；完全没有时抛错并指路设置页。
+ * 所有调用模型的入口（助手、AI 拆解、xspec intake）都用它，避免各自退到全局兜底模型。
+ */
+export function requireProvidersConfig(kbRoot: string): { file: string; scope: "workspace" | "user" } {
+  const resolved = resolveProvidersConfigFile(kbRoot);
+  if (resolved) return resolved;
+  throw new Error(
+    [
+      `没有找到模型 provider 配置（已查 ${join(kbRoot, PROVIDERS_PATH)}、${providersPath(kbRoot)}）。`,
+      "请打开工作台「设置 → 服务商与模型」配置可用 provider 后重试；",
+      "未配置时会退到 ~/.pi/agent/models.json 的全局兜底模型（例如 glm-5.3-flash），结果不可信。",
+    ].join(" "),
+  );
+}
 export function loadProvidersRaw(kbRoot: string): ProvidersFile | undefined {
   const file = providersPath(kbRoot);
   if (!existsSync(file)) return undefined;

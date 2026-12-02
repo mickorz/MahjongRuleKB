@@ -78,6 +78,17 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 
 核对脚本：`dev-examples/xspec-clarify-check/check-providers.ts`（实测解析到 bianfeng/deepseek-v4.1-flash-official）。
 
+同一类问题在另外三处也修了（都曾静默落到全局兜底模型）：
+
+| 入口 | 原来 | 现在 |
+| --- | --- | --- |
+| `/intake/analyze`（`extraction-runner.ts`） | `resolveChatModel(model, { kbRoot })` 只认库根，缺了就兜底 | 先 `requireProvidersConfig(kbRoot)`，缺配置直接报错 |
+| 工作台助手三个入口（`/api/assistant*`） | 只传用户级 `providersPath(kbRoot)` | 与设置页同顺序：库根 > 用户级 > 报错 |
+| 改稿提案（`proposeEdit`） | `resolveChatModel()` 无 kbRoot，必然走全局兜底 | 传入库根 + 解析后的 provider 文件 |
+
+解析逻辑只有一份：`apps/web/src/providers-store.ts` 的 `resolveProvidersConfigFile` / `requireProvidersConfig`；
+测试：`tests/server/providers-resolution.test.ts`。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

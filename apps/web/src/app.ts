@@ -23,7 +23,7 @@ import { applyDocumentProposal } from "../../../packages/studio-runtime/src/tran
 import { listRevisions, revisionDiff, revisionOverridesBackup } from "./revisions.ts";
 import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
-import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersPath, providersView, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
+import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersPath, providersView, requireProvidersConfig, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
 import { createIntakeTools, listSourceFiles } from "./intake-tools.ts";
 import { handleProposals } from "./proposals-api.ts";
@@ -1231,7 +1231,8 @@ function assistantReply(res: ServerResponse, variant: string, body: Record<strin
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
+    const providers = requireProvidersConfig(kbRoot);
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providers.file }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable", message: e.message });
@@ -1705,7 +1706,8 @@ function assistantAnswer(res: ServerResponse, kbRoot: string, variant: string, b
   let client;
   try {
     const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
-    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
+    const providers = requireProvidersConfig(kbRoot);
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providers.file }));
   } catch (e) {
     // 模型不可用：答案已存，状态停在 answered 等下次恢复
     tryUpdatePendingQuestion(kbRoot, { ...answered, lease: null } as PendingQuestion, lease.lease_token);
@@ -1833,7 +1835,8 @@ function assistantStream(res: ServerResponse, variant: string, body: Record<stri
 
   let client;
   try {
-    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providersPath(kbRoot) }));
+    const providers = requireProvidersConfig(kbRoot);
+    client = createChatClient(resolveChatModel(model, { kbRoot, providersFile: providers.file }));
   } catch (e) {
     if (e instanceof ChatModelUnavailable) {
       logAssistant(503, { error: "assistant_unavailable" });
@@ -1994,7 +1997,13 @@ function assistantEdit(res: ServerResponse, kbRoot: string, variant: string, bod
   const pool = wanted ? candidates.filter((c) => c.segment_id === wanted) : candidates;
   if (pool.length === 0) return json(res, 409, { error: "no_editable_segment" });
 
-  proposeEdit({ instruction, candidates: pool.map((c) => ({ segment_id: c.segment_id, preview: c.preview })) })
+  const providers = requireProvidersConfig(kbRoot);
+  proposeEdit({
+    instruction,
+    candidates: pool.map((c) => ({ segment_id: c.segment_id, preview: c.preview })),
+    kbRoot,
+    providersFile: providers.file,
+  })
     .then(({ proposal, model }) => {
       const before = pool.find((c) => c.segment_id === proposal.segment_id)?.text ?? "";
       if (proposal.after_text === before) {
