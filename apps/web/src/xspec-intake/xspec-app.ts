@@ -465,14 +465,27 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
     const overwrite = body.overwrite === true;
     try {
       const started = Date.now();
-      const result = await analyzeWithModel({ root, game, clarifyRoot: root, ...(modelKey ? { modelKey } : {}), overwrite });
+      // 口径源 = 本工程（xspec flavor 下它就是目标工程）；快照落工作区（未配工作区时落系统临时目录）
+      const workspaceRoot = process.env.RULE_STUDIO_WORKSPACE?.trim() || undefined;
+      const result = await analyzeWithModel({
+        root,
+        game,
+        clarifyRoot: root,
+        ...(workspaceRoot ? { workspaceRoot } : {}),
+        ...(modelKey ? { modelKey } : {}),
+        overwrite,
+      });
       console.log(
         `[xspec] AI 拆解完成：${result.atoms} 条原子点 / ${result.modules} 个模块稿 / ${result.questions} 个问题` +
           `（${result.chunks} 段，${result.model}，${((Date.now() - started) / 1000).toFixed(1)}s）`,
       );
       console.log(
         `[xspec] 分析口径：技能 ${result.basis.skill}${result.basis.skillPath ? `（${result.basis.skillPath}）` : ""}` +
-          ` / rules ${result.basis.rulesChars} 字 / 基座卡片 ${result.basis.knowledgeCards} 条 / 工程 ${result.basis.root}`,
+          ` / rules ${result.basis.rulesChars} 字 / 基座卡片 ${result.basis.knowledgeCards} 条`,
+      );
+      console.log(
+        `[xspec] 口径快照：${result.basis.copied ? "新复制" : "复用"} ${result.basis.files} 个文件 → ${result.basis.root}` +
+          `（源 ${result.basis.sourceRoot}，hash ${result.basis.contentHash.slice(0, 8)}）`,
       );
       return json(res, 200, { ok: true, ...result });
     } catch (e) {

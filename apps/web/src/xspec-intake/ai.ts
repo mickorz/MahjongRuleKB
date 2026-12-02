@@ -23,8 +23,8 @@ import { parseAtoms, parseModule, readAtomWorkspace } from "./atoms.ts";
 import {
   buildKnowledgeCardsBrief,
   loadClarifySkill,
+  prepareClarifyBasis,
   readClarifyRules,
-  resolveClarifyRoot,
   type ClarifySkill,
 } from "./clarify.ts";
 import { readBaseline } from "./baseline.ts";
@@ -361,7 +361,13 @@ export interface AnalyzeResult {
   problems: string[];
   /** 本次分析实际使用的口径来源（便于界面与日志核对） */
   basis: {
+    /** 本次实际读取的快照目录 */
     root: string;
+    /** 口径源工程根（只在快照时读取） */
+    sourceRoot: string;
+    contentHash: string;
+    copied: boolean;
+    files: number;
     skill: string;
     skillPath?: string;
     rulesChars: number;
@@ -376,8 +382,10 @@ export interface AnalyzeOptions {
   modelKey?: string;
   /** 覆盖已有产物（默认拒绝，避免手改的 atoms.md 被冲掉） */
   overwrite?: boolean;
-  /** 目标工程根（默认按 XSPEC_PROJECT_ROOT 或内置默认路径解析） */
+  /** 口径源工程根（默认取工作区配置 .rule-studio/xspec-clarify.json，再退环境变量/内置默认） */
   clarifyRoot?: string;
+  /** 工作区根：口径快照落在它的 .rule-studio/xspec-snapshot/ 下（不给则落系统临时目录） */
+  workspaceRoot?: string;
   /** 测试注入：给了就不去解析 providers.json */
   client?: ChatClient;
 }
@@ -412,9 +420,12 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     throw new XspecPathError("no_stages", `基线库「${baselineLibName}」的链里没有 ST-xx 阶段文件，无法确定阶段清单`);
   }
 
-  // 口径来源：目标工程（xc-spec-clarify）的技能 / rules.md / 基线卡片。
-  // 任何一项取不到都降级为内置提示词并写 warning，不让分析静默跑在没有口径的提示词上。
-  const clarify = resolveClarifyRoot(options.clarifyRoot);
+  // 口径来源：每次分析都把 xc-spec-clarify 的技能 / rules.md / 知识库快照到工作区，
+  // 之后只读快照（源工程只读、不写）；任何一项取不到都降级为内置提示词并写 warning。
+  const clarify = prepareClarifyBasis({
+    ...(options.workspaceRoot ? { kbRoot: options.workspaceRoot } : {}),
+    ...(options.clarifyRoot ? { sourceRoot: options.clarifyRoot } : {}),
+  });
   const loadedSkill = loadClarifySkill(clarify.root, "atoms");
   const rules = readClarifyRules(clarify.root);
   const knowledge = buildKnowledgeCardsBrief(clarify.root, baselineLibName);
@@ -518,6 +529,10 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     problems,
     basis: {
       root: clarify.root,
+      sourceRoot: clarify.sourceRoot,
+      contentHash: clarify.contentHash,
+      copied: clarify.copied,
+      files: clarify.files,
       skill: loadedSkill.skill?.name ?? "(内置提示词)",
       ...(loadedSkill.skill ? { skillPath: loadedSkill.skill.path } : {}),
       rulesChars: rules.text?.length ?? 0,

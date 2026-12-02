@@ -50,7 +50,8 @@
 | 差异口径 | `<目标工程>/.opencode/skills/xspec-structure-diff/references/rules.md` | 6KB |
 | 基线已有卡片 | `<目标工程>/knowledge/<基线链>` 的 `#### ID 名称` | 6KB / 每库 40 条 |
 
-- 目标工程默认 `E:/WorkProjects/xc-spec-clarify`，可用 `XSPEC_PROJECT_ROOT` / `RULE_STUDIO_CLARIFY_ROOT` 覆盖；xspec flavor 直接传当前 projectRoot。
+- **口径源只读 + 每次运行复制快照**：源工程（默认 `E:/WorkProjects/xc-spec-clarify`，可用工作区配置 `.rule-studio/xspec-clarify.json` 的 `source_root` / `XSPEC_PROJECT_ROOT` / `RULE_STUDIO_CLARIFY_ROOT` 指定）按内容哈希复制到 `<工作区>/.rule-studio/xspec-snapshot/xc-spec-clarify-<hash>/`，之后所有读取都走快照；源工程不写入任何文件。
+- 快照复用与轮换：哈希未变直接复用（不重复复制）；变了生成新目录并保留最近 3 份；先写临时目录再 rename，避免半套快照。未设置 `RULE_STUDIO_WORKSPACE` 时快照落系统临时目录。
 - 任一项缺失都降级为内置提示词并写 `warnings`（不假装已按技能执行）；`AnalyzeResult.basis` 回传实际使用的技能、rules 字数、卡片数，服务端日志同时打印。
 - 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**，防止外部文档改掉输出契约。
 - 真实工程实测：技能 891 字 / rules 1759 字 / 基线卡片 80 条 / 提示词约 4.9KB。
