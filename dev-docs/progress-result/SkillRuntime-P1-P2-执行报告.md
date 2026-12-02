@@ -64,7 +64,19 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 - 工作区缺口径资产时，分析直接报错并指路导入命令（不降级、不假装已按技能执行）。
 - 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**。
 - 真实核对（`dev-examples/xspec-clarify-check/real-workspace.ts`）：导入 39 文件、hash 一致；技能 865 字 / 阶段 10 个 / 提示词约 5.0KB。
-- 测试：`tests/server/xspec-clarify.test.ts`（17 条）、`tests/packages/xspec-assets.test.ts`（3 条）。
+- 测试：`tests/server/xspec-clarify.test.ts`（19 条）、`tests/packages/xspec-assets.test.ts`（3 条）。
+
+### 模型配置解析修正（同日追加）
+
+`/intake` 第 2 步原先把 provider 配置只按「用户级」找（`RULE_STUDIO_USER_DATA` / `~/.rule-studio`），
+库里明明配了 bianfeng 也读不到，最终静默落到 `~/.pi/agent/models.json` 的全局兜底模型（实测 glm-5.3-flash）。
+现改为与工作台同一顺序，并在完全没有配置时直接报错：
+
+1. `<库根>/.rule-studio/providers.json`（工作台设置实际写入的位置）
+2. `RULE_STUDIO_USER_DATA/providers.json` / `~/.rule-studio/providers.json`
+3. 都没有 → `providers_missing` 报错，提示去「设置 → 服务商与模型」配置，并说明会退到不可信的全局兜底模型
+
+核对脚本：`dev-examples/xspec-clarify-check/check-providers.ts`（实测解析到 bianfeng/deepseek-v4.1-flash-official）。
 
 ## 四、测试索引
 

@@ -351,3 +351,13 @@ describe("导出落盘（exportWorkspaceToFile）", () => {
     expect(entries.map((e) => e.path).sort()).toEqual(["documents/hangzhou/document.json", "workspace.json"]);
   });
 });
+
+describe("/workspaces 页面入口", () => {
+  it("顶栏有服务商与模型设置入口（与工作台一致）", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const html = workspacesHtml();
+    expect(html).toContain('href="/settings"');
+    expect(html).toContain("服务商与模型");
+    expect(html).toContain('href="/workbench"');
+  });
+});

@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { dirname } from "node:path";
 
 import { createChatClient, resolveChatModel } from "../../../../packages/studio-runtime/src/assistant/llm-client.ts";
+import { PROVIDERS_PATH } from "../../../../packages/studio-runtime/src/generate/providers.ts";
 import type { ChatClient, ChatMessage } from "../../../../packages/studio-runtime/src/assistant/runtime.ts";
 import { providersPath } from "../providers-store.ts";
 import { homedir } from "node:os";
@@ -328,28 +329,46 @@ export function renderAtomFiles(
 /* ---------- 对外主流程 ---------- */
 
 /**
- * 找 providers.json。
+ * 找 providers.json（与工作台同一套优先级，绝不静默落进全局兜底模型）。
  *
- * providers 是用户级配置（API key 属于人，不属于某个知识库），但「用户级」有两个落点：
- * - 工作台/浏览器形态：`RULE_STUDIO_USER_DATA` 或 `~/.rule-studio/providers.json`
- * - 打包 exe 形态：exe 会把 RULE_STUDIO_USER_DATA 指到 `<LocalAppData>/RuleStudio/xspec`，
- *   那目录首次运行时没有 providers.json
- * 只查第一个落点会静默掉进全局兜底模型（实测跑成 glm-5.3-flash 却"成功"返回），
- * 所以按顺序找第一个存在的；都没有才交给解析器去报「未配置」。
+ * 顺序：
+ * 1. <库根>/.rule-studio/providers.json —— 设置页/工作台实际用的位置，必须先认；
+ * 2. 用户级 RULE_STUDIO_USER_DATA/providers.json 或 ~/.rule-studio/providers.json；
+ * 3. 都没有 → 返回 undefined，由 requireProvidersFile 明确报错。
+ *
+ * 踩过的坑：只查用户级落点，库里明明配了 bianfeng，解析却跑成了 ~/.pi/agent/models.json 的
+ * glm-5.3-flash 并「成功」返回。所以没找到配置时不允许继续往下走。
  */
 export function resolveProvidersFile(root: string): { file: string | undefined; warning?: string } {
-  const primary = providersPath(root);
-  if (exists(primary)) return { file: primary };
+  const inKb = join(root, PROVIDERS_PATH);
+  if (exists(inKb)) return { file: inKb };
+  const userLevel = providersPath(root);
+  if (exists(userLevel)) return { file: userLevel };
   const legacy = join(homedir(), ".rule-studio", "providers.json");
-  if (exists(legacy)) {
+  if (exists(legacy) && legacy !== userLevel) {
     return {
       file: legacy,
-      warning: `工作台用户目录没有 providers.json，已沿用 ${legacy}（如需独立配置，在设置页保存一次即可）`,
+      warning: `没有找到 ${PROVIDERS_PATH}，已沿用 ${legacy}（如需独立配置，在设置页保存一次即可）`,
     };
   }
   return { file: undefined };
 }
 
+/** 没有 providers.json 时直接报错并指路设置页（不允许落进全局兜底模型） */
+export function requireProvidersFile(root: string): { file: string; warning?: string } {
+  const resolved = resolveProvidersFile(root);
+  if (!resolved.file) {
+    throw new XspecPathError(
+      "providers_missing",
+      [
+        `没有找到模型 provider 配置（已查 ${join(root, PROVIDERS_PATH)}、${providersPath(root)}）。`,
+        "请打开工作台「设置 → 服务商与模型」配置可用的 provider 后重试；",
+        "未配置时会退到 ~/.pi/agent/models.json 的全局兜底模型（例如 glm-5.3-flash），结果不可信。",
+      ].join("\n"),
+    );
+  }
+  return { file: resolved.file, ...(resolved.warning ? { warning: resolved.warning } : {}) };
+}
 export interface AnalyzeResult {
   atoms: number;
   modules: number;
@@ -425,7 +444,8 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
   const rules = readClarifyRules(clarify.root);
   const knowledge = buildKnowledgeCardsBrief(clarify.root, baselineLibName);
 
-  const providersFile = resolveProvidersFile(root);
+  // 先确认有 provider 配置：没有就直接报错，不跑在全局兜底模型上
+  const providersFile = requireProvidersFile(root);
   const resolved = options.client
     ? undefined
     : resolveChatModel(options.modelKey, { kbRoot: root, providersFile: providersFile.file });

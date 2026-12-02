@@ -19,6 +19,10 @@ ${fontLink}
   .ws-topbar a { color: #8C6C22; text-decoration: none; font-size: 13px; }
   .ws-topbar a:hover { text-decoration: underline; }
   .ws-brand { font-weight: 600; font-size: 14px; }
+  /* 顶栏右侧：与工作台一致的胶囊按钮（服务商与模型、快照、运行） */
+  .ws-nav { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ws-nav a { font-size: 12.5px; padding: 3px 10px; border: 1px solid rgba(168,132,46,.35); border-radius: 999px; }
+  .ws-nav a:hover { background: #F8F4EB; text-decoration: none; }
   .ws-brand-en { color: #938979; font-size: 11px; letter-spacing: .14em; }
   .ws-body { max-width: 1200px; margin: 0 auto; padding: 40px 56px 80px; }
   .ws-kicker { font-size: 13px; color: #A8842E; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 10px; }
@@ -103,6 +107,11 @@ ${fontLink}
   <a href="/workbench">进入工作台 →</a>
   <span class="ws-brand">规则知识库</span>
   <span class="ws-brand-en">RULE STUDIO</span>
+  <nav class="ws-nav">
+    <a href="/runs" title="AI 运行记录与产物">运行</a>
+    <a href="/snapshots" title="版本快照">快照</a>
+    <a href="/settings" title="服务商与模型">服务商与模型</a>
+  </nav>
 </header>
 <div class="ws-body">
   <div class="ws-kicker">WORKSPACES</div>

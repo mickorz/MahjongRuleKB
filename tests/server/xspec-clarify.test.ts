@@ -17,7 +17,7 @@ import {
   resolveClarifyRoot,
 } from "../../apps/web/src/xspec-intake/clarify.ts";
 import { checkXspecSource, hashXspecAssets, importXspecAssets } from "../../apps/cli/src/xspec-assets.ts";
-import { collectStages, systemPrompt } from "../../apps/web/src/xspec-intake/ai.ts";
+import { collectStages, requireProvidersFile, resolveProvidersFile, systemPrompt } from "../../apps/web/src/xspec-intake/ai.ts";
 
 let root: string;
 
@@ -219,5 +219,55 @@ describe("分析口径读工作区（不再复制）", () => {
       "knowledge",
     ]);
     expect(() => prepareClarifyBasis({ kbRoot: empty })).toThrowError(/import-xspec\.ts/);
+  });
+});
+
+describe("模型配置：优先用库里的 providers.json，不许静默落全局兜底", () => {
+  let kb: string;
+  beforeEach(() => {
+    kb = resolve(tmpdir(), `clarify-prov-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+    mkdirSync(join(kb, ".rule-studio"), { recursive: true });
+  });
+  afterEach(() => rmSync(kb, { recursive: true, force: true }));
+
+  const providers = (id: string) =>
+    JSON.stringify({ version: 1, default: `${id}/model-a`, providers: [{ id, name: id, baseUrl: "https://x/v1", apiKey: "k", models: ["model-a"], enabled: true }] });
+
+  it("库根有 providers.json 时优先用它（不再看用户级与全局兜底）", () => {
+    writeFileSync(join(kb, ".rule-studio", "providers.json"), providers("bianfeng"), "utf8");
+    const resolved = resolveProvidersFile(kb);
+    expect(resolved.file).toBe(join(kb, ".rule-studio", "providers.json"));
+    expect(resolved.warning).toBeUndefined();
+    expect(requireProvidersFile(kb).file).toBe(resolved.file);
+  });
+
+  it("库里没配置时明确报错并指路设置页，不返回全局兜底模型", () => {
+    // 用一个不可能存在用户级配置的临时 home
+    const home = join(kb, "home");
+    mkdirSync(home, { recursive: true });
+    const previous = {
+      userData: process.env.RULE_STUDIO_USER_DATA,
+      userProfile: process.env.USERPROFILE,
+      home: process.env.HOME,
+    };
+    // homedir() 在 Windows 读 USERPROFILE、在类 Unix 读 HOME：两个都指到临时目录，
+    // 才能真的模拟「哪里都没配」
+    process.env.RULE_STUDIO_USER_DATA = join(home, "userdata");
+    process.env.USERPROFILE = home;
+    process.env.HOME = home;
+    try {
+      expect(resolveProvidersFile(kb).file).toBeUndefined();
+      expect(() => requireProvidersFile(kb)).toThrowError(/没有找到模型 provider 配置/);
+      expect(() => requireProvidersFile(kb)).toThrowError(/glm-5\.3-flash/);
+    } finally {
+      for (const [key, value] of [
+        ["RULE_STUDIO_USER_DATA", previous.userData],
+        ["USERPROFILE", previous.userProfile],
+        ["HOME", previous.home],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
