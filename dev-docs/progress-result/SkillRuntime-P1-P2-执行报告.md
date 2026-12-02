@@ -41,21 +41,30 @@
 
 ## 三之二、intake AI 分析口径接入（2026-12-02 追加）
 
-`/intake` 第 2 步的 AI 拆解原先用仓库内置提示词，既没读目标工程的技能，也没给模型看基线已有卡片。
-现改为（实现 `apps/web/src/xspec-intake/clarify.ts` + `ai.ts`）：
+`/intake` 第 2 步的 AI 拆解原先用仓库内置提示词。现在口径（技能 + 差异规则 + 知识库）**住在工作区里**：
+新建工作区时从 `xc-spec-clarify` 导入一次，之后分析只读工作区，`xtemp` 也生成在库内。
 
-| 项 | 来源 | 上限 |
+| 项 | 工作区位置 | 上限 |
 | --- | --- | --- |
-| 执行技能 | `<目标工程>/.opencode/skills/<step>/SKILL.md`（`2-diff-atom-skill`） | 8KB，去 front matter |
-| 差异口径 | `<目标工程>/.opencode/skills/xspec-structure-diff/references/rules.md` | 6KB |
-| 基线已有卡片 | `<目标工程>/knowledge/<基线链>` 的 `#### ID 名称` | 6KB / 每库 40 条 |
+| 执行技能 | `.opencode/skills/**/SKILL.md`（第 2 步用 `2-diff-atom-skill`） | 8KB，去 front matter |
+| 差异口径 | `.opencode/skills/xspec-structure-diff/references/rules.md` | 6KB |
+| 基线已有卡片 | `knowledge/<基线链>` 的 `#### ID 名称` | 6KB / 每库 40 条 |
+| 工作产物 | `xtemp/<玩法>/{source,diff}/…` | — |
 
-- **口径源只读 + 每次运行复制快照**：源工程（默认 `E:/WorkProjects/xc-spec-clarify`，可用工作区配置 `.rule-studio/xspec-clarify.json` 的 `source_root` / `XSPEC_PROJECT_ROOT` / `RULE_STUDIO_CLARIFY_ROOT` 指定）按内容哈希复制到 `<工作区>/.rule-studio/xspec-snapshot/xc-spec-clarify-<hash>/`，之后所有读取都走快照；源工程不写入任何文件。
-- 快照复用与轮换：哈希未变直接复用（不重复复制）；变了生成新目录并保留最近 3 份；先写临时目录再 rename，避免半套快照。未设置 `RULE_STUDIO_WORKSPACE` 时快照落系统临时目录。
-- 任一项缺失都降级为内置提示词并写 `warnings`（不假装已按技能执行）；`AnalyzeResult.basis` 回传实际使用的技能、rules 字数、卡片数，服务端日志同时打印。
-- 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**，防止外部文档改掉输出契约。
-- 真实工程实测：技能 891 字 / rules 1759 字 / 基线卡片 80 条 / 提示词约 4.9KB。
-- 测试：`tests/server/xspec-clarify.test.ts`（10 条）；快速核对脚本 `dev-examples/xspec-clarify-check/check.ts`。
+导入命令（工作区创建时）：
+
+```bash
+node apps/cli/src/init-workspace.ts --from <旧仓库> --to <工作区> --xspec-source E:\WorkProjects\xc-spec-clarify
+node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spec-clarify [--force]
+```
+
+- 导入把 `.opencode/skills` 与 `knowledge` 复制进工作区，文本统一 CRLF→LF；已存在的目录默认跳过，`--force` 才覆盖（避免冲掉工作区里改过的知识库）。
+- 导入写 `.rule-studio/xspec-source.json`：来源、时间、内容哈希；分析前再算一次哈希，只用于说明「这次用的是哪一版口径」。
+- 口径资产定义与哈希只有一份实现：`packages/xspec-assets`，导入端与分析端共用，日志哈希可对账。
+- 工作区缺口径资产时，分析直接报错并指路导入命令（不降级、不假装已按技能执行）。
+- 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**。
+- 真实核对（`dev-examples/xspec-clarify-check/real-workspace.ts`）：导入 39 文件、hash 一致；技能 865 字 / 阶段 10 个 / 提示词约 5.0KB。
+- 测试：`tests/server/xspec-clarify.test.ts`（17 条）、`tests/packages/xspec-assets.test.ts`（3 条）。
 
 ## 四、测试索引
 
@@ -68,7 +77,7 @@
 | 内置 Skill 与工具对齐 | `tests/server/builtin-skills.test.ts` |
 | 工作区工具 | `tests/server/workspace-tools.test.ts` |
 | 运行事件 / `/runs` / 产物预览 | `tests/server/runs.test.ts` |
-| intake 分析口径（技能/知识） | `tests/server/xspec-clarify.test.ts` |
+| intake 分析口径（工作区资产/哈希） | `tests/server/xspec-clarify.test.ts`、`tests/packages/xspec-assets.test.ts` |
 | 外部 CLI 适配 | `tests/server/agent-cli.test.ts` |
 | 文档解析（文本/结构化） | `tests/packages/document-parser.test.ts` |
 | 文档解析（Office/PDF） | `tests/packages/document-parser-office.test.ts` |

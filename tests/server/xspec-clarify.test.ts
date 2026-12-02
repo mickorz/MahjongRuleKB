@@ -1,5 +1,5 @@
 // intake AI 分析口径验收：技能来自目标工程 .opencode/skills，知识来自目标工程 knowledge/
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,13 +9,14 @@ import {
   findClarifySkill,
   listClarifySkills,
   loadClarifySkill,
+  missingClarifyAssets,
   parseSkillDoc,
   prepareClarifyBasis,
   readClarifyConfig,
   readClarifyRules,
   resolveClarifyRoot,
-  writeClarifyConfig,
 } from "../../apps/web/src/xspec-intake/clarify.ts";
+import { checkXspecSource, hashXspecAssets, importXspecAssets } from "../../apps/cli/src/xspec-assets.ts";
 import { collectStages, systemPrompt } from "../../apps/web/src/xspec-intake/ai.ts";
 
 let root: string;
@@ -138,68 +139,85 @@ describe("提示词组装", () => {
     ]);
   });
 });
-describe("工作区快照：每次分析都复制，源只读", () => {
+describe("资产导入工作区（新建工作区时执行一次）", () => {
   let kb: string;
   beforeEach(() => {
     kb = resolve(tmpdir(), `clarify-kb-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
     mkdirSync(kb, { recursive: true });
   });
   afterEach(() => rmSync(kb, { recursive: true, force: true }));
-  const sourceMtime = () => statSync(join(root, "knowledge/杭州麻将/index.md")).mtimeMs;
 
-  it("首次复制到工作区，第二次同哈希复用，源工程不被写入", () => {
-    const before = sourceMtime();
-    const first = prepareClarifyBasis({ kbRoot: kb, sourceRoot: root });
-    expect(first.copied).toBe(true);
-    expect(first.root.startsWith(join(kb, ".rule-studio", "xspec-snapshot"))).toBe(true);
-    expect(existsSync(join(first.root, ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md"))).toBe(true);
-    expect(existsSync(join(first.root, "knowledge/杭州麻将/ST-003-定庄.md"))).toBe(true);
-    // 源工程没有多出任何快照目录
+  it("技能与知识库复制进工作区，来源与哈希记在工作区里", () => {
+    const result = importXspecAssets({ from: root, to: kb });
+    expect(result.copied).toEqual([".opencode/skills", "knowledge"]);
+    expect(existsSync(join(kb, ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md"))).toBe(true);
+    expect(existsSync(join(kb, "knowledge/杭州麻将/ST-003-定庄.md"))).toBe(true);
+    expect(existsSync(join(kb, ".rule-studio/xspec-source.json"))).toBe(true);
+    expect(readClarifyConfig(kb).source_root).toBe(resolve(root));
+    // 源工程不被写入
     expect(existsSync(join(root, ".rule-studio"))).toBe(false);
-    expect(sourceMtime()).toBe(before);
-
-    const second = prepareClarifyBasis({ kbRoot: kb, sourceRoot: root });
-    expect(second.copied).toBe(false);
-    expect(second.root).toBe(first.root);
-    expect(second.contentHash).toBe(first.contentHash);
+    expect(result.contentHash).toBe(hashXspecAssets(kb).contentHash);
   });
 
-  it("源内容变了 → 新哈希新目录；技能正文读的是快照", () => {
-    const first = prepareClarifyBasis({ kbRoot: kb, sourceRoot: root });
-    write(
-      ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md",
-      SKILL("2-diff-atom-skill", "拆原子点", "# 新版技能\n不许合并句子。"),
-    );
-    const second = prepareClarifyBasis({ kbRoot: kb, sourceRoot: root });
-    expect(second.copied).toBe(true);
-    expect(second.root).not.toBe(first.root);
+  it("目标已存在时默认跳过；--force 才覆盖", () => {
+    importXspecAssets({ from: root, to: kb });
+    writeFileSync(join(kb, "knowledge/杭州麻将/ST-003-定庄.md"), "# 本地改过\n", "utf8");
+    const again = importXspecAssets({ from: root, to: kb });
+    expect(again.copied).toEqual([]);
+    expect(again.skipped).toEqual([".opencode/skills", "knowledge"]);
+    expect(readFileSync(join(kb, "knowledge/杭州麻将/ST-003-定庄.md"), "utf8")).toBe("# 本地改过\n");
+
+    importXspecAssets({ from: root, to: kb, force: true });
+    expect(readFileSync(join(kb, "knowledge/杭州麻将/ST-003-定庄.md"), "utf8")).toContain("R-HZ-BANK-01");
+  });
+
+  it("文本文件复制时 CRLF 统一成 LF", () => {
+    write(".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md", SKILL("2-diff-atom-skill", "x", "# 行一\r\n行二"));
+    importXspecAssets({ from: root, to: kb });
+    const text = readFileSync(join(kb, ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md"), "utf8");
+    expect(text).not.toContain("\r\n");
+  });
+
+  it("源不完整时拒绝导入并说明缺什么", () => {
+    rmSync(join(root, "knowledge"), { recursive: true, force: true });
+    expect(checkXspecSource(root)).toEqual(["knowledge"]);
+    expect(() => importXspecAssets({ from: root, to: kb })).toThrowError(/口径源缺少：knowledge/);
+  });
+});
+
+describe("分析口径读工作区（不再复制）", () => {
+  let kb: string;
+  beforeEach(() => {
+    kb = resolve(tmpdir(), `clarify-ws-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+    mkdirSync(kb, { recursive: true });
+    importXspecAssets({ from: root, to: kb });
+  });
+  afterEach(() => rmSync(kb, { recursive: true, force: true }));
+
+  it("root 就是工作区，技能/知识库/xtemp 都在库内", () => {
+    const basis = prepareClarifyBasis({ kbRoot: kb });
+    expect(basis.root).toBe(resolve(kb));
+    expect(basis.sourceRoot).toBe(resolve(root));
+    expect(basis.files).toBeGreaterThan(0);
+    expect(loadClarifySkill(basis.root, "atoms").skill?.body).toContain("只拆句和归类");
+    expect(buildKnowledgeCardsBrief(basis.root, "杭州麻将").text).toContain("R-HZ-BANK-01 连庄");
+  });
+
+  it("工作区内容变了哈希跟着变", () => {
+    const first = prepareClarifyBasis({ kbRoot: kb });
+    writeFileSync(join(kb, ".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md"), SKILL("2-diff-atom-skill", "x", "# 改过"));
+    const second = prepareClarifyBasis({ kbRoot: kb });
     expect(second.contentHash).not.toBe(first.contentHash);
-
-    // 旧快照内容保持不变（可追溯），新快照才是最新口径
-    expect(loadClarifySkill(first.root, "atoms").skill?.body).toContain("只拆句和归类");
-    expect(loadClarifySkill(second.root, "atoms").skill?.body).toContain("不许合并句子");
   });
 
-  it("工作区配置里的 source_root 优先于环境变量与默认路径", () => {
-    const configFile = writeClarifyConfig(kb, root);
-    expect(configFile).toBe(join(kb, ".rule-studio", "xspec-clarify.json"));
-    expect(readClarifyConfig(kb)).toEqual({ source_root: resolve(root) });
-    const prepared = prepareClarifyBasis({ kbRoot: kb });
-    expect(prepared.sourceRoot).toBe(resolve(root));
-    expect(prepared.via).toBe("explicit");
-  });
-
-  it("配置指向不存在的工程时明确失败，不静默降级", () => {
-    writeClarifyConfig(kb, join(root, "nope"));
-    expect(() => prepareClarifyBasis({ kbRoot: kb })).toThrowError(/根不可用/);
-  });
-
-  it("最多保留 3 份快照", () => {
-    for (let i = 0; i < 5; i += 1) {
-      write(".opencode/skills/xspec-structure-diff/2-diff-atom-skill/SKILL.md", SKILL("2-diff-atom-skill", "x", `# 版本 ${i}`));
-      prepareClarifyBasis({ kbRoot: kb, sourceRoot: root });
-    }
-    const dirs = readdirSync(join(kb, ".rule-studio", "xspec-snapshot")).filter((name) => name.startsWith("xc-spec-clarify-"));
-    expect(dirs.length).toBeLessThanOrEqual(3);
+  it("工作区缺资产时明确报错并指路导入命令", () => {
+    const empty = join(kb, "empty");
+    mkdirSync(empty, { recursive: true });
+    expect(missingClarifyAssets(empty)).toEqual([
+      ".opencode/skills",
+      ".opencode/skills/xspec-structure-diff/references/rules.md",
+      "knowledge",
+    ]);
+    expect(() => prepareClarifyBasis({ kbRoot: empty })).toThrowError(/import-xspec\.ts/);
   });
 });

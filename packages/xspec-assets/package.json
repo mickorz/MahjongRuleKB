@@ -1,0 +1,14 @@
+{
+  "name": "@mahjong-kb/xspec-assets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "口径资产定义（技能 / rules.md / 知识库）与内容哈希；导入与分析共用同一套口径",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

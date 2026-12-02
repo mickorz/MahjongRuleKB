@@ -6,11 +6,15 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { checkXspecSource, importXspecAssets } from "./xspec-assets.ts";
+
 interface Args {
   from: string;
   to: string;
   name?: string;
   force: boolean;
+  /** 可选：xc-spec-clarify 根，给了就把技能与知识库一起导入工作区 */
+  xspecSource?: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -24,7 +28,14 @@ function parseArgs(argv: string[]): Args {
     console.error("用法：node apps/cli/src/init-workspace.ts --from <旧仓库根> --to <工作区目录> [--name <名称>] [--force]");
     process.exit(1);
   }
-  return { from: resolve(from), to: resolve(to), name: get("--name"), force: argv.includes("--force") };
+  const xspecSource = get("--xspec-source");
+  return {
+    from: resolve(from),
+    to: resolve(to),
+    name: get("--name"),
+    force: argv.includes("--force"),
+    ...(xspecSource ? { xspecSource: resolve(xspecSource) } : {}),
+  };
 }
 
 /** 递归统计文件数（对账用） */

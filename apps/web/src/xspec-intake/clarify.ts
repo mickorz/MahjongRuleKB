@@ -5,15 +5,16 @@
 // 这里需要宽容读取外部工程既有文件，不能因为名字风格不同就拒收。
 //
 // 边界：
-// - 口径源工程**只读**：每次分析前按内容哈希复制成快照，之后所有读取都走快照；
-// - 快照落在工作区 `.rule-studio/xspec-snapshot/`（没有工作区时落系统临时目录），绝不写口径源；
+// - 技能与知识库**住在工作区里**（新建工作区时由 `apps/cli/src/xspec-assets.ts` 从口径源复制一次），
+//   分析时直接读工作区，不再每次从外部工程复制；
+// - 内容哈希只用于「这次用的是哪一版口径」的可观测性，不做缓存/快照轮换；
 // - 技能正文与知识卡片摘要都有长度上限，超限截断并记录；
 // - 找不到技能/知识库时给出明确错误或降级说明，不伪造「已按技能执行」。
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { hashXspecAssets, missingXspecAssets } from "../../../../packages/xspec-assets/src/index.ts";
 import { resolveBaselineChain, scanKnowledge } from "./knowledge.ts";
 import { resolveInside, XspecPathError } from "./paths.ts";
 
@@ -21,10 +22,10 @@ import { resolveInside, XspecPathError } from "./paths.ts";
 export const DEFAULT_CLARIFY_ROOT = "E:\\WorkProjects\\xc-spec-clarify";
 
 export const CLARIFY_SKILLS_DIR = ".opencode/skills";
-/** 工作区里的口径源配置（相对工作区根） */
-export const CLARIFY_CONFIG_PATH = ".rule-studio/xspec-clarify.json";
-/** 快照目录（相对工作区根） */
-export const CLARIFY_SNAPSHOT_DIR = ".rule-studio/xspec-snapshot";
+/** 工作区里的口径来源记录（导入时写入，只作追溯，不参与读取） */
+export const CLARIFY_CONFIG_PATH = ".rule-studio/xspec-source.json";
+/** 知识库目录（相对工作区根） */
+export const CLARIFY_KNOWLEDGE_DIR = "knowledge";
 const SKILL_FILE = "SKILL.md";
 const MAX_SKILL_CHARS = 8_000;
 const MAX_RULES_CHARS = 6_000;
@@ -220,137 +221,66 @@ export function buildKnowledgeCardsBrief(
   return { text, warnings };
 }
 
-/* ---------------- 工作区快照：每次分析都把口径源复制进工作区 ---------------- */
-
-/** 每次运行都要用到的东西：技能 + 差异口径 + 知识库 Markdown */
-const SNAPSHOT_SPECS: Array<{ from: string; match?: RegExp }> = [
-  { from: CLARIFY_SKILLS_DIR, match: /SKILL\.md$/i },
-  { from: `${CLARIFY_SKILLS_DIR}/xspec-structure-diff/references/rules.md` },
-  { from: "knowledge", match: /\.md$/i },
-];
+/* ---------------- 工作区内的口径资产（技能 + 知识库） ---------------- */
 
 export interface ClarifyConfig {
-  /** 口径源工程根（绝对路径） */
+  /** 导入时的口径来源工程（只作追溯） */
   source_root?: string;
+  imported_at?: string;
 }
 
-/** 读工作区里的口径源配置；读坏/字段缺失当作没配 */
+/** 读工作区的口径来源记录；读坏当作没配 */
 export function readClarifyConfig(kbRoot: string): ClarifyConfig {
   const file = join(resolve(kbRoot), CLARIFY_CONFIG_PATH);
   if (!existsSync(file)) return {};
   try {
     const value = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-    return typeof value.source_root === "string" ? { source_root: value.source_root } : {};
+    return {
+      ...(typeof value.source_root === "string" ? { source_root: value.source_root } : {}),
+      ...(typeof value.imported_at === "string" ? { imported_at: value.imported_at } : {}),
+    };
   } catch {
     return {};
   }
 }
 
-function sha256(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+/** 工作区里是否具备 intake 分析所需的口径（缺什么要能说清楚） */
+export function missingClarifyAssets(root: string): string[] {
+  return missingXspecAssets(root);
 }
 
-/** 列出需要快照的文件（相对口径源根），排序后稳定 */
-function snapshotFiles(sourceRoot: string): string[] {
-  const out: string[] = [];
-  for (const spec of SNAPSHOT_SPECS) {
-    const abs = join(sourceRoot, spec.from);
-    if (!existsSync(abs)) continue;
-    if (statSync(abs).isFile()) {
-      out.push(spec.from);
-      continue;
-    }
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-        const child = join(dir, entry.name);
-        if (entry.isDirectory()) walk(child);
-        else if (entry.isFile() && (!spec.match || spec.match.test(entry.name))) {
-          out.push(relative(sourceRoot, child).split("\\").join("/"));
-        }
-      }
-    };
-    walk(abs);
-  }
-  return [...new Set(out)].sort();
-}
-
-export interface ClarifySnapshot {
-  /** 快照根（后续所有读取都走这里） */
+export interface ClarifyBasis {
+  /** 工作区根：技能、知识库、xtemp 都在它下面 */
   root: string;
-  /** 口径源工程根（只在快照时读一次） */
-  sourceRoot: string;
+  /** 口径内容哈希（技能 + rules.md + 知识库 Markdown） */
   contentHash: string;
-  /** 本次是否重新复制（哈希未变则复用旧快照） */
-  copied: boolean;
   files: number;
+  /** 导入时记录的口径来源（只作追溯） */
+  sourceRoot?: string;
+  importedAt?: string;
 }
+
 
 /**
- * 复制口径源为工作区快照：
- * - 哈希覆盖全部将要读取的文件内容；源变了就换新目录，不覆盖旧快照；
- * - 先写临时目录再 rename，避免读到半套快照；
- * - 最多保留 3 份，最早的自查后清理。
+ * 准备本次分析要读的口径：直接用工作区里的技能与知识库（新建工作区时已导入）。
+ * 缺资产时抛出明确错误并指路导入命令，不让分析跑在没有口径的提示词上。
  */
-export function syncClarifySnapshot(input: { sourceRoot: string; snapshotBase: string }): ClarifySnapshot {
-  const sourceRoot = resolve(input.sourceRoot);
-  if (!looksLikeClarifyRoot(sourceRoot)) {
-    throw new XspecPathError("clarify_root_invalid", `口径源不是 xc-spec-clarify 工程：${sourceRoot}`);
+export function prepareClarifyBasis(input: { kbRoot: string }): ClarifyBasis {
+  const root = resolve(input.kbRoot);
+  const missing = missingXspecAssets(root);
+  if (missing.length > 0) {
+    throw new XspecPathError(
+      "clarify_assets_missing",
+      `工作区缺少 intake 口径资产：${missing.join("、")}。用 node apps/cli/src/import-xspec.ts --to <工作区> --from <xc-spec-clarify 根> 导入。`,
+    );
   }
-  const files = snapshotFiles(sourceRoot);
-  if (files.length === 0) {
-    throw new XspecPathError("clarify_snapshot_empty", `口径源里没有可快照的文件：${sourceRoot}`);
-  }
-
-  const hash = sha256(files.map((rel) => `${rel}\n${readFileSync(join(sourceRoot, rel), "utf8")}`).join("\n\u0000\n"));
-  const base = resolve(input.snapshotBase);
-  const target = join(base, `xc-spec-clarify-${hash.slice(0, 16)}`);
-  if (existsSync(target)) return { root: target, sourceRoot, contentHash: hash, copied: false, files: files.length };
-
-  mkdirSync(base, { recursive: true });
-  const staging = `${target}.tmp-${process.pid}`;
-  rmSync(staging, { recursive: true, force: true });
-  for (const rel of files) {
-    const to = join(staging, rel);
-    mkdirSync(resolve(to, ".."), { recursive: true });
-    writeFileSync(to, readFileSync(join(sourceRoot, rel)));
-  }
-  renameSync(staging, target);
-
-  const kept = readdirSync(base)
-    .filter((name) => name.startsWith("xc-spec-clarify-") && !name.includes(".tmp-"))
-    .sort();
-  for (const name of kept.slice(0, Math.max(0, kept.length - 3))) {
-    rmSync(join(base, name), { recursive: true, force: true });
-  }
-  return { root: target, sourceRoot, contentHash: hash, copied: true, files: files.length };
-}
-
-/** 快照父目录：优先工作区；没有工作区时用系统临时目录（绝不写口径源工程） */
-export function clarifySnapshotBase(kbRoot?: string): string {
-  return kbRoot ? join(resolve(kbRoot), CLARIFY_SNAPSHOT_DIR) : join(tmpdir(), "rule-studio-xspec-snapshot");
-}
-
-/**
- * 准备本次分析要读的口径：解析源 → 同步快照 → 返回快照根。
- * 第二步是固定流程，每次都调用它；源没变就是一次性哈希比对（不重复复制）。
- */
-export function prepareClarifyBasis(input: { kbRoot?: string; sourceRoot?: string }): ClarifySnapshot & {
-  via: ClarifyRootResult["via"];
-  snapshotBase: string;
-} {
-  const config = input.kbRoot ? readClarifyConfig(input.kbRoot) : {};
-  const resolved = resolveClarifyRoot(input.sourceRoot ?? config.source_root);
-  const snapshotBase = clarifySnapshotBase(input.kbRoot);
-  const snapshot = syncClarifySnapshot({ sourceRoot: resolved.root, snapshotBase });
-  return { ...snapshot, via: resolved.via, snapshotBase };
-}
-
-/** 把当前口径快照写进工作区配置，便于下次直接复用（不覆盖已有的 source_root） */
-export function writeClarifyConfig(kbRoot: string, sourceRoot: string): string {
-  const file = join(resolve(kbRoot), CLARIFY_CONFIG_PATH);
-  mkdirSync(resolve(file, ".."), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ source_root: resolve(sourceRoot) }, null, 2)}
-`, "utf8");
-  return file;
+  const config = readClarifyConfig(root);
+  const { contentHash, files } = hashXspecAssets(root);
+  return {
+    root,
+    contentHash,
+    files: files.length,
+    ...(config.source_root ? { sourceRoot: config.source_root } : {}),
+    ...(config.imported_at ? { importedAt: config.imported_at } : {}),
+  };
 }

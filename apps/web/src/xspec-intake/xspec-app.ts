@@ -465,16 +465,8 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
     const overwrite = body.overwrite === true;
     try {
       const started = Date.now();
-      // 口径源 = 本工程（xspec flavor 下它就是目标工程）；快照落工作区（未配工作区时落系统临时目录）
-      const workspaceRoot = process.env.RULE_STUDIO_WORKSPACE?.trim() || undefined;
-      const result = await analyzeWithModel({
-        root,
-        game,
-        clarifyRoot: root,
-        ...(workspaceRoot ? { workspaceRoot } : {}),
-        ...(modelKey ? { modelKey } : {}),
-        overwrite,
-      });
+      // 技能与知识库住在当前库里（root 就是库根），分析只读它，不再从外部工程复制
+      const result = await analyzeWithModel({ root, game, workspaceRoot: root, ...(modelKey ? { modelKey } : {}), overwrite });
       console.log(
         `[xspec] AI 拆解完成：${result.atoms} 条原子点 / ${result.modules} 个模块稿 / ${result.questions} 个问题` +
           `（${result.chunks} 段，${result.model}，${((Date.now() - started) / 1000).toFixed(1)}s）`,
@@ -484,8 +476,8 @@ async function handlePost(req: IncomingMessage, res: ServerResponse, url: URL, r
           ` / rules ${result.basis.rulesChars} 字 / 基座卡片 ${result.basis.knowledgeCards} 条`,
       );
       console.log(
-        `[xspec] 口径快照：${result.basis.copied ? "新复制" : "复用"} ${result.basis.files} 个文件 → ${result.basis.root}` +
-          `（源 ${result.basis.sourceRoot}，hash ${result.basis.contentHash.slice(0, 8)}）`,
+        `[xspec] 口径资产：${result.basis.files} 个文件 · hash ${result.basis.contentHash.slice(0, 8)} · 库根 ${result.basis.root}` +
+          `${result.basis.sourceRoot ? `（导入自 ${result.basis.sourceRoot}）` : ""}`,
       );
       return json(res, 200, { ok: true, ...result });
     } catch (e) {

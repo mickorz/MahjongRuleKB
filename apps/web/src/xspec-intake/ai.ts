@@ -361,12 +361,12 @@ export interface AnalyzeResult {
   problems: string[];
   /** 本次分析实际使用的口径来源（便于界面与日志核对） */
   basis: {
-    /** 本次实际读取的快照目录 */
+    /** 工作区根：技能、知识库、xtemp 都在这里 */
     root: string;
-    /** 口径源工程根（只在快照时读取） */
-    sourceRoot: string;
+    /** 导入时记录的口径来源（只作追溯） */
+    sourceRoot?: string;
+    importedAt?: string;
     contentHash: string;
-    copied: boolean;
     files: number;
     skill: string;
     skillPath?: string;
@@ -382,9 +382,7 @@ export interface AnalyzeOptions {
   modelKey?: string;
   /** 覆盖已有产物（默认拒绝，避免手改的 atoms.md 被冲掉） */
   overwrite?: boolean;
-  /** 口径源工程根（默认取工作区配置 .rule-studio/xspec-clarify.json，再退环境变量/内置默认） */
-  clarifyRoot?: string;
-  /** 工作区根：口径快照落在它的 .rule-studio/xspec-snapshot/ 下（不给则落系统临时目录） */
+  /** 工作区根：技能与知识库、xtemp 都在这里；缺省用 root */
   workspaceRoot?: string;
   /** 测试注入：给了就不去解析 providers.json */
   client?: ChatClient;
@@ -422,10 +420,7 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
 
   // 口径来源：每次分析都把 xc-spec-clarify 的技能 / rules.md / 知识库快照到工作区，
   // 之后只读快照（源工程只读、不写）；任何一项取不到都降级为内置提示词并写 warning。
-  const clarify = prepareClarifyBasis({
-    ...(options.workspaceRoot ? { kbRoot: options.workspaceRoot } : {}),
-    ...(options.clarifyRoot ? { sourceRoot: options.clarifyRoot } : {}),
-  });
+  const clarify = prepareClarifyBasis({ kbRoot: options.workspaceRoot ?? root });
   const loadedSkill = loadClarifySkill(clarify.root, "atoms");
   const rules = readClarifyRules(clarify.root);
   const knowledge = buildKnowledgeCardsBrief(clarify.root, baselineLibName);
@@ -529,9 +524,9 @@ export async function analyzeWithModel(options: AnalyzeOptions): Promise<Analyze
     problems,
     basis: {
       root: clarify.root,
-      sourceRoot: clarify.sourceRoot,
+      ...(clarify.sourceRoot ? { sourceRoot: clarify.sourceRoot } : {}),
+      ...(clarify.importedAt ? { importedAt: clarify.importedAt } : {}),
       contentHash: clarify.contentHash,
-      copied: clarify.copied,
       files: clarify.files,
       skill: loadedSkill.skill?.name ?? "(内置提示词)",
       ...(loadedSkill.skill ? { skillPath: loadedSkill.skill.path } : {}),

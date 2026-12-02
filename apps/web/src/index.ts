@@ -17,10 +17,15 @@ const port = Number(process.env.PORT ?? 4273);
 const flavor = (process.env.RULE_STUDIO_FLAVOR ?? "mahjong").toLowerCase();
 
 if (flavor === "xspec") {
-  // 项目根：XSPEC_PROJECT_ROOT 显式指定，否则从 cwd 向上发现（exe 形态由 bun-entry 传入）
+  // 库根：优先 RULE_STUDIO_WORKSPACE（技能与知识库已随工作区创建时导入），
+  // 否则退回 XSPEC_PROJECT_ROOT / cwd 向上发现（兼容旧用法）
+  const workspaceRoot = process.env.RULE_STUDIO_WORKSPACE?.trim();
   let projectRoot: string;
   try {
-    projectRoot = discoverProjectRoot({ explicit: process.env.XSPEC_PROJECT_ROOT, from: process.cwd() }).root;
+    projectRoot = discoverProjectRoot({
+      explicit: workspaceRoot || process.env.XSPEC_PROJECT_ROOT,
+      from: process.cwd(),
+    }).root;
   } catch (e) {
     console.error(`[xspec] ${e instanceof XspecPathError ? e.message : String(e)}`);
     process.exit(2);
@@ -29,7 +34,7 @@ if (flavor === "xspec") {
   server.listen(port, "127.0.0.1", () => {
     console.error(`[xspec] 差异结构化工作台：http://127.0.0.1:${port}/`);
     console.error(`[xspec] 项目根：${projectRoot}`);
-    console.error(`[xspec] 知识库：${join(projectRoot, "knowledge")}（直接读写，不做副本）`);
+    console.error(`[xspec] 知识库：${join(projectRoot, "knowledge")}（技能 skill 与知识库都在库内，xtemp 也写在库内）`);
   });
 } else {
   // 工作区根：RULE_STUDIO_KB（旧名兼容）> RULE_STUDIO_WORKSPACE > cwd 含 workspace.json > 报错退出
