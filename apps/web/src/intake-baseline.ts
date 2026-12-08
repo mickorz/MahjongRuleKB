@@ -104,10 +104,19 @@ export function baselineOptions(kbRoot: string): BaselineCandidates {
     full: lib.full,
     ...(lib.basePath ? { basePath: lib.basePath } : {}),
   });
+  // 只把「真的知识库」当候选：knowledge/<目录>/index.md 存在才算。
+  // 其他目录（如规则检查、草稿）不是知识库，静默忽略，不报「缺少 index.md」干扰判定。
+  const isLibrary = (lib: KnowledgeLibrary): boolean => existsSync(join(root, KNOWLEDGE_DIR, lib.name, "index.md"));
+  const usable = (lib: KnowledgeLibrary): boolean => isLibrary(lib) && !lib.problems.includes("缺少 index.md");
   // 全文基线排在前面：默认推荐通常就是它
-  const options = [...candidates.full.map(toOption), ...candidates.variants.map(toOption)];
-  const rejectedProblems = candidates.rejected.map((item) => `${item.name}：${item.reasons.join("；")}`);
-  return { options, problems: [...scan.problems, ...rejectedProblems], ready: options.length > 0 };
+  const options = [...candidates.full.filter(usable).map(toOption), ...candidates.variants.filter(usable).map(toOption)];
+  const known = new Set(options.map((option) => option.name));
+  // 只报与真实候选相关的问题；无 index.md 的目录已经在上一步排除了
+  const rejectedProblems = candidates.rejected
+    .filter((item) => known.has(item.name))
+    .map((item) => `${item.name}：${item.reasons.join("；")}`);
+  const scanProblems = scan.problems.filter((problem) => !/缺少 index\.md|没有任何知识库/.test(problem));
+  return { options, problems: [...scanProblems, ...rejectedProblems], ready: options.length > 0 };
 }
 
 function readOptional(root: string, logical: string, maxChars: number): string {

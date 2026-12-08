@@ -61,6 +61,14 @@ describe("候选基线", () => {
     expect(options[1]!.basePath).toBe("knowledge/通用基座/");
   });
 
+  it("knowledge 下没有 index.md 的目录不算知识库，也不报问题", () => {
+    write("knowledge/规则检查/ST-001-对局开始.md", "# 规则检查用的草稿\n");
+    write("knowledge/规则检查/check.md", "草稿\n");
+    const { options, problems } = baselineOptions(kb);
+    expect(options.map((o) => o.name)).toEqual(["通用基座", "杭州麻将"]);
+    expect(problems.join()).not.toMatch(/规则检查|缺少 index.md/);
+  });
+
   it("没有 knowledge/ 时明确说缺什么", () => {
     rmSync(join(kb, "knowledge"), { recursive: true, force: true });
     const result = baselineOptions(kb);
