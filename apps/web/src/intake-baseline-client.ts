@@ -1,0 +1,141 @@
+// 第 1 步里的「判定基线」客户端脚本（独立静态资源，避免塞进页面模板的转义地狱）
+//
+// 为什么单独一个文件：这段逻辑要操作 DOM + 调多个接口，塞进 intake.ts 的模板字符串会
+// 被两层转义绞杀（之前试过一次，生成的 JS 直接语法错误）。这里用单引号字符串导出，
+// 由 /intake-baseline.js 直接以 text/javascript 发出，页面只留一个占位容器 + script 标签。
+//
+// 命名空间：只在 window.__kbBaseline 下挂方法，不污染全局。
+export const BASELINE_CLIENT_JS = `
+(function () {
+  'use strict';
+  var host = document.getElementById('baseline-panel');
+  if (!host) return;
+
+  function toast(text) {
+    var node = document.getElementById('toast');
+    if (!node) return;
+    node.textContent = text;
+    node.classList.add('show');
+    setTimeout(function () { node.classList.remove('show'); }, 2600);
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-rule-studio': '1' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
+    });
+  }
+
+  function el(id) { return document.getElementById(id); }
+
+  function selectedDoc() {
+    var radio = document.querySelector('input[name="doc"]:checked');
+    if (radio) return radio.value;
+    var first = document.querySelector('#sources .item .n');
+    return first ? first.textContent.trim() : '';
+  }
+
+  var recommendedPath = null;
+  var optionsBox = el('baseline-options');
+  var assetsBox = el('baseline-assets');
+  var resultBox = el('baseline-result');
+
+  function renderOptions(data) {
+    if (!data || !data.ready) {
+      var why = (data && data.problems && data.problems.length) ? data.problems.join('；') : 'knowledge/ 缺 index.md';
+      assetsBox.innerHTML = '<p class="empty">还没有可用的知识库：' + why +
+        ' <button class="btn" id="import-assets" type="button" style="padding:4px 10px;font-size:12px">从 xc-spec-clarify 拷一份进来</button></p>';
+      var btn = el('import-assets');
+      if (btn) btn.addEventListener('click', function () {
+        btn.disabled = true;
+        post('/api/intake/knowledge-import', {}).then(function (res) {
+          btn.disabled = false;
+          if (!res.ok) { toast('拷贝失败：' + (res.data.message || res.data.error)); return; }
+          toast('已拷入 knowledge/ 与 .opencode/skills，正在刷新…');
+          setTimeout(function () { location.reload(); }, 600);
+        }).catch(function (e) { btn.disabled = false; toast('拷贝失败：' + e.message); });
+      });
+      optionsBox.innerHTML = '';
+      return;
+    }
+    assetsBox.innerHTML = (data.assets && (!data.assets.skill || !data.assets.rules))
+      ? '<p class="empty">缺少技能或差异口径：模型会退化到内置要点判定</p>'
+      : '';
+    var rows = data.options.map(function (option) {
+      var kind = option.full ? '全文基线' : '差异库' + (option.basePath ? '（叠加在 ' + option.basePath + '/）' : '');
+      return '<div>' + option.path + '/ · ' + option.title + ' · ' + kind + '</div>';
+    }).join('');
+    optionsBox.innerHTML = '<div class="item"><div class="muted" style="margin-bottom:4px">候选基线（来自 knowledge/）</div>' + rows + '</div>';
+  }
+
+  fetch('/api/intake/baseline/options')
+    .then(function (r) { return r.json(); })
+    .then(renderOptions)
+    .catch(function () { renderOptions(null); });
+
+  var runBtn = el('baseline-run');
+  if (runBtn) runBtn.addEventListener('click', function () {
+    var doc = selectedDoc();
+    if (!doc) { toast('先上传原文'); return; }
+    runBtn.disabled = true;
+    el('baseline-hint').textContent = '正在判定…';
+    post('/api/intake/baseline/recommend', { file: doc }).then(function (res) {
+      runBtn.disabled = false;
+      if (!res.ok) {
+        el('baseline-hint').textContent = '判定失败';
+        resultBox.innerHTML = '<p class="empty">' + (res.data.message || res.data.error || '判定失败') + '</p>';
+        return;
+      }
+      var d = res.data;
+      el('baseline-hint').textContent = d.model ? '模型：' + d.model : '';
+      if (!d.recommended) {
+        resultBox.innerHTML = '<p class="empty">模型没有给出可用基线：' + ((d.problems || []).join('；') || '未知原因') + '</p>';
+        return;
+      }
+      recommendedPath = d.recommended.path;
+      var rejected = (d.rejected || []).map(function (r) { return r.name + '：' + r.why; }).join('<br>');
+      resultBox.innerHTML =
+        '<div class="item"><div><b>推荐：' + d.recommended.path + '/（' + d.recommended.title + '）</b></div>' +
+        '<div style="margin-top:4px">' + (d.why || '（模型没写依据）') + '</div>' +
+        (rejected ? '<div class="muted" style="margin-top:6px">不选其它库：<br>' + rejected + '</div>' : '') +
+        '</div>';
+      el('baseline-confirm').disabled = false;
+      el('confirm-hint').textContent = '基线：' + d.recommended.path + '/';
+      var game = el('game');
+      if (game && !game.value) {
+        var slug = doc.replace(/\\.(md|txt)$/i, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+        if (/^[a-z][a-z0-9-]*$/.test(slug)) game.value = slug;
+      }
+    }).catch(function (e) {
+      runBtn.disabled = false;
+      el('baseline-hint').textContent = '判定失败';
+      toast('判定失败：' + e.message);
+    });
+  });
+
+  var confirmBtn = el('baseline-confirm');
+  if (confirmBtn) confirmBtn.addEventListener('click', function () {
+    var doc = selectedDoc();
+    var game = String(el('game').value || '').trim().toLowerCase();
+    if (!doc) { toast('先上传原文'); return; }
+    if (!/^[a-z][a-z0-9-]*$/.test(game)) { toast('玩法名只能用小写字母、数字、连字符，且字母开头'); return; }
+    if (!recommendedPath) { toast('先让模型判定基线'); return; }
+    confirmBtn.disabled = true;
+    post('/api/intake/baseline/confirm', { file: doc, game: game, baseline: recommendedPath }).then(function (res) {
+      if (!res.ok) {
+        confirmBtn.disabled = false;
+        toast('确认失败：' + (res.data.message || res.data.error));
+        return;
+      }
+      toast('已建玩法 ' + res.data.variant + '，进入拆解…');
+      setTimeout(function () { location.href = '/intake/analyze?v=' + encodeURIComponent(res.data.variant); }, 500);
+    }).catch(function (e) {
+      confirmBtn.disabled = false;
+      toast('确认失败：' + e.message);
+    });
+  });
+})();
+`;

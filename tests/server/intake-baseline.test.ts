@@ -135,3 +135,19 @@ describe("依据资产就绪检查", () => {
     expect(baselineAssetsReady(kb)).toMatchObject({ knowledge: true, skill: false, rules: false });
   });
 });
+
+describe("判定基线属于第 1 步（路由与静态脚本）", () => {
+  it("旧页面路由改成跳回第 1 步，脚本与候选接口就位", async () => {
+    // 不 import app.ts（它把整个服务装配都拉进来，单测里太重）：直接看路由表源码
+    const source = readFileSync(join(process.cwd(), "apps/web/src/app.ts"), "utf8");
+    expect(source).toContain('if (pathname === "/intake/baseline") return { kind: "intake-baseline-redirect" }');
+    expect(source).toContain('if (pathname === "/intake-baseline.js") return { kind: "intake-baseline-js" }');
+    expect(source).toContain('if (pathname === "/api/intake/baseline/options") return { kind: "intake-baseline-options" }');
+    expect(source).not.toContain("intake-baseline-page");
+
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    expect(BASELINE_CLIENT_JS).toContain("/api/intake/baseline/recommend");
+    expect(BASELINE_CLIENT_JS).toContain("/api/intake/baseline/confirm");
+    expect(BASELINE_CLIENT_JS).toContain("baseline-panel");
+  });
+});

@@ -450,6 +450,8 @@ describe("拖入需求文档新建工作区", () => {
     process.env.RULE_STUDIO_USER_DATA = userData;
     process.env.RULE_STUDIO_WORKSPACES_DIR = lib;
     process.env.RULE_STUDIO_TEMPLATE = currentKb; // 用当前库当模板
+    // 口径资产拷贝走真实 xc-spec-clarify（200+ 文件），单测里指到不存在的路径让它快速失败
+    process.env.RULE_STUDIO_CLARIFY_ROOT = join(root, "no-clarify");
     server = createWorkbenchServer({ kbRoot: currentKb, kbResolver: readConfigKbDir, workspaceStateResolver: readWorkspaceState });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -460,10 +462,11 @@ describe("拖入需求文档新建工作区", () => {
     delete process.env.RULE_STUDIO_USER_DATA;
     delete process.env.RULE_STUDIO_WORKSPACES_DIR;
     delete process.env.RULE_STUDIO_TEMPLATE;
+    delete process.env.RULE_STUDIO_CLARIFY_ROOT;
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("新建工作区 + 文档落到 rulebook/sources/<玩法>/ + 自动切换", async () => {
+  it("新建工作区 + 文档落到 rulebook/sources/<玩法>/ + 自动切换", { timeout: 20_000 }, async () => {
     const res = await fetch(`${base}/api/workspaces/from-doc`, {
       method: "POST",
       headers: {
@@ -479,6 +482,8 @@ describe("拖入需求文档新建工作区", () => {
     expect(data.workspace.name).toBe("湖州麻将差异");
     // 玩法未定：原文落在 _inbox，等「判定基线」再移进变体目录
     expect(data.relativePath).toBe("rulebook/sources/_inbox/湖州麻将差异.md");
+    // 测试环境口径源不存在：拷贝失败不应影响建库
+    expect(data.assetsError).toBeTruthy();
     const file = join(data.workspace.dir, data.relativePath);
     expect(existsSync(file)).toBe(true);
     // CRLF 归一成 LF

@@ -82,7 +82,7 @@ import {
   recommendBaseline,
   saveInboxDoc,
 } from "./intake-baseline.ts";
-import { baselineHtml } from "./intake-baseline-page.ts";
+import { BASELINE_CLIENT_JS } from "./intake-baseline-client.ts";
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
 import { intakeHtml } from "./intake.ts";
@@ -252,7 +252,9 @@ export type ApiRoute =
   | { kind: "assistant-run-events"; id: string }
   | { kind: "assistant-artifact" }
   | { kind: "intake-page"; step: string }
-  | { kind: "intake-baseline-page" }
+  | { kind: "intake-baseline-redirect" }
+  | { kind: "intake-baseline-js" }
+  | { kind: "intake-baseline-options" }
   | { kind: "intake-inbox" }
   | { kind: "intake-baseline-recommend" }
   | { kind: "intake-baseline-confirm" }
@@ -323,7 +325,9 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
   if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page", step: "" };
-  if (pathname === "/intake/baseline") return { kind: "intake-baseline-page" };
+  if (pathname === "/intake/baseline") return { kind: "intake-baseline-redirect" };
+  if (pathname === "/intake-baseline.js") return { kind: "intake-baseline-js" };
+  if (pathname === "/api/intake/baseline/options") return { kind: "intake-baseline-options" };
   if (pathname === "/api/intake/inbox") return { kind: "intake-inbox" };
   if (pathname === "/api/intake/baseline/recommend") return { kind: "intake-baseline-recommend" };
   if (pathname === "/api/intake/baseline/confirm") return { kind: "intake-baseline-confirm" };
@@ -606,30 +610,24 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
       return;
     }
-    if (route.kind === "intake-baseline-page") {
-      const localFonts = existsSync(join(fontsDir, "fonts.css"));
-      const candidates = baselineOptions(kbRoot);
-      const currentWs = listWorkspaces(workspacesEnv(kbRoot)).find((w) => w.current);
-      const assets = baselineAssetsReady(kbRoot);
-      text(
-        res,
-        200,
-        baselineHtml({
-          inbox: listInbox(kbRoot),
-          options: candidates.options,
-          problems: candidates.problems,
-          assets,
-          ...(currentWs?.name ? { workspaceName: currentWs.name } : {}),
-          ...(process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT
-            ? { sourceRoot: process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT }
-            : {}),
-          localFonts,
-        }),
-        "text/html; charset=utf-8",
-      );
+    if (route.kind === "intake-baseline-redirect") {
+      // 判定基线是第 1 步的一部分，不再单独一个页面
+      res.writeHead(303, { location: "/intake/upload" });
+      res.end();
       return;
     }
-    if (route.kind === "intake-inbox") {
+    if (route.kind === "intake-baseline-js") {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
+      res.end(BASELINE_CLIENT_JS);
+      return;
+    }
+    if (route.kind === "intake-baseline-options") {
+      const candidates = baselineOptions(kbRoot);
+      return json(res, 200, {
+        ...candidates,
+        assets: baselineAssetsReady(kbRoot),
+      });
+    }    if (route.kind === "intake-inbox") {
       return json(res, 200, { files: listInbox(kbRoot) });
     }
     if (route.kind === "intake-page") {

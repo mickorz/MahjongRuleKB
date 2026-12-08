@@ -74,16 +74,31 @@ export function intakeHtml(options: IntakePageOptions): string {
 
   const bodyByStep: Record<IntakeStep, string> = {
     upload: `
-      <div class="row" style="margin-bottom:14px">
-        <a class="btn" href="/intake/baseline" style="padding:6px 12px;text-decoration:none">下一步：判定基线 →</a>
-        <span class="muted" id="upload-hint">第 1 步只上传原文；集成哪个基线由下一步按知识库判定</span>
-      </div>
       <div class="drop" id="drop">
         <div class="big">拖拽 Markdown 到这里，或点击选择文件</div>
         <div class="small">只接受 .md，单文件不超过 5MB；不覆盖已有文件，每次导入生成新的 Change</div>
       </div>
       <input type="file" id="file" accept=".md,text/markdown" hidden />
-      <div class="list" id="sources"></div>`,
+      <div class="list" id="sources"></div>
+
+      <div id="baseline-panel">
+        <h3 class="bl-title">判定基线</h3>
+        <p class="sub">按 <code>1-diff-baseline-skill</code> 的规则，对着工作区 <code>knowledge/</code> 判一次：这份原文集成哪个基线。</p>
+        <div id="baseline-assets"></div>
+        <div id="baseline-options"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn gold" id="baseline-run" type="button">让模型判定</button>
+          <span class="muted" id="baseline-hint">候选由代码从 knowledge/ 给出，模型只在候选里挑一个</span>
+        </div>
+        <div id="baseline-result"></div>
+        <div class="row" style="margin-top:12px">
+          <label class="muted" for="game">玩法目录名</label>
+          <input id="game" type="text" placeholder="小写英文，如 tonglu" />
+          <button class="btn gold" id="baseline-confirm" type="button" disabled>确认并开始拆解 →</button>
+          <span class="muted" id="confirm-hint">先判定基线</span>
+        </div>
+      </div>
+      <script src="/intake-baseline.js" defer></script>`,
     analyze: `
       <div class="row">
         <button class="btn gold" id="analyze">开始分析</button>
@@ -233,6 +248,10 @@ ${fontLink}
     background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px; z-index: 100; pointer-events: none; }
   .toast.show { opacity: 1; }
   .empty { padding: 22px; text-align: center; color: #938979; font-size: 13px; }
+  .bl-title { margin: 22px 0 6px; font-size: 14px; }
+  #baseline-panel .sub { margin-bottom: 10px; }
+  #baseline-panel input[type=text] { padding: 6px 10px; border: 1px solid rgba(168,132,46,.4); border-radius: 7px;
+    font-size: 13px; font-family: inherit; background: #FEFCF8; color: inherit; }
   select { padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(34,29,22,.18); font-size: 13px; font-family: inherit; }
 
   @media (max-width: 720px) {

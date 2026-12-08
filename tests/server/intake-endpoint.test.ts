@@ -148,10 +148,15 @@ describe("第一步只上传：玩法与基线挪到判定基线页", () => {
         variant: "xiaoshan",
         variants: ["hangzhou", "xiaoshan"],
       });
+      // 判定基线在第 1 步页面内（不是单独一页）
+      expect(html).toContain('id="baseline-panel"');
       expect(html).toContain("判定基线");
+      expect(html).toContain("/intake-baseline.js");
+      expect(html).toContain('id="baseline-run"');
+      expect(html).toContain('id="baseline-confirm"');
+      expect(html).not.toContain('href="/intake/baseline"');
       expect(html).not.toContain('id="variant"');
       expect(html).toContain("/api/intake/inbox");
-      expect(html).toContain("/intake/baseline");
     } finally {
       rmSync(kb, { recursive: true, force: true });
     }
