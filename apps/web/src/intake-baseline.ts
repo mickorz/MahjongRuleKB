@@ -178,15 +178,19 @@ function systemPrompt(root: string): string {
 export function sanitizeWorkspaceName(raw: unknown): string | undefined {
   let name = String(raw ?? "").trim().replace(/\s+/g, " ");
   if (!name) return undefined;
+  // 去掉括号补充（「（初版）」「(V2)」这类不是名字的一部分）
+  name = name.replace(/（[^）]*）/g, "").replace(/\([^)]*\)/g, "").trim();
+  // 玩法名基本都长成「xxx麻将」：以「麻将」为界截断，后面的「差异/好友房玩法/规则」一律不要
+  const mahjongAt = name.indexOf("麻将");
+  if (mahjongAt >= 0) name = name.slice(0, mahjongAt + 2);
+  // 没有「麻将」结尾的，再把文档味尾词去掉
   name = name
-    .replace(/（[^）]*）/g, "")
-    .replace(/\([^)]*\)/g, "")
-    .replace(/(开发)?需求文档?|需求$|初版|终版|v\d+(\.\d+)*$/gi, "")
-    .trim();
+    .replace(/(开发)?需求文档?|需求|差异|改动|规则说明|规则|玩法说明|玩法|初版|终版|v\d+(\.\d+)*$/gi, "")
+    .trim()
+    .replace(/[\s\-_/]+$/g, "");
   if (!name) return undefined;
   return Array.from(name).slice(0, 20).join("").trim() || undefined;
 }
-
 /**
  * 玩法目录名清洗：玩具目录必须是 [a-z][a-z0-9-]*（服务端 createVariantSkeleton 的硬要求）。
  * 模型可能给「曲靖飞小鸡」这种中文——那就清洗成空，让界面回落到文件名推导或让人手填。
@@ -256,7 +260,7 @@ export async function recommendBaseline(
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${systemPrompt(root)}\n\n## 候选知识库（只能从这里选）\n${optionLines.join("\n")}\n\n## 输出\n只输出 JSON：{"baseline":"knowledge/<库名>","short_name":"<该库标题>","workspace_name":"<给这个工作区起的名字，≤20字，中文优先，去掉「需求/初版/文档」等字样>","game_slug":"<玩法目录名：小写英文或拼音，kebab-case，字母开头，≤20字符，如 qujing / huzhou>","why":"依据（说明是否同源、为何不选其它库，≤200字）","rejected":[{"name":"<库名>","why":"≤60字"}]}`,
+      content: `${systemPrompt(root)}\n\n## 候选知识库（只能从这里选）\n${optionLines.join("\n")}\n\n## 输出\n只输出 JSON：{"baseline":"knowledge/<库名>","short_name":"<该库标题>","workspace_name":"<给这个工作区起的名字：通常是「xxx麻将」（地名或系列名 + 麻将），不要带「差异/需求/文档/玩法/初版」等字样，≤20字>","game_slug":"<玩法目录名：小写英文或拼音，kebab-case，字母开头，≤20字符，如 qujing / huzhou>","why":"依据（说明是否同源、为何不选其它库，≤200字）","rejected":[{"name":"<库名>","why":"≤60字"}]}`,
     },
     {
       role: "user",

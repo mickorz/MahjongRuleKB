@@ -207,3 +207,26 @@ describe("删除已上传原文（第 1 步列表垃圾桶）", () => {
     }
   });
 });
+
+describe("工作区名清洗：只保留「xxx麻将」", () => {
+  it("去掉差异/需求/玩法等尾缀", async () => {
+    const { sanitizeWorkspaceName } = await import("../../apps/web/src/intake-baseline.ts");
+    expect(sanitizeWorkspaceName("曲靖飞小鸡麻将差异")).toBe("曲靖飞小鸡麻将");
+    expect(sanitizeWorkspaceName("曲靖飞小鸡麻将好友房玩法开发需求（初版）")).toBe("曲靖飞小鸡麻将");
+    expect(sanitizeWorkspaceName("湖州麻将规则说明")).toBe("湖州麻将");
+    expect(sanitizeWorkspaceName("杭州麻将")).toBe("杭州麻将");
+    expect(sanitizeWorkspaceName("萧山麻将 差异")).toBe("萧山麻将");
+    expect(sanitizeWorkspaceName("  ")).toBeUndefined();
+    // 没有「麻将」的，只去文档尾词
+    expect(sanitizeWorkspaceName("湖州玩法")).toBe("湖州");
+  });
+
+  it("玩法目录名清洗成 kebab-case，中文给不出就放弃", async () => {
+    const { sanitizeGameSlug } = await import("../../apps/web/src/intake-baseline.ts");
+    expect(sanitizeGameSlug("QuJing")).toBe("qujing");
+    expect(sanitizeGameSlug("qu jing")).toBe("qu-jing");
+    expect(sanitizeGameSlug("曲靖飞小鸡")).toBeUndefined();
+    expect(sanitizeGameSlug("1abc")).toBeUndefined();
+    expect(sanitizeGameSlug("-x-")).toBe("x");
+  });
+});
