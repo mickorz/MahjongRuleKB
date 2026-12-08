@@ -143,6 +143,16 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 
 端到端实测（`dev-examples/xspec-clarify-check/rename-smoke.mjs`）：建库名「未命名玩法」→ 确认基线填「曲靖飞小鸡麻将」→ 列表里名字已改、updatedAt 有值。
 
+## 三之七、工作区卡片交互与 key（2026-12-02 追加）
+
+| 项 | 处理 |
+| --- | --- |
+| 「切换」按钮 | 去掉；点整张卡片（或聚焦后按回车）= 切到该工作区并进 `/workbench`；当前库直接进 |
+| `data-dir` 绝对路径 | 换成 `data-key`（目录 sha256 前 16 位）；服务端 `switch/delete/export` 支持 key，`dir` 保留给 CLI/桌面端 |
+| 无当前工作区 | `/api/workspaces` 的 `current` 返回 `null`，不再显示成服务启动的 fallback 根 |
+
+实测：点卡片后 `switch` 返回 ok，`/workbench` 200；页面无 `data-dir`、无「切换」按钮。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

@@ -229,7 +229,7 @@ ${fontLink}
     });
   };
 
-  // 卡片只显示「最近更新」；路径对用户没意义，保留在 data-dir 里给按钮用
+  // 卡片只显示「最近更新」；按钮与卡片都用 data-key（目录哈希），不把绝对路径写进 HTML
   var fmtTime = function (iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
@@ -241,21 +241,19 @@ ${fontLink}
   };
 
   var cardHtml = function (w, i) {
-    var coverName = w.name || w.dir;
-    // 不再展示 hangzhou/xiaoshan 这类内部变体 id：对用户没有意义，工作区名才是身份
+    var coverName = w.name || w.key;
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
-    var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
-    // 当前工作区也允许删（用户要求）：删当前库时给更强的确认，说明删完工作台不可用
-    var currentAttr = w.current ? ' data-current="1"' : '';
+    var exportBtn = '<button data-act="export" data-key="' + w.key + '">导出</button>';
+    // 当前工作区也允许删除（客户端给更强确认）；不再有「切换」按钮——点卡片就是进去
+    var currentAttr = w.current ? ' data-current="1"' : "";
     var actions = w.managed
-      ? '<button data-act="delete" data-dir="' + w.dir + '"' + currentAttr + '>删除</button>'
-      : '<button data-act="unregister" data-dir="' + w.dir + '"' + currentAttr + '>解除登记</button>';
-    return '<div class="ws-card" tabindex="0" data-dir="' + w.dir + '">' +
+      ? '<button data-act="delete" data-key="' + w.key + '"' + currentAttr + '>删除</button>'
+      : '<button data-act="unregister" data-key="' + w.key + '"' + currentAttr + '>解除登记</button>';
+    return '<div class="ws-card" tabindex="0" role="link" data-key="' + w.key + '" title="进入这个工作区的工作台">' +
       '<div class="ws-cover ' + tint(i) + '">' +
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
         '<span class="cover-name">' + coverName + "</span>" +
-        '<div class="cover-actions">' +
-          (w.current ? "" : '<button data-act="switch" data-dir="' + w.dir + '">切换</button>') + actions + exportBtn +
+        '<div class="cover-actions">' + actions + exportBtn +
         "</div>" +
       "</div>" +
       '<div class="ws-card-body">' +
@@ -288,9 +286,9 @@ ${fontLink}
 
   // 导出：服务端直接存盘到 <应用数据>/exports/，再给「打开所在文件夹」
   // （浏览器 blob 下载在 Windows 上会留 .tmp 半成品，本地应用没必要绕这一圈）
-  var exportWorkspace = function (dir) {
+  var exportWorkspace = function (workspaceKeyValue) {
     toast("正在打包…");
-    post("/api/workspaces/export", { dir: dir })
+    post("/api/workspaces/export", { key: workspaceKeyValue })
       .then(function (r) {
         if (!r.data.ok) return toast("导出失败：" + (r.data.message || r.data.error || r.status));
         var info = r.data;
@@ -365,36 +363,45 @@ document.getElementById("set-save").addEventListener("click", function () {
       var current = list.filter(function (w) { return w.current; })[0];
       sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
       // 卡片事件
+      var openWorkspace = function (key, name) {
+        // 点卡片 = 进这个工作区的工作台；已经是当前库就不用再切
+        var w = list.filter(function (x) { return x.key === key; })[0];
+        if (w && w.current) { location.href = "/workbench"; return; }
+        toast("正在进入「" + (name || "工作区") + "」…");
+        act("/api/workspaces/switch", { key: key }, "已切换到工作区").then(function (ok) {
+          if (ok) setTimeout(function () { location.href = "/workbench"; }, 400);
+        });
+      };
+      // 按钮：导出 / 删除 / 解除登记（都用 key，不暴露绝对路径）
       grid.querySelectorAll("[data-act]").forEach(function (btn) {
         btn.addEventListener("click", function (event) {
           event.stopPropagation();
-          var dir = btn.getAttribute("data-dir");
+          var key = btn.getAttribute("data-key");
           var actName = btn.getAttribute("data-act");
-          if (actName === "switch") {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
-          } else if (actName === "delete") {
+          var w = list.filter(function (x) { return x.key === key; })[0];
+          var label = w ? w.name : key;
+          if (actName === "delete") {
             var extra = btn.getAttribute("data-current") === "1"
               ? "<br><br><b>这是当前使用中的工作区</b>：删除后工作台会不可用，直到你在本页新建或导入一个工作区。"
               : "";
-            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。" + extra).then(function (yes) {
+            confirmDialog("删除工作区", "将删除 <b>" + label + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。" + extra).then(function (yes) {
               if (!yes) return;
-              // 成败都刷新：失败时也让列表回到真实状态，避免"删了但还显示"
-              act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);
+              act("/api/workspaces/delete", { key: key }, "已删除").then(load);
             });
           } else if (actName === "unregister") {
-            act("/api/workspaces/delete", { dir: dir }, "已解除登记").then(load);
+            act("/api/workspaces/delete", { key: key }, "已解除登记").then(load);
           } else if (actName === "export") {
-            exportWorkspace(dir);
+            exportWorkspace(key);
           }
         });
       });
+      // 点整张卡片（或在卡片上按回车）= 进工作台
       grid.querySelectorAll(".ws-card:not(.ws-card-new)").forEach(function (card) {
-        card.addEventListener("click", function () {
-          var dir = card.getAttribute("data-dir");
-          var w = list.filter(function (x) { return x.dir === dir; })[0];
-          if (w && !w.current) {
-            act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
-          }
+        var key = card.getAttribute("data-key");
+        var w = list.filter(function (x) { return x.key === key; })[0];
+        card.addEventListener("click", function () { openWorkspace(key, w ? w.name : ""); });
+        card.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openWorkspace(key, w ? w.name : ""); }
         });
       });
       var dropCard = document.getElementById("card-drop-doc");

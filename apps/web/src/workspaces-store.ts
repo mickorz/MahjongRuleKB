@@ -3,6 +3,7 @@
 // 外部目录通过 config.json 的 workspaces 登记表引用（不拷贝）。
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -19,6 +20,8 @@ export interface WorkspaceEntry {
   createdAt?: string;
   /** 最近活动时间（ISO）：看几处关键目录/文件的 mtime，不递归扫全库 */
   updatedAt?: string;
+  /** 稳定标识（目录路径的哈希）：界面只用它，不暴露绝对路径 */
+  key: string;
   /** 库内副本（可删除）还是外部登记（仅解除登记） */
   managed: boolean;
   current: boolean;
@@ -165,6 +168,19 @@ export function isWorkspaceDir(dir: string): boolean {
  * 递归扫全库在大工作区上太慢，这里只看「一改就会变」的那几层：
  * workspace.json、intake 进度、运行记录目录、documents/ 与 rulebook/specs/。
  */
+/** 工作区稳定标识：目录路径的 sha256 前 16 位（界面用它代替绝对路径） */
+export function workspaceKey(dir: string): string {
+  return createHash("sha256").update(resolve(dir), "utf8").digest("hex").slice(0, 16);
+}
+
+/** 由 key 反查目录：只在已知工作区里找，找不到就报错（不接受任意路径） */
+export function resolveWorkspaceKey(env: WorkspacesEnv, key: string): string {
+  const wanted = String(key ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{16}$/.test(wanted)) throw new Error("工作区标识不合法");
+  const hit = listWorkspaces(env).find((entry) => entry.key === wanted);
+  if (!hit) throw new Error(`没有这个工作区：${wanted}`);
+  return hit.dir;
+}
 export function workspaceActivity(dir: string): string | undefined {
   const probes = [
     join(dir, WORKSPACE_META),
@@ -188,6 +204,11 @@ export function workspaceActivity(dir: string): string | undefined {
 }
 export function listWorkspaces(env: WorkspacesEnv): WorkspaceEntry[] {
   const config = readConfig(env.userDataDir);
+  // 「当前工作区」只认 config 指向：kbDir 显式置空（删光工作区）时不该把服务启动的 fallback 根当成当前
+  const kbDirConfigured = Object.prototype.hasOwnProperty.call(config, "kbDir");
+  const configuredCurrent = kbDirConfigured
+    ? (typeof config.kbDir === "string" && config.kbDir ? resolve(config.kbDir) : undefined)
+    : resolve(env.currentKb);
   const registered = registeredMap(config);
   const seen = new Set<string>();
   const entries: WorkspaceEntry[] = [];
@@ -204,8 +225,9 @@ export function listWorkspaces(env: WorkspacesEnv): WorkspaceEntry[] {
       variants: meta.variants,
       ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
       ...(workspaceActivity(abs) ? { updatedAt: workspaceActivity(abs) } : {}),
+      key: workspaceKey(abs),
       managed,
-      current: abs === resolve(env.currentKb),
+      current: configuredCurrent === abs,
     });
   };
 
@@ -331,7 +353,7 @@ export function createWorkspace(env: WorkspacesEnv, name: string, options: Creat
   config.workspaces = registered;
   config.kbDir = dir; // 新建即切换
   writeConfig(env.userDataDir, config);
-  return { dir, name, variants: (meta.variants as string[]) ?? [], createdAt: meta.createdAt as string, managed: true, current: true };
+  return { dir, name, variants: (meta.variants as string[]) ?? [], createdAt: meta.createdAt as string, managed: true, current: true, key: workspaceKey(dir) };
 }
 
 /**
@@ -407,7 +429,7 @@ export function importWorkspace(env: WorkspacesEnv, dir: string): WorkspaceEntry
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
   const meta = readMeta(dir);
-  return { dir, name: meta.name, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: false, current: dir === env.currentKb };
+  return { dir, name: meta.name, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), key: workspaceKey(dir), managed: false, current: dir === env.currentKb };
 }
 
 /** 切换当前工作区：写 config.kbDir，服务端每请求读它 → 立即生效（无需重启） */
@@ -575,7 +597,7 @@ export function importZipToLibrary(env: WorkspacesEnv, zipBuffer: Buffer, nameOv
   registered[dir] = { name: finalName, addedAt: new Date().toISOString() };
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
-  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: true, current: dir === env.currentKb };
+  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), key: workspaceKey(dir), managed: true, current: dir === env.currentKb };
 }
 
 /** 把磁盘上的文件夹复制进库（自包含），返回新条目 */
@@ -601,5 +623,5 @@ export function importFolderToLibrary(env: WorkspacesEnv, srcDir: string, nameOv
   registered[dir] = { name: finalName, addedAt: new Date().toISOString() };
   config.workspaces = registered;
   writeConfig(env.userDataDir, config);
-  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), managed: true, current: false };
+  return { dir, name: finalName, variants: meta.variants, ...(meta.createdAt ? { createdAt: meta.createdAt } : {}), key: workspaceKey(dir), managed: true, current: false };
 }

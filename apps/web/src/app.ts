@@ -67,6 +67,7 @@ import {
   importZipToLibrary,
   listWorkspaces,
   readConfigKbDir,
+  resolveWorkspaceKey,
   renameWorkspace,
   resolveUserDataDir,
   resolveWorkspacesSettings,
@@ -142,7 +143,17 @@ function snapshotAction(res: ServerResponse, kbRoot: string, pathname: string, b
 /** POST /api/workspaces/{create,switch,import,delete}：返回 { ok, ... } 或人话错误 */
 function workspaceAction(res: ServerResponse, kbRoot: string, pathname: string, body: Record<string, unknown>): void {
   const env = workspacesEnv(kbRoot);
-  const dir = typeof body.dir === "string" ? body.dir : "";
+  // 界面只传 key（目录哈希），不暴露绝对路径；CLI/桌面端仍可传 dir
+  const bodyKey = typeof body.key === "string" ? body.key : "";
+  const dir = bodyKey
+    ? (() => {
+        try {
+          return resolveWorkspaceKey(env, bodyKey);
+        } catch {
+          return "";
+        }
+      })()
+    : typeof body.dir === "string" ? body.dir : "";
   const name = typeof body.name === "string" ? body.name.trim() : "";
   try {
     if (pathname === "/api/workspaces/create") {
@@ -699,7 +710,10 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       return json(res, 200, resolveWorkspacesSettings(kbRoot));
     }
     if (route.kind === "workspaces") {
-      return json(res, 200, { current: kbRoot, workspaces: listWorkspaces(workspacesEnv(kbRoot)) });
+      // current 只在真有工作区时给路径：删光工作区后应为 null（避免显示成服务启动的 fallback 根）
+      const list = listWorkspaces(workspacesEnv(kbRoot));
+      const currentEntry = list.find((entry) => entry.current);
+      return json(res, 200, { current: currentEntry ? currentEntry.dir : null, workspaces: list });
     }
     if (route.kind === "workspaces-export") {
       const dir = url.searchParams.get("dir") ?? kbRoot;

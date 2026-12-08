@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, createWorkspaceFromDoc, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, readWorkspaceState, renameWorkspace, switchWorkspace, workspaceActivity } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, createWorkspaceFromDoc, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, readWorkspaceState, renameWorkspace, resolveWorkspaceKey, switchWorkspace, workspaceActivity } from "../../apps/web/src/workspaces-store.ts";
 import { createZip, readZip } from "../../apps/web/src/zip.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
@@ -78,7 +78,8 @@ describe("workspaces-store", () => {
     const listed = list.find((w) => w.dir === created.dir);
     expect(listed).toBeDefined();
     expect(listed!.name).toBe("新玩法库");
-    expect(list.some((w) => w.dir === currentKb && w.current)).toBe(true);
+    //「当前工作区」跟着 config.kbDir 走：新建即切换，所以当前是新建的这个，不是启动根
+    expect(list.find((w) => w.current)?.dir).toBe(created.dir);
   });
 
   it("import：只登记不拷贝", () => {
@@ -425,7 +426,10 @@ describe("删光工作区后：工作台挡住，/workspaces 仍可自救", () =
 
     // 工作区页与设置仍然可用（能自救）
     expect((await fetch(`${base}/workspaces`, { headers: { accept: "text/html" } })).status).toBe(200);
-    expect((await fetch(`${base}/api/workspaces`)).status).toBe(200);
+    const listRes = await fetch(`${base}/api/workspaces`);
+    expect(listRes.status).toBe(200);
+    // 没有当前工作区时 current 是 null，而不是服务启动的 fallback 根
+    expect((await listRes.json()).current).toBeNull();
     expect((await fetch(`${base}/settings`, { headers: { accept: "text/html" } })).status).toBe(200);
   });
 });
@@ -571,5 +575,43 @@ describe("工作区卡片：名字由第 1 步给、展示最近更新时间", (
     expect(html).not.toContain("badge gold");
     expect(html).toContain("最近更新");
     expect(html).not.toContain("'\"' + w.dir + \"'\"");
+  });
+});
+
+describe("工作区卡片：用 key 而不是绝对路径，点卡片直接进工作台", () => {
+  let root: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-key-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(join(currentKb, "rulebook/specs/base/hangzhou"), { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(currentKb, "rulebook/specs/base/hangzhou/manifest.yaml"), "ruleset_id: x\nversion: 1.0.0\nkind: base\n", "utf8");
+    mkdirSync(userData, { recursive: true });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const env = () => ({ workspacesDir: lib, userDataDir: userData, templateDir: currentKb, currentKb });
+
+  it("列表带 key（16 位哈希），能由 key 反查目录，非法 key 被拒", () => {
+    const entry = listWorkspaces(env()).find((w) => w.dir === resolve(currentKb))!;
+    expect(entry.key).toMatch(/^[0-9a-f]{16}$/);
+    expect(resolveWorkspaceKey(env(), entry.key)).toBe(resolve(currentKb));
+    expect(() => resolveWorkspaceKey(env(), "../../etc")).toThrowError(/标识不合法/);
+    expect(() => resolveWorkspaceKey(env(), "0123456789abcdef")).toThrowError(/没有这个工作区/);
+  });
+
+  it("卡片 HTML 不再出现绝对路径与「切换」按钮，点卡片进 /workbench", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const html = workspacesHtml();
+    expect(html).not.toContain('data-act="switch"');
+    expect(html).not.toContain("data-dir");
+    expect(html).toContain("data-key");
+    expect(html).toContain('role="link"');
+    expect(html).toContain('location.href = "/workbench"');
   });
 });
