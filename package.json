@@ -8,7 +8,17 @@
     "compile": "node apps/cli/src/compile.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build:chat-widget": "node vendor/xc-chat/build.mjs"
+    "build:chat-widget": "node vendor/xc-chat/build.mjs",
+    "count-tests": "node packages/dev-tools/src/count-tests.ts",
+    "fetch-fonts": "node packages/dev-tools/src/fetch-fonts.ts",
+    "serve": "node packages/dev-tools/src/serve.ts",
+    "smoke:skill": "node packages/dev-tools/smoke/skill-smoke.ts",
+    "smoke:extract": "node packages/dev-tools/smoke/real-extract.ts",
+    "smoke:baseline": "node packages/dev-tools/smoke/baseline-smoke.mjs",
+    "smoke:rename": "node packages/dev-tools/smoke/rename-smoke.mjs",
+    "check:xspec": "node packages/dev-tools/smoke/check-xspec.ts",
+    "check:providers": "node packages/dev-tools/smoke/check-providers.ts",
+    "check:xspec-real": "node packages/dev-tools/smoke/real-workspace.ts"
   },
   "dependencies": {
     "yaml": "^2.6.0",

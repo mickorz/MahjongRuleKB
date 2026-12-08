@@ -47,6 +47,6 @@ packages/schema/src/       Zod 数据结构定义
 tests/         compiler / regression / gold-set
 docs/          读者向文档
 dev-docs/      开发过程文档（随仓库入库）
-dev-examples/  开发期沙盒（随仓库入库，运行产物除外）
+packages/dev-tools/  开发工具与冒烟脚本（纯函数工具纳入类型检查；冒烟需真实模型，手动跑）
 thirdparties/  第三方参考项目
 ```

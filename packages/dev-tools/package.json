@@ -1,0 +1,28 @@
+{
+  "name": "@mahjong-kb/dev-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "开发期工具：测试统计、字体自托管、静态预览、导入路径迁移；以及需要真实模型/网络的冒烟脚本（不进常规测试套件）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./count-tests": "./src/count-tests.ts",
+    "./fetch-fonts": "./src/fetch-fonts.ts",
+    "./serve": "./src/serve.ts",
+    "./migrate-imports": "./src/migrate-imports.ts"
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "count-tests": "node src/count-tests.ts",
+    "fetch-fonts": "node src/fetch-fonts.ts",
+    "serve": "node src/serve.ts",
+    "smoke:skill": "node smoke/skill-smoke.ts",
+    "smoke:extract": "node smoke/real-extract.ts",
+    "smoke:baseline": "node smoke/baseline-smoke.mjs",
+    "smoke:rename": "node smoke/rename-smoke.mjs",
+    "check:xspec": "node smoke/check-xspec.ts",
+    "check:providers": "node smoke/check-providers.ts",
+    "check:xspec-real": "node smoke/real-workspace.ts"
+  }
+}

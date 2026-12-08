@@ -30,7 +30,7 @@ if (!WORKSPACE || !existsSync(join(WORKSPACE, "workspace.json"))) {
 }
 
 const DIR_PREFIXES = ["apps/", "packages/", "tests/"];
-/** 生成/下载型资产，不是源码：字体（11.5MB，dev-examples/fetch-fonts.mjs 可重建）、运行产物 */
+/** 生成/下载型资产，不是源码：字体（11.5MB，npm run fetch-fonts 可重建，见 packages/dev-tools）、运行产物 */
 const EXCLUDE_PREFIXES = ["apps/web/src/fonts/", "documents/", ".rule-studio/"];
 /** 工作区内随交付的数据（不是全部：排除 history/编辑历史等运行产物） */
 const WORKSPACE_ENTRIES = ["workspace.json", "documents", "rulebook"];

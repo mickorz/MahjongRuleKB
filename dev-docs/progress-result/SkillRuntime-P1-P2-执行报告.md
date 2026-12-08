@@ -63,7 +63,7 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 - 口径资产定义与哈希只有一份实现：`packages/xspec-assets`，导入端与分析端共用，日志哈希可对账。
 - 工作区缺口径资产时，分析直接报错并指路导入命令（不降级、不假装已按技能执行）。
 - 外部口径放在提示词前段，**JSON 输出格式要求固定在后段并声明优先级**。
-- 真实核对（`dev-examples/xspec-clarify-check/real-workspace.ts`）：导入 39 文件、hash 一致；技能 865 字 / 阶段 10 个 / 提示词约 5.0KB。
+- 真实核对（`packages/dev-tools/smoke/real-workspace.ts`）：导入 39 文件、hash 一致；技能 865 字 / 阶段 10 个 / 提示词约 5.0KB。
 - 测试：`tests/server/xspec-clarify.test.ts`（19 条）、`tests/packages/xspec-assets.test.ts`（3 条）。
 
 ### 模型配置解析修正（同日追加）
@@ -76,7 +76,7 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 2. `RULE_STUDIO_USER_DATA/providers.json` / `~/.rule-studio/providers.json`
 3. 都没有 → `providers_missing` 报错，提示去「设置 → 服务商与模型」配置，并说明会退到不可信的全局兜底模型
 
-核对脚本：`dev-examples/xspec-clarify-check/check-providers.ts`（实测解析到 bianfeng/deepseek-v4.1-flash-official）。
+核对脚本：`packages/dev-tools/smoke/check-providers.ts`（实测解析到 bianfeng/deepseek-v4.1-flash-official）。
 
 同一类问题在另外三处也修了（都曾静默落到全局兜底模型）：
 
@@ -126,7 +126,7 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 | 确认 | `POST /api/intake/baseline/confirm`：校验基线在候选内 → `createVariantSkeleton` 建玩法 → 文档移进 `rulebook/sources/<玩法>/` → 写 `.rule-studio/intake/<玩法>.baseline.json` |
 | 口径资产 | 建工作区（含拖入文档）时自动从 `xc-spec-clarify` 拷 `.opencode/skills` + `knowledge`（实测 219 文件）；缺时基线页有「拷一份进来」按钮（`POST /api/intake/knowledge-import`） |
 
-真实模型实测（`dev-examples/xspec-clarify-check/baseline-smoke.mjs`）：上传《湖州麻将》→ 推荐 `knowledge/通用基座`，依据写明「在全文规则上新开一局」并解释为何不选同名相近的《杭州麻将》。
+真实模型实测（`packages/dev-tools/smoke/baseline-smoke.mjs`）：上传《湖州麻将》→ 推荐 `knowledge/通用基座`，依据写明「在全文规则上新开一局」并解释为何不选同名相近的《杭州麻将》。
 测试：`tests/server/intake-baseline.test.ts`（9 条）、`tests/server/intake-endpoint.test.ts`（第 1 步只剩上传）。
 
 判定基线现在就在第 1 步页面里（`/intake/baseline` 只做 303 回 `/intake/upload`），客户端脚本单独发 `/intake-baseline.js`，避免塞进页面模板的转义问题。
@@ -141,7 +141,7 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 | 卡片显示 hangzhou / xiaoshan 标签 | 去掉变体标签（内部 id 对用户无意义），只保留「外部」标记 |
 | 卡片显示绝对路径 | 换成「最近更新 12-08 17:39」：`workspaceActivity` 取 workspace.json / intake.json / runs / documents / rulebook 几处 mtime 的最大值，不递归扫全库 |
 
-端到端实测（`dev-examples/xspec-clarify-check/rename-smoke.mjs`）：建库名「未命名玩法」→ 确认基线填「曲靖飞小鸡麻将」→ 列表里名字已改、updatedAt 有值。
+端到端实测（`packages/dev-tools/smoke/rename-smoke.mjs`）：建库名「未命名玩法」→ 确认基线填「曲靖飞小鸡麻将」→ 列表里名字已改、updatedAt 有值。
 
 ## 三之七、工作区卡片交互与 key（2026-12-02 追加）
 
@@ -170,6 +170,23 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 ` 被模板层先解析成真实换行，输出到浏览器的 JS 里就成了未闭合字符串 → 整段内联脚本 SyntaxError。
 修法：源码写 `\n`；并加用例把渲染后的每个内联 `<script>` 丢给 `new Function()` 做语法检查（不执行），这类漏转义以后会当场失败。
 
+## 三之十、dev-examples 清除与 dev-tools 包化（2026-12-02）
+
+目标：`dev-examples/` 里的逻辑改成 package 模式放 `packages/` 下，目录清掉。
+
+| 原内容 | 处理 |
+| --- | --- |
+| `count-tests.mjs` `fetch-fonts.mjs` `serve-snapshot.mjs` `migrate-imports.mjs` | → `packages/dev-tools/src/`：纯函数 + CLI 双形态，纳入类型检查，`npm run count-tests / fetch-fonts / serve / migrate-imports` |
+| `skill-smoke/` `xspec-clarify-check/` `real-extract.test.ts` | → `packages/dev-tools/smoke/`：7 个脚本，`npm run smoke:* / check:*`；`real-extract` 从 vitest 用例改成独立脚本（本来就手动跑） |
+| `bun-exe-spike/` | 删。正式实现在 `apps/desktop/bun-entry.ts`（124 行 vs spike 34 行），含 88MB 未跟踪产物 |
+| 24 个 `patch-*/s1-*/s6-*/w3-4-*/capture-*/build-*/fix-*/inject-*/record-*.mjs`、`compare-css.mjs` | 删。全部是对 `server/viewer.ts`/`server/app.ts` 做字符串替换的一次性补丁，目标文件早已迁到 `apps/web/src/` 不存在 |
+| `style-capture/`（285 文件 17MB）`w1-ai-sample/` `w5-drill/` `xiaoshan-split/` | 删。抓取产物 / 历史报告产物 / 已完成的 2025-11 迁移脚本，git 历史可回溯 |
+
+顺手修的 bug：工具的 CLI 守卫写成 `import.meta.url === `file://${argv[1]}``，Windows 下 `argv[1]` 是 `C:\…`、`import.meta.url` 是 `file:///C:/…`，**永远不相等，CLI 入口从不执行**（`serve.ts` 无参 exit 0 而不是 1）。改成 `isMain()` 用 `fileURLToPath` 比较。
+
+同步：`.gitignore` 去掉 9 条 dev-examples 规则；`tsconfig.json` 不再 exclude；`vitest.config` 注释；`CLAUDE.md` 沙盒章节改为 dev-tools 包规范（含「不再接受一次性 patch 脚本」）；`AGENTS.md` 包表补 workspace-core / document-parser / skill-runtime / xspec-assets / dev-tools。
+测试：`tests/packages/dev-tools.test.ts`（8 条：migrate 真实重写与 dry、serve 防逃逸、detectType、isMain、包结构、守卫写法不回流）。
+
 ## 四、测试索引
 
 | 范围 | 文件 |
@@ -187,3 +204,4 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 | 文档解析（Office/PDF） | `tests/packages/document-parser-office.test.ts` |
 | workspace-core | `tests/packages/workspace-core.test.ts` |
 | package 边界与消费者 | `tests/packages/package-boundary.test.ts` |
+| dev-tools（工具/CLI 守卫） | `tests/packages/dev-tools.test.ts` |

@@ -18,7 +18,6 @@
   "exclude": [
     "node_modules",
     "thirdparties",
-    "dev-examples",
     // 桌面端由 bun / electron 各自打包，入口用了 Bun 的 import attributes，
     // 不适合用仓库这份 NodeNext 配置检查（esbuild/bun 编译期自会报错）
     "apps/desktop"

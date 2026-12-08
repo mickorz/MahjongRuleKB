@@ -25,6 +25,8 @@
 | `packages/studio-runtime/src/change/` | Change Manager：创建、挂提案、产物推进、Verify、归档导出 | 是 |
 | `packages/studio-runtime/src/edit/` | 对话编辑意图路由（四种编辑行为分流，禁止直写） | 是 |
 | `packages/studio-runtime/src/audit/` | 审计哈希链（`.rule-studio/workflow/audit.jsonl`，运行时） | 是 |
+| `packages/workspace-core/` `document-parser/` `skill-runtime/` `xspec-assets/` | 通用能力包（不依赖麻将领域）：工作区文件安全、文档解析、SKILL.md 运行时、口径资产哈希 | 是 |
+| `packages/dev-tools/` | 开发工具（`src/`：测试统计、字体抓取、静态预览、导入迁移）与冒烟脚本（`smoke/`：需真实模型，手动跑）；不被运行时引用 | 是 |
 | `packages/compiler/src/` | 校验与编译 | 是 |
 | `packages/calculator/src/` | 确定性计算纯函数 | 是 |
 | `apps/web/src/` | 本地工作台：HTTP 服务、页面渲染（`viewer.ts` / `gallery.ts`）、内容卡片（`content-cards/`） | 是 |

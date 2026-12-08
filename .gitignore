@@ -8,7 +8,6 @@ dist/
 # Claude Code 本地配置（不进 git）
 .claude/settings.local.json
 
-# 说明：dev-docs/、dev-examples/、thirdparties/ 均随仓库入库，不要 ignore。
 # thirdparties/ 下如需排除某个本地只读目录，在此单独追加该目录条目。
 
 # 本地临时文件
@@ -19,11 +18,9 @@ dist/
 # 生成的文档产物：由 run-w1/run-w2 重建，不入库
 documents/
 
-# 自托管字体（node dev-examples/fetch-fonts.mjs 抓取，12MB，不入库）
 apps/web/src/fonts/
 
 # xc-ui-flow 聊天框复刻 spike：含参考项目 worktree 与构建产物，整目录不入库
-dev-examples/xc-chat-spike/
 
 # 聊天框预构建产物与参考项目 worktree（由 vendor/xc-chat/build.mjs 生成）
 vendor/xc-chat/fork/
@@ -34,16 +31,9 @@ node_modules/.vite/
 
 # 外部参考站工作区：Windows junction 指向 E:\WorkProjects\webbuild-kb\workspace
 # （含登录凭据与 node_modules，整目录不入库）
-dev-examples/bishuxiezuo-workspace
-
-# dev-examples 运行产物（日志、PiBot 开发数据目录）
-dev-examples/*/data*/
-dev-examples/*/*.log
 
 # 外部参考项目：Windows junction 指向 E:\WorkProjects\xc-ui-flow（本地只读目录，不入库）
 thirdparties/xc-ui-flow
-dev-examples/**/*.log
-dev-examples/web-server.log
 
 # 桌面端（apps/desktop）：依赖与构建产物不入库
 apps/desktop/node_modules/
@@ -52,10 +42,6 @@ apps/desktop/dist/
 
 # 外部参考项目：Windows junction 指向 E:\WorkProjects\webbuild-kb\workspace\bishuxiezuo（本地只读，不入库）
 thirdparties/bishuxiezuo
-
-# dev-examples 单文件 exe 验证产物（87MB，不入库）
-dev-examples/bun-exe-spike/*.exe
-dev-examples/bun-exe-spike/assets/
 
 # Bun 单文件打包：assets 与产物不入库
 apps/desktop/assets/

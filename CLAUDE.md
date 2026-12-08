@@ -83,12 +83,15 @@
 
 用户在对话中发送评审意见（对已有设计/计划文档的批注、修改建议、评审结论）时，必须先将评审意见原文完整保存到 `dev-docs/design/` 下，命名为 `<日期>-<被评审文档名>评审意见.md`，再根据评审意见修改对应文档；修改后在被修改文档头部加修订记录，说明按哪份评审意见做了哪些变更。评审意见中引用的数字、事实要核对原文，与实测不一致时按实测写并在修订记录中注明。
 
-## 示例目录：`dev-examples/` —— 开发期沙盒
+## 开发工具：`packages/dev-tools/`（替代已删除的 `dev-examples/` 沙盒）
 
-1. 开发中的脚本试验、联调配置与临时输出一律放 `dev-examples/`（一主题一子目录，kebab-case），
-   **不对读者负责**，内容可随时失效或删除，不进 README 宣传、不被其他文档引用。
-2. 运行产物（日志、临时输出、node_modules 等）加入 .gitignore 不提交；目录本身与试验脚本随仓库入库。详细约定见 `dev-examples/README.md`。
-3. 毕业路径：`dev-examples/` 里验证通过 → 合入正式代码 → 必要时在 `docs/` 落地读者向文档 → 删除沙盒里对应目录。
+2026-12-02 起不再有 `dev-examples/`。开发期工具与冒烟脚本统一放 `packages/dev-tools/`，按 package 管理：
+
+1. **工具（`src/`）**：可复用、纯函数 + CLI、纳入类型检查。新增工具必须 `import { isMain } from "./main.ts"` 守卫 CLI 入口（Windows 下 `import.meta.url` 是 `file:///C:/`，字符串拼 `argv[1]` 永远不相等），并在 `package.json` 登记 npm script。
+2. **冒烟脚本（`smoke/`）**：需要真实模型/网络，手动跑、不进 CI、不纳入类型检查。只验证链路跑通，不作质量断言。
+3. **不再接受一次性 patch 脚本**：以前 `dev-examples/patch-*.mjs` 那种「对源码做字符串替换」的脚本一律不写——直接改源码。目录重构后的引用修正用 `npm run migrate-imports`（带 `--dry` 预览）。
+4. 运行产物（日志、临时输出、字体等生成物）不入库；目录本身与脚本随仓库入库。详细说明见 `packages/dev-tools/README.md`。
+5. 毕业路径：`smoke/` 里验证通过的逻辑 → 合入 `apps/`/对应 `packages/` → 删除冒烟脚本。
 
 ## 第三方参考项目：`thirdparties/` 与清单 `thirdparties/REFERENCES.md`
 
