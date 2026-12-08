@@ -93,10 +93,14 @@ export function intakeHtml(options: IntakePageOptions): string {
         </div>
         <div id="baseline-result"></div>
         <div class="row" style="margin-top:12px">
+          <label class="muted" for="wsname">工作区名称</label>
+          <input id="wsname" type="text" placeholder="例如：曲靖飞小鸡麻将" />
           <label class="muted" for="game">玩法目录名</label>
           <input id="game" type="text" placeholder="小写英文，如 tonglu" />
+        </div>
+        <div class="row" style="margin-top:10px">
           <button class="btn gold" id="baseline-confirm" type="button" disabled>确认并开始拆解 →</button>
-          <span class="muted" id="confirm-hint">先判定基线</span>
+          <span class="muted" id="confirm-hint">先判定基线；工作区页显示的名称用上面这一栏</span>
         </div>
       </div>
       <script src="/intake-baseline.js" defer></script>`,

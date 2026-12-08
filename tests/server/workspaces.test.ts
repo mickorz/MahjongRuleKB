@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, readWorkspaceState, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, createWorkspaceFromDoc, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, readWorkspaceState, renameWorkspace, switchWorkspace, workspaceActivity } from "../../apps/web/src/workspaces-store.ts";
 import { createZip, readZip } from "../../apps/web/src/zip.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
@@ -479,7 +479,8 @@ describe("拖入需求文档新建工作区", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.ok).toBe(true);
-    expect(data.workspace.name).toBe("湖州麻将差异");
+    // 不在这一步拿文件名当工作区名：等第 1 步判定基线时给
+    expect(data.workspace.name).toBe("未命名玩法");
     // 玩法未定：原文落在 _inbox，等「判定基线」再移进变体目录
     expect(data.relativePath).toBe("rulebook/sources/_inbox/湖州麻将差异.md");
     // 测试环境口径源不存在：拷贝失败不应影响建库
@@ -520,5 +521,55 @@ describe("拖入需求文档新建工作区", () => {
     expect(html).not.toContain("导入压缩包");
     expect(html).not.toContain("导入文件夹");
     expect(html).toContain("/api/workspaces/from-doc");
+  });
+});
+
+describe("工作区卡片：名字由第 1 步给、展示最近更新时间", () => {
+  let root: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+
+  beforeEach(() => {
+    root = join(tmpdir(), `ws-card-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(join(currentKb, "rulebook/specs/base/hangzhou"), { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(currentKb, "rulebook/specs/base/hangzhou/manifest.yaml"), "ruleset_id: x\nversion: 1.0.0\nkind: base\n", "utf8");
+    mkdirSync(userData, { recursive: true });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = () => ({ workspacesDir: lib, userDataDir: userData, templateDir: currentKb, currentKb });
+
+  it("拖入文档不再用文件名当工作区名；renameWorkspace 改成第 1 步给的名字", () => {
+    const created = createWorkspaceFromDoc(env(), { fileName: "曲靖飞小鸡需求（初版）.md", bytes: Buffer.from("# 曲靖飞小鸡\n") });
+    expect(created.workspace.name).toBe("未命名玩法");
+    const renamed = renameWorkspace(env(), created.workspace.dir, "曲靖飞小鸡麻将");
+    expect(renamed.name).toBe("曲靖飞小鸡麻将");
+    expect(JSON.parse(readFileSync(join(created.workspace.dir, WORKSPACE_META), "utf8")).name).toBe("曲靖飞小鸡麻将");
+    expect(listWorkspaces(env()).find((w) => w.dir === created.workspace.dir)?.name).toBe("曲靖飞小鸡麻将");
+  });
+
+  it("updatedAt 取关键位置 mtime 的最大值", () => {
+    const created = createWorkspaceFromDoc(env(), { fileName: "a.md", bytes: Buffer.from("# a\n") });
+    const stamp = workspaceActivity(created.workspace.dir);
+    expect(stamp).toBeTruthy();
+    expect(Number.isNaN(new Date(stamp!).getTime())).toBe(false);
+    // 改一下 documents/ 目录 → 时间跟着前进
+    mkdirSync(join(created.workspace.dir, "documents/hangzhou"), { recursive: true });
+    const later = workspaceActivity(created.workspace.dir)!;
+    expect(new Date(later).getTime()).toBeGreaterThanOrEqual(new Date(stamp!).getTime());
+    expect(listWorkspaces(env()).find((w) => w.dir === created.workspace.dir)?.updatedAt).toBeTruthy();
+  });
+
+  it("卡片 HTML 不再显示变体标签与路径", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const html = workspacesHtml();
+    expect(html).not.toContain("badge gold");
+    expect(html).toContain("最近更新");
+    expect(html).not.toContain("'\"' + w.dir + \"'\"");
   });
 });

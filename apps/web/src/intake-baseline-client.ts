@@ -140,6 +140,8 @@ export const BASELINE_CLIENT_JS = `
         (rejected ? '<div class="muted" style="margin-top:6px">不选其它库：<br>' + rejected + '</div>' : '') +
         '</div>';
       el('baseline-confirm').disabled = false;
+      var nameInput = el('wsname');
+      if (nameInput && !nameInput.value && d.title) nameInput.value = d.title;
       el('confirm-hint').textContent = '基线：' + d.recommended.path + '/';
       var game = el('game');
       if (game && !game.value) {
@@ -158,11 +160,13 @@ export const BASELINE_CLIENT_JS = `
     if (inbox.length === 0) { toast('先上传原文'); return; }
     var doc = selectedDoc();
     var game = String(el('game').value || '').trim().toLowerCase();
+    var displayName = String(el('wsname').value || '').trim();
     if (!doc) { toast('先上传原文'); return; }
+    if (!displayName) { toast('请填工作区名称（工作区页显示的就是它）'); return; }
     if (!/^[a-z][a-z0-9-]*$/.test(game)) { toast('玩法名只能用小写字母、数字、连字符，且字母开头'); return; }
     if (!recommendedPath) { toast('先让模型判定基线'); return; }
     confirmBtn.disabled = true;
-    post('/api/intake/baseline/confirm', { file: doc, game: game, baseline: recommendedPath }).then(function (res) {
+    post('/api/intake/baseline/confirm', { file: doc, game: game, baseline: recommendedPath, displayName: displayName }).then(function (res) {
       if (!res.ok) {
         confirmBtn.disabled = false;
         toast('确认失败：' + (res.data.message || res.data.error));

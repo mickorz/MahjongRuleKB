@@ -67,6 +67,7 @@ import {
   importZipToLibrary,
   listWorkspaces,
   readConfigKbDir,
+  renameWorkspace,
   resolveUserDataDir,
   resolveWorkspacesSettings,
   saveWorkspacesSettings,
@@ -1090,7 +1091,11 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     const baseline = typeof body.baseline === "string" ? body.baseline : "";
     if (!file || !game || !baseline) return json(res, 400, { error: "bad_body", message: "需要 file / game / baseline" });
     try {
-      return json(res, 200, { ok: true, ...confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline }) });
+      const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+      const result = confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline, ...(displayName ? { displayName } : {}) });
+      // 工作区名由第 1 步给定：先占位的「未命名玩法」在这里改成用户填的名字
+      if (displayName) renameWorkspace(workspacesEnv(ctx.kbRoot), ctx.kbRoot, displayName);
+      return json(res, 200, { ok: true, ...result, ...(displayName ? { workspaceName: displayName } : {}) });
     } catch (e) {
       return json(res, 400, { error: "confirm_failed", message: (e as Error).message });
     }

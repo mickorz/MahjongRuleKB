@@ -135,6 +135,8 @@ export interface BaselineRecommendation {
   rejected: Array<{ name: string; why: string }>;
   /** 参与判定的候选 */
   options: BaselineOption[];
+  /** 原文标题（H1 或去扩展名的文件名），用来预填工作区名 */
+  title?: string;
   problems: string[];
   model?: string;
   /** 模型给的原始答复（排查用） */
@@ -264,7 +266,7 @@ export async function recommendBaseline(
       raw,
     };
   }
-  return { recommended: matched, why, rejected, options, problems, model, raw };
+  return { recommended: matched, why, rejected, options, problems, title, model, raw };
 }
 
 export interface ConfirmBaselineResult {
@@ -283,7 +285,7 @@ export interface ConfirmBaselineResult {
  */
 export function confirmBaseline(
   kbRoot: string,
-  input: { fileName: string; game: string; baseline: string },
+  input: { fileName: string; game: string; baseline: string; displayName?: string },
 ): ConfirmBaselineResult {
   const root = resolve(kbRoot);
   const { options } = baselineOptions(root);

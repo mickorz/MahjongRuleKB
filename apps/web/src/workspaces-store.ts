@@ -3,7 +3,7 @@
 // 外部目录通过 config.json 的 workspaces 登记表引用（不拷贝）。
 // 当前工作区指针写在同一 config.json 的 kbDir（与 Electron main.mjs 共用一份配置）。
 // 分层：本文件属 apps/web（允许磁盘 I/O）；纯推导逻辑不留在此。
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -17,6 +17,8 @@ export interface WorkspaceEntry {
   name: string;
   variants: string[];
   createdAt?: string;
+  /** 最近活动时间（ISO）：看几处关键目录/文件的 mtime，不递归扫全库 */
+  updatedAt?: string;
   /** 库内副本（可删除）还是外部登记（仅解除登记） */
   managed: boolean;
   current: boolean;
@@ -158,6 +160,32 @@ export function isWorkspaceDir(dir: string): boolean {
 }
 
 /** 列出全部已知工作区：库目录扫描 + config 登记的外部目录，标记当前 */
+/**
+ * 最近活动时间：取几处关键位置的 mtime 最大值。
+ * 递归扫全库在大工作区上太慢，这里只看「一改就会变」的那几层：
+ * workspace.json、intake 进度、运行记录目录、documents/ 与 rulebook/specs/。
+ */
+export function workspaceActivity(dir: string): string | undefined {
+  const probes = [
+    join(dir, WORKSPACE_META),
+    join(dir, ".rule-studio", "intake.json"),
+    join(dir, ".rule-studio", "assistant", "runs"),
+    join(dir, ".rule-studio"),
+    join(dir, "documents"),
+    join(dir, "rulebook", "specs"),
+    join(dir, "rulebook", "sources"),
+  ];
+  let newest = 0;
+  for (const probe of probes) {
+    try {
+      const stat = statSync(probe);
+      if (stat.mtimeMs > newest) newest = stat.mtimeMs;
+    } catch {
+      /* 不存在就跳过：新库可能还没有这些目录 */
+    }
+  }
+  return newest > 0 ? new Date(newest).toISOString() : undefined;
+}
 export function listWorkspaces(env: WorkspacesEnv): WorkspaceEntry[] {
   const config = readConfig(env.userDataDir);
   const registered = registeredMap(config);
@@ -175,6 +203,7 @@ export function listWorkspaces(env: WorkspacesEnv): WorkspaceEntry[] {
       name: registered[abs]?.name ?? meta.name,
       variants: meta.variants,
       ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
+      ...(workspaceActivity(abs) ? { updatedAt: workspaceActivity(abs) } : {}),
       managed,
       current: abs === resolve(env.currentKb),
     });
@@ -323,8 +352,8 @@ export function createWorkspaceFromDoc(
     throw new Error(`文档超过 ${Math.round(MAX_DOC_BYTES / 1024)} KB，请先拆分或压缩`);
   }
 
-  const name = fileName.replace(/\.(md|txt)$/i, "").trim() || "新玩法麻将";
-  const workspace = createWorkspace(env, name, { includeSources: false });
+  // 工作区名等第 1 步「判定基线」时由用户给；这里只占位，不拿文件名当名字
+  const workspace = createWorkspace(env, "未命名玩法", { includeSources: false });
   // 落 _inbox：玩法与基线由「判定基线」那一步决定，这里不预设变体
   const dir = join(workspace.dir, "rulebook", "sources", "_inbox");
   mkdirSync(dir, { recursive: true });
@@ -341,6 +370,32 @@ function sanitizeDocName(raw: string): string {
   const cleaned = base.replace(/[<>:"|?*\u0000-\u001f]/g, "_").trim();
   if (!cleaned) throw new Error("文件名是空的");
   return cleaned;
+}
+/**
+ * 改名：写 workspace.json 的 name，并同步登记表里的名字。
+ * 界面上的工作区名应该由用户在「判定基线」那一步给出，而不是文件名/目录名。
+ */
+export function renameWorkspace(env: WorkspacesEnv, dir: string, name: string): { dir: string; name: string } {
+  const target = resolve(dir);
+  const next = String(name ?? "").trim().slice(0, 60);
+  if (!next) throw new Error("工作区名称不能为空");
+  const metaFile = join(target, WORKSPACE_META);
+  if (!existsSync(metaFile)) throw new Error(`不是工作区：${target}`);
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = JSON.parse(readFileSync(metaFile, "utf8")) as Record<string, unknown>;
+  } catch {
+    meta = {};
+  }
+  meta.name = next;
+  writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}
+`, "utf8");
+  const config = readConfig(env.userDataDir);
+  const registered = registeredMap(config);
+  if (registered[target]) registered[target] = { ...registered[target], name: next };
+  config.workspaces = registered;
+  writeConfig(env.userDataDir, config);
+  return { dir: target, name: next };
 }
 /** 导入外部工作区目录（只登记，不拷贝） */
 export function importWorkspace(env: WorkspacesEnv, dir: string): WorkspaceEntry {

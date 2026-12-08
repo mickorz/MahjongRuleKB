@@ -133,6 +133,16 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 
 已知限制：玩法骨架仍固定继承杭州基座（Rule Studio 的变体模型只有 hangzhou 一个 base），基线判定结果先记录在 `.rule-studio/intake/*.baseline.json`，尚未影响编译。
 
+## 三之六、工作区卡片：名称来自第 1 步，展示最近更新（2026-12-02 追加）
+
+| 问题 | 处理 |
+| --- | --- |
+| 卡片名字是文档文件名 | 拖入文档建库只用占位名「未命名玩法」；第 1 步新增「工作区名称」输入（推荐后预填原文标题），确认时 `renameWorkspace` 改名 |
+| 卡片显示 hangzhou / xiaoshan 标签 | 去掉变体标签（内部 id 对用户无意义），只保留「外部」标记 |
+| 卡片显示绝对路径 | 换成「最近更新 12-08 17:39」：`workspaceActivity` 取 workspace.json / intake.json / runs / documents / rulebook 几处 mtime 的最大值，不递归扫全库 |
+
+端到端实测（`dev-examples/xspec-clarify-check/rename-smoke.mjs`）：建库名「未命名玩法」→ 确认基线填「曲靖飞小鸡麻将」→ 列表里名字已改、updatedAt 有值。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

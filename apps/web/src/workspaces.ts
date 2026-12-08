@@ -229,9 +229,20 @@ ${fontLink}
     });
   };
 
+  // 卡片只显示「最近更新」；路径对用户没意义，保留在 data-dir 里给按钮用
+  var fmtTime = function (iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    var p2 = function (n) { return String(n).padStart(2, "0"); };
+    var sameYear = d.getFullYear() === new Date().getFullYear();
+    var md = p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+    var hm = p2(d.getHours()) + ":" + p2(d.getMinutes());
+    return (sameYear ? md : d.getFullYear() + "-" + md) + " " + hm;
+  };
+
   var cardHtml = function (w, i) {
     var coverName = w.name || w.dir;
-    var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
+    // 不再展示 hangzhou/xiaoshan 这类内部变体 id：对用户没有意义，工作区名才是身份
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
     var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
     // 当前工作区也允许删（用户要求）：删当前库时给更强的确认，说明删完工作台不可用
@@ -248,8 +259,8 @@ ${fontLink}
         "</div>" +
       "</div>" +
       '<div class="ws-card-body">' +
-        '<div class="badges">' + managedBadge + variants + "</div>" +
-        '<div class="dir">' + w.dir + "</div>" +
+        (managedBadge ? '<div class="badges">' + managedBadge + "</div>" : "") +
+        '<div class="dir">' + (w.updatedAt ? "最近更新 " + fmtTime(w.updatedAt) : "还没有内容") + "</div>" +
       "</div>" +
     "</div>";
   };
