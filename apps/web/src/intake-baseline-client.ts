@@ -141,12 +141,21 @@ export const BASELINE_CLIENT_JS = `
         '</div>';
       el('baseline-confirm').disabled = false;
       var nameInput = el('wsname');
-      if (nameInput && !nameInput.value && d.title) nameInput.value = d.title;
+      var suggested = d.suggestedName || d.title || '';
+      if (nameInput && !nameInput.value && suggested) {
+        nameInput.value = suggested;
+        el('confirm-hint').textContent = '基线：' + d.recommended.path + '/；工作区名可改';
+      }
       el('confirm-hint').textContent = '基线：' + d.recommended.path + '/';
       var game = el('game');
       if (game && !game.value) {
-        var slug = doc.replace(/\\.(md|txt)$/i, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-        if (/^[a-z][a-z0-9-]*$/.test(slug)) game.value = slug;
+        // 玩法目录名也吃模型的建议（拼音/英文），没有就退到文件名 slug
+        if (d.suggestedGameSlug) {
+          game.value = d.suggestedGameSlug;
+        } else {
+          var slug = doc.replace(/\.(md|txt)$/i, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+          if (/^[a-z][a-z0-9-]*$/.test(slug)) game.value = slug;
+        }
       }
     }).catch(function (e) {
       runBtn.disabled = false;

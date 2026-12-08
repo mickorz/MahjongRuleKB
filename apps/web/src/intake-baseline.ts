@@ -135,6 +135,10 @@ export interface BaselineRecommendation {
   rejected: Array<{ name: string; why: string }>;
   /** 参与判定的候选 */
   options: BaselineOption[];
+  /** 模型建议的工作区名（≤20 字，去掉「需求/初版」等字样） */
+  suggestedName?: string;
+  /** 模型建议的玩法目录名（小写英文/拼音 kebab-case） */
+  suggestedGameSlug?: string;
   /** 原文标题（H1 或去扩展名的文件名），用来预填工作区名 */
   title?: string;
   problems: string[];
@@ -167,6 +171,36 @@ function systemPrompt(root: string): string {
     .trim();
 }
 
+/**
+ * 工作区名清洗：去掉「需求/初版/文档/开发」这类文档味后缀，限长 20 字。
+ * 模型可能给「曲靖飞小鸡麻将好友房玩法开发需求（初版）」这种，直接当名字太长也不像名字。
+ */
+export function sanitizeWorkspaceName(raw: unknown): string | undefined {
+  let name = String(raw ?? "").trim().replace(/\s+/g, " ");
+  if (!name) return undefined;
+  name = name
+    .replace(/（[^）]*）/g, "")
+    .replace(/\([^)]*\)/g, "")
+    .replace(/(开发)?需求文档?|需求$|初版|终版|v\d+(\.\d+)*$/gi, "")
+    .trim();
+  if (!name) return undefined;
+  return Array.from(name).slice(0, 20).join("").trim() || undefined;
+}
+
+/**
+ * 玩法目录名清洗：玩具目录必须是 [a-z][a-z0-9-]*（服务端 createVariantSkeleton 的硬要求）。
+ * 模型可能给「曲靖飞小鸡」这种中文——那就清洗成空，让界面回落到文件名推导或让人手填。
+ */
+export function sanitizeGameSlug(raw: unknown): string | undefined {
+  const value = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!value || !/^[a-z][a-z0-9-]*$/.test(value)) return undefined;
+  return value.slice(0, 20).replace(/-+$/, "") || undefined;
+}
 /** 模型输出必须是候选里的一个路径（允许给库名/标题，统一归一） */
 function matchOption(raw: string, options: BaselineOption[]): BaselineOption | undefined {
   const value = String(raw ?? "").trim().replace(/\/+$/, "");
@@ -222,7 +256,7 @@ export async function recommendBaseline(
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${systemPrompt(root)}\n\n## 候选知识库（只能从这里选）\n${optionLines.join("\n")}\n\n## 输出\n只输出 JSON：{"baseline":"knowledge/<库名>","short_name":"<该库标题>","why":"依据（说明是否同源、为何不选其它库，≤200字）","rejected":[{"name":"<库名>","why":"≤60字"}]}`,
+      content: `${systemPrompt(root)}\n\n## 候选知识库（只能从这里选）\n${optionLines.join("\n")}\n\n## 输出\n只输出 JSON：{"baseline":"knowledge/<库名>","short_name":"<该库标题>","workspace_name":"<给这个工作区起的名字，≤20字，中文优先，去掉「需求/初版/文档」等字样>","game_slug":"<玩法目录名：小写英文或拼音，kebab-case，字母开头，≤20字符，如 qujing / huzhou>","why":"依据（说明是否同源、为何不选其它库，≤200字）","rejected":[{"name":"<库名>","why":"≤60字"}]}`,
     },
     {
       role: "user",
@@ -239,7 +273,7 @@ export async function recommendBaseline(
   if (start < 0 || end <= start) {
     return { rejected: [], options, problems: [...problems, "模型没有返回 JSON"], model, raw };
   }
-  let parsed: { baseline?: unknown; why?: unknown; rejected?: unknown };
+  let parsed: { baseline?: unknown; why?: unknown; rejected?: unknown; workspace_name?: unknown; game_slug?: unknown };
   try {
     parsed = JSON.parse(text.slice(start, end + 1)) as typeof parsed;
   } catch {
@@ -247,6 +281,8 @@ export async function recommendBaseline(
   }
 
   const matched = matchOption(String(parsed.baseline ?? ""), options);
+  const suggestedName = sanitizeWorkspaceName(parsed.workspace_name);
+  const suggestedGameSlug = sanitizeGameSlug(parsed.game_slug);
   const why = typeof parsed.why === "string" ? parsed.why.trim() : "";
   const rejected = Array.isArray(parsed.rejected)
     ? parsed.rejected
@@ -266,7 +302,18 @@ export async function recommendBaseline(
       raw,
     };
   }
-  return { recommended: matched, why, rejected, options, problems, title, model, raw };
+  return {
+    recommended: matched,
+    why,
+    rejected,
+    options,
+    problems,
+    title,
+    ...(suggestedName ? { suggestedName } : {}),
+    ...(suggestedGameSlug ? { suggestedGameSlug } : {}),
+    model,
+    raw,
+  };
 }
 
 export interface ConfirmBaselineResult {

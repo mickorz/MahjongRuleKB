@@ -153,6 +153,15 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 
 实测：点卡片后 `switch` 返回 ok，`/workbench` 200；页面无 `data-dir`、无「切换」按钮。
 
+## 三之八、第 1 步：原文可删除，名称/目录名 AI 预填（2026-12-02 追加）
+
+| 项 | 处理 |
+| --- | --- |
+| 原文列表 | 右侧加垃圾桶按钮（行内 SVG，无 emoji）；点击二次确认 → `POST /api/intake/inbox/delete` → 只刷新列表 |
+| 删除安全 | `removeInboxDoc` 走 `safeDocName` 消毒，`../../workspace.json` 这类被拒（实测报「只支持 .md / .txt」） |
+| 工作区名称 | 模型按提示词返回 `workspace_name`（≤20 字，去「需求/初版/文档」），清洗后预填；无则回落原文标题 |
+| 玩法目录名 | 模型返回 `game_slug`（小写英文/拼音 kebab-case），清洗成 `[a-z][a-z0-9-]*` 后预填；不行就回落文件名 slug |
+
 ## 四、测试索引
 
 | 范围 | 文件 |

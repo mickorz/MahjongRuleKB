@@ -10,6 +10,7 @@ import {
   confirmBaseline,
   listInbox,
   recommendBaseline,
+  removeInboxDoc,
   saveInboxDoc,
   INBOX_DIR,
 } from "../../apps/web/src/intake-baseline.ts";
@@ -174,6 +175,35 @@ describe("判定对象来源：直接读 inbox，不依赖页面 DOM", () => {
       expect(html).toContain('id="baseline-doc"');
     } finally {
       rmSync(kb, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("删除已上传原文（第 1 步列表垃圾桶）", () => {
+  it("removeInboxDoc 删得掉；不存在的文件不报错", () => {
+    saveInboxDoc(kb, { fileName: "待删.md", bytes: Buffer.from("# 待删\n") });
+    expect(listInbox(kb).map((f) => f.name)).toEqual(["待删.md"]);
+    removeInboxDoc(kb, "待删.md");
+    expect(listInbox(kb)).toEqual([]);
+    expect(() => removeInboxDoc(kb, "待删.md")).not.toThrow();
+  });
+
+  it("拒绝非法文件名（不能借删除删到别的目录）", () => {
+    expect(() => removeInboxDoc(kb, "../../workspace.json")).toThrowError(/只支持/);
+  });
+
+  it("页面模板里有删除按钮与接口调用", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const tmp = join(tmpdir(), `kb-intake-del-${process.pid}-${Date.now()}`);
+    mkdirSync(tmp, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      expect(html).toContain("doc-del");
+      expect(html).toContain("/api/intake/inbox/delete");
+      expect(html).toContain("删除这篇原文");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

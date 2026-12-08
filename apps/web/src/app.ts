@@ -81,6 +81,7 @@ import {
   baselineOptions,
   confirmBaseline,
   listInbox,
+  removeInboxDoc,
   recommendBaseline,
   saveInboxDoc,
 } from "./intake-baseline.ts";
@@ -268,6 +269,7 @@ export type ApiRoute =
   | { kind: "intake-baseline-js" }
   | { kind: "intake-baseline-options" }
   | { kind: "intake-inbox" }
+  | { kind: "intake-inbox-delete" }
   | { kind: "intake-baseline-recommend" }
   | { kind: "intake-baseline-confirm" }
   | { kind: "intake-knowledge-import" }
@@ -341,6 +343,7 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/intake-baseline.js") return { kind: "intake-baseline-js" };
   if (pathname === "/api/intake/baseline/options") return { kind: "intake-baseline-options" };
   if (pathname === "/api/intake/inbox") return { kind: "intake-inbox" };
+  if (pathname === "/api/intake/inbox/delete") return { kind: "intake-inbox-delete" };
   if (pathname === "/api/intake/baseline/recommend") return { kind: "intake-baseline-recommend" };
   if (pathname === "/api/intake/baseline/confirm") return { kind: "intake-baseline-confirm" };
   if (pathname === "/api/intake/knowledge-import") return { kind: "intake-knowledge-import" };
@@ -1086,6 +1089,17 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
   }
 
+  // 删除 _inbox 里的一篇原文（第 1 步列表右侧垃圾桶）
+  if (ctx.url.pathname === "/api/intake/inbox/delete") {
+    const file = typeof body.file === "string" ? body.file : "";
+    if (!file) return json(res, 400, { error: "bad_file", message: "缺少 file" });
+    try {
+      removeInboxDoc(ctx.kbRoot, file);
+      return json(res, 200, { ok: true, file });
+    } catch (e) {
+      return json(res, 400, { error: "delete_failed", message: (e as Error).message });
+    }
+  }
   // 判定基线：模型只从候选里挑一个
   if (ctx.url.pathname === "/api/intake/baseline/recommend") {
     const file = typeof body.file === "string" ? body.file : "";

@@ -198,6 +198,13 @@ ${fontLink}
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
   .item { border: 1px solid rgba(34,29,22,.10); border-radius: 8px; padding: 9px 12px; font-size: 13px; }
+  /* 原文条目：左侧信息，右侧删除按钮 */
+  .item.has-del { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+  .item.has-del .doc-main { min-width: 0; }
+  .item .doc-del { grid-row: 1 / span 3; grid-column: 2; border: 1px solid rgba(163,74,60,.28); background: #fff;
+    color: #A34A3C; border-radius: 7px; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; padding: 0; }
+  .item .doc-del:hover { background: #FBF1EF; border-color: rgba(163,74,60,.5); }
+  .item .doc-del:disabled { opacity: .5; cursor: not-allowed; }
   .item .path { font-family: ui-monospace, monospace; font-size: 11px; color: #7B7160; word-break: break-all; }
   .item .meta { color: #938979; font-size: 11px; margin-top: 3px; }
   .muted { color: #938979; font-size: 12px; }
@@ -458,10 +465,29 @@ ${fontLink}
         state.sources = (res.data.files || []);
         var box = el("sources");
         if (!state.sources.length) { box.innerHTML = '<p class="empty">还没有上传原文</p>'; return; }
+        var trash = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
         box.innerHTML = state.sources.map(function (f) {
-          return '<div class="item"><div>' + f.name + '</div><div class="path">' + f.path + "</div>" +
-            '<div class="meta">' + Math.round(f.bytes / 1024) + " KB</div></div>";
+          return '<div class="item has-del" data-file="' + f.name + '">' +
+            '<div class="doc-main"><div>' + f.name + '</div><div class="path">' + f.path + '</div>' +
+            '<div class="meta">' + Math.round(f.bytes / 1024) + ' KB</div></div>' +
+            '<button class="doc-del" type="button" data-file="' + f.name + '" title="删除这篇原文">' + trash + '</button>' +
+          '</div>';
         }).join("");
+        // 删除原文：二次确认后删，删完只刷新列表（判定区的候选不受影响）
+        box.querySelectorAll('.doc-del').forEach(function (btn) {
+          btn.addEventListener('click', function (event) {
+            event.stopPropagation();
+            var name = btn.getAttribute('data-file');
+            if (!window.confirm('删除这篇原文？\n' + name + '\n\n只从「已上传」里移除，不涉及规则资产。')) return;
+            btn.disabled = true;
+            api('/api/intake/inbox/delete', { file: name }).then(function (res) {
+              if (!res.ok) { btn.disabled = false; toast('删除失败：' + (res.data.message || res.data.error)); return; }
+              toast('已删除 ' + name);
+              loadSources();
+            }).catch(function (e) { btn.disabled = false; toast('删除失败：' + e.message); });
+          });
+        });
       });
     };
     var upload = function (file) {
