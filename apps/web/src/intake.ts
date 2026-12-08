@@ -76,11 +76,9 @@ export function intakeHtml(options: IntakePageOptions): string {
     upload: `
       <div class="row" style="margin-bottom:14px">
         <label class="muted" for="variant">目标玩法</label>
-        <select id="variant">${(options.variants ?? [variant])
-          .map((v) => `<option value="${v}"${v === variant ? " selected" : ""}>${v}</option>`)
-          .join("")}</select>
-        <button class="btn" id="new-variant" type="button" style="padding:6px 12px">＋ 新建玩法</button>
-        <span class="muted" id="new-variant-hint"></span>
+        <input id="variant" type="text" value="${variant}" placeholder="小写英文，如 xiaoshan / tonglu"
+          style="min-width:220px;padding:6px 10px;border:1px solid rgba(168,132,46,.4);border-radius:6px;font-size:13px" />
+        <span class="muted" id="variant-hint">填已有的直接用；填新的会自动建一套玩法骨架</span>
       </div>
       <div class="drop" id="drop">
         <div class="big">拖拽 Markdown 到这里，或点击选择文件</div>
@@ -380,32 +378,48 @@ ${fontLink}
     });
   }
 
-  // ── 变体切换与新建（第 1 步的玩法下拉） ──
-  var variantSelect = el("variant");
-  if (variantSelect) {
-    variantSelect.addEventListener("change", function () {
-      // 换玩法 = 换一整套数据，直接重载到第一步
-      location.href = "/intake/upload?v=" + encodeURIComponent(variantSelect.value);
+  // ── 目标玩法输入框：已有就直接切；没有就建骨架再切 ──
+  var variantInput = el("variant");
+  var knownVariants = ${JSON.stringify(options.variants ?? [variant])};
+  var ensureVariant = function (raw) {
+    var name = String(raw || "").trim().toLowerCase();
+    if (!name) {
+      toast("请填写目标玩法");
+      variantInput.value = VARIANT;
+      return;
+    }
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+      toast("只能用小写字母、数字、连字符，且字母开头");
+      variantInput.value = VARIANT;
+      return;
+    }
+    if (name === VARIANT) return;
+    // 已有玩法：换玩法 = 换一整套数据，直接重载到第一步
+    if (knownVariants.indexOf(name) >= 0) {
+      location.href = "/intake/upload?v=" + encodeURIComponent(name);
+      return;
+    }
+    variantInput.disabled = true;
+    api("/api/workspaces/variant", { variant: name }).then(function (res) {
+      variantInput.disabled = false;
+      if (!res.ok) {
+        toast("新建玩法失败：" + (res.data.message || res.data.error || res.status));
+        variantInput.value = VARIANT;
+        return;
+      }
+      toast("已创建玩法 " + name + "（继承杭州基座 " + res.data.base_version + "）");
+      location.href = "/intake/upload?v=" + encodeURIComponent(name);
+    }).catch(function (e) {
+      variantInput.disabled = false;
+      toast("新建玩法失败：" + e.message);
+      variantInput.value = VARIANT;
     });
-  }
-  var newVariantBtn = el("new-variant");
-  if (newVariantBtn) {
-    newVariantBtn.addEventListener("click", function () {
-      var name = prompt("新玩法目录名（小写英文，如 tonglu / chunan / shaoxing）：");
-      if (!name) return;
-      name = name.trim().toLowerCase();
-      if (!/^[a-z][a-z0-9-]*$/.test(name)) { toast("只能用小写字母、数字、连字符，且字母开头"); return; }
-      newVariantBtn.disabled = true;
-      api("/api/workspaces/variant", { variant: name }).then(function (res) {
-        newVariantBtn.disabled = false;
-        if (!res.ok) {
-          toast("新建玩法失败：" + (res.data.message || res.data.error || res.status));
-          return;
-        }
-        toast("已创建玩法 " + name + "（继承杭州基座 " + res.data.base_version + "）");
-        location.href = "/intake/upload?v=" + encodeURIComponent(name);
-      }).catch(function (e) { newVariantBtn.disabled = false; toast("新建玩法失败：" + e.message); });
+  };
+  if (variantInput) {
+    variantInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); ensureVariant(variantInput.value); }
     });
+    variantInput.addEventListener("change", function () { ensureVariant(variantInput.value); });
   }
 
   // ── 第 1 步：上传 ──

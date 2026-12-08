@@ -134,3 +134,30 @@ describe("变体资料上传", () => {
     expect(records[0]!.sha256).toHaveLength(64);
   });
 });
+
+describe("第一步目标玩法：输入框（不再是下拉 + 新建按钮）", () => {
+  it("页面只有输入框，JS 里带自动建玩法逻辑", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const kb = join(tmpdir(), `kb-intake-page-${process.pid}-${Date.now()}`);
+    mkdirSync(kb, { recursive: true });
+    try {
+      const html = intakeHtml({
+        step: "upload",
+        states: computeSteps(kb, "xiaoshan"),
+        variant: "xiaoshan",
+        variants: ["hangzhou", "xiaoshan"],
+      });
+      // 输入框在、下拉与「新建玩法」按钮不在
+      expect(html).toContain('<input id="variant" type="text"');
+      expect(html).not.toContain('<select id="variant"');
+      expect(html).not.toContain("新建玩法</button>");
+      // 已有玩法直接切；新玩法自动建骨架
+      expect(html).toContain('var knownVariants = ["hangzhou","xiaoshan"]');
+      expect(html).toContain("/api/workspaces/variant");
+      expect(html).toContain("ensureVariant");
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
+  });
+});
