@@ -31,11 +31,41 @@ export const BASELINE_CLIENT_JS = `
 
   function el(id) { return document.getElementById(id); }
 
+  // 上传过的原文：优先用户勾选，否则取 inbox 第一篇。
+  // 之前靠读 #sources 的 DOM 文本，但那份列表由页面另一个脚本渲染、结构没有 .n，
+  // 取不到就误报「先上传原文」。这里直接读接口，唯一事实源。
+  var inbox = [];
+
   function selectedDoc() {
     var radio = document.querySelector('input[name="doc"]:checked');
     if (radio) return radio.value;
-    var first = document.querySelector('#sources .item .n');
-    return first ? first.textContent.trim() : '';
+    return inbox.length ? inbox[0].name : '';
+  }
+
+  function renderDocPicker() {
+    var box = el('baseline-doc');
+    if (!box) return;
+    if (inbox.length === 0) {
+      box.innerHTML = '<p class="empty">还没有上传原文：先在上面的拖拽区传一篇 .md</p>';
+      return;
+    }
+    if (inbox.length === 1) {
+      box.innerHTML = '<div class="item"><div class="muted" style="margin-bottom:4px">判定对象</div><div>' + inbox[0].name + '</div></div>';
+      return;
+    }
+    box.innerHTML = '<div class="item"><div class="muted" style="margin-bottom:6px">判定对象（' + inbox.length + ' 篇，选一篇）</div>' +
+      inbox.map(function (file, index) {
+        return '<label style="display:flex;gap:8px;align-items:center;padding:4px 0">' +
+          '<input type="radio" name="doc" value="' + file.name + '"' + (index === 0 ? ' checked' : '') + ' />' +
+          '<span>' + file.name + '</span></label>';
+      }).join('') + '</div>';
+  }
+
+  function loadInbox() {
+    return fetch('/api/intake/inbox')
+      .then(function (r) { return r.json(); })
+      .then(function (data) { inbox = (data && data.files) || []; renderDocPicker(); })
+      .catch(function () { inbox = []; renderDocPicker(); });
   }
 
   var recommendedPath = null;
@@ -76,8 +106,15 @@ export const BASELINE_CLIENT_JS = `
     .then(renderOptions)
     .catch(function () { renderOptions(null); });
 
+  loadInbox();
+
   var runBtn = el('baseline-run');
   if (runBtn) runBtn.addEventListener('click', function () {
+    // 用户可能刚上传完还没刷新：先同步一次 inbox 再判定
+    loadInbox().then(function () { startRecommend(); });
+  });
+
+  function startRecommend() {
     var doc = selectedDoc();
     if (!doc) { toast('先上传原文'); return; }
     runBtn.disabled = true;
@@ -114,10 +151,11 @@ export const BASELINE_CLIENT_JS = `
       el('baseline-hint').textContent = '判定失败';
       toast('判定失败：' + e.message);
     });
-  });
+  }
 
   var confirmBtn = el('baseline-confirm');
   if (confirmBtn) confirmBtn.addEventListener('click', function () {
+    if (inbox.length === 0) { toast('先上传原文'); return; }
     var doc = selectedDoc();
     var game = String(el('game').value || '').trim().toLowerCase();
     if (!doc) { toast('先上传原文'); return; }

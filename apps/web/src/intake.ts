@@ -84,6 +84,7 @@ export function intakeHtml(options: IntakePageOptions): string {
       <div id="baseline-panel">
         <h3 class="bl-title">判定基线</h3>
         <p class="sub">按 <code>1-diff-baseline-skill</code> 的规则，对着工作区 <code>knowledge/</code> 判一次：这份原文集成哪个基线。</p>
+        <div id="baseline-doc"></div>
         <div id="baseline-assets"></div>
         <div id="baseline-options"></div>
         <div class="row" style="margin-top:10px">

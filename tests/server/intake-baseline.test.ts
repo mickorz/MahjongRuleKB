@@ -151,3 +151,29 @@ describe("判定基线属于第 1 步（路由与静态脚本）", () => {
     expect(BASELINE_CLIENT_JS).toContain("baseline-panel");
   });
 });
+
+describe("判定对象来源：直接读 inbox，不依赖页面 DOM", () => {
+  it("脚本自己拉 /api/intake/inbox，有多篇才让勾选", async () => {
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    expect(BASELINE_CLIENT_JS).toContain("/api/intake/inbox");
+    expect(BASELINE_CLIENT_JS).toContain("function loadInbox");
+    expect(BASELINE_CLIENT_JS).toContain("baseline-doc");
+    // 不再靠 #sources 里的 .n 文本（那个结构不存在，导致误报「先上传原文」）
+    expect(BASELINE_CLIENT_JS).not.toContain("#sources .item .n");
+    // 判定前先同步一次 inbox：刚上传没刷新也能用
+    expect(BASELINE_CLIENT_JS).toContain("loadInbox().then(function () { startRecommend(); })");
+  });
+
+  it("第 1 步页面留了判定对象容器", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const kb = join(tmpdir(), `kb-intake-doc-${process.pid}-${Date.now()}`);
+    mkdirSync(kb, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "upload", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
+      expect(html).toContain('id="baseline-doc"');
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
+  });
+});
