@@ -103,6 +103,18 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 实现：`workspaces-store.deleteWorkspace`（新增 `clearedCurrent`）、`readWorkspaceState`、`app.ts` 的 `hasWorkspace` 守卫 + `workspaceStateResolver` 选项（只有入口 `index.ts` 传，测试与嵌入式调用不受影响）。
 测试：`tests/server/workspaces.test.ts`（删除当前库、删光后 303/409、`/workspaces`+`/settings` 仍 200）。
 
+## 三之四、工作区页改为「拖入需求文档」（2026-12-02 追加）
+
+去掉了「导入压缩包」「导入文件夹」两张卡，换成一个整宽拖放区：
+
+| 拖入 | 行为 |
+| --- | --- |
+| `.md` / `.txt` | `POST /api/workspaces/from-doc`：新建工作区（名取文档名去扩展名，不继承模板原始资料）→ 写入 `rulebook/sources/<玩法>/`（优先非 hangzhou 变体）→ 自动切换 → 跳 `/intake` |
+| `.zip` | 仍走原 `import-zip`（能力保留，只是没有卡片入口） |
+
+服务端：`createWorkspaceFromDoc`（文件名消毒、只收 md/txt、2MB 上限、CRLF→LF）。
+测试：`tests/server/workspaces.test.ts`（新建并落盘、非法类型/空文档被拒、页面不再出现旧入口）。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

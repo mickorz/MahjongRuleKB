@@ -58,6 +58,7 @@ import {
 // 工作区管理：main 一侧只有基础 CRUD，本分支补了导出/导入（zip 与文件夹）
 import {
   createWorkspace,
+  createWorkspaceFromDoc,
   deleteWorkspace,
   exportWorkspace,
   exportWorkspaceToFile,
@@ -833,6 +834,21 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
 
   // ---- 以下三个分支处理「原始字节体」，必须在 readBody（按 JSON 解析）之前分流 ----
 
+  // 拖入需求文档：新建工作区并把文档放进原始资料目录（intake 第 1 步直接能看到）
+  if (ctx.url.pathname === "/api/workspaces/from-doc") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = Buffer.concat(chunks);
+    const rawName = String(req.headers["x-file-name"] ?? "");
+    const fileName = rawName ? decodeURIComponent(rawName) : "需求文档.md";
+    try {
+      const result = createWorkspaceFromDoc(workspacesEnv(ctx.kbRoot), { fileName, bytes: body });
+      console.log(`[workspaces] 拖入需求文档：${fileName} → ${result.workspace.dir}（${result.relativePath}）`);
+      return json(res, 200, { ok: true, ...result });
+    } catch (e) {
+      return json(res, 400, { error: "from_doc_failed", message: (e as Error).message });
+    }
+  }
   // 工作区 zip 导入（用户分享的整包 .zip）
   if (ctx.url.pathname === "/api/workspaces/import-zip") {
     const chunks: Buffer[] = [];

@@ -429,3 +429,90 @@ describe("删光工作区后：工作台挡住，/workspaces 仍可自救", () =
     expect((await fetch(`${base}/settings`, { headers: { accept: "text/html" } })).status).toBe(200);
   });
 });
+
+describe("拖入需求文档新建工作区", () => {
+  let root: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    root = join(tmpdir(), `ws-doc-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(join(currentKb, "rulebook/sources/xiaoshan"), { recursive: true });
+    mkdirSync(join(currentKb, "rulebook/specs"), { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou", "xiaoshan"] }), "utf8");
+    writeFileSync(join(currentKb, "rulebook/sources/xiaoshan/old.md"), "# 旧资料\n", "utf8");
+    process.env.RULE_STUDIO_USER_DATA = userData;
+    process.env.RULE_STUDIO_WORKSPACES_DIR = lib;
+    process.env.RULE_STUDIO_TEMPLATE = currentKb; // 用当前库当模板
+    server = createWorkbenchServer({ kbRoot: currentKb, kbResolver: readConfigKbDir, workspaceStateResolver: readWorkspaceState });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    delete process.env.RULE_STUDIO_USER_DATA;
+    delete process.env.RULE_STUDIO_WORKSPACES_DIR;
+    delete process.env.RULE_STUDIO_TEMPLATE;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("新建工作区 + 文档落到 rulebook/sources/<玩法>/ + 自动切换", async () => {
+    const res = await fetch(`${base}/api/workspaces/from-doc`, {
+      method: "POST",
+      headers: {
+        "x-rule-studio": "1",
+        "content-type": "text/markdown",
+        "x-file-name": encodeURIComponent("湖州麻将差异.md"),
+      },
+      body: "# 湖州麻将\n底分 2 分。\r\n",
+    });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.workspace.name).toBe("湖州麻将差异");
+    expect(data.variant).toBe("xiaoshan");
+    expect(data.relativePath).toBe("rulebook/sources/xiaoshan/湖州麻将差异.md");
+    const file = join(data.workspace.dir, data.relativePath);
+    expect(existsSync(file)).toBe(true);
+    // CRLF 归一成 LF
+    expect(readFileSync(file, "utf8")).toBe("# 湖州麻将\n底分 2 分。\n");
+    // 新库不继承模板的原始资料（includeSources=false）
+    expect(existsSync(join(data.workspace.dir, "rulebook/sources/xiaoshan/old.md"))).toBe(false);
+    // 自动切换到新库
+    expect((await (await fetch(`${base}/api/workspaces`)).json()).current).toBe(data.workspace.dir);
+  });
+
+  it("非 .md/.txt 与空文档被拒", async () => {
+    const bad = await fetch(`${base}/api/workspaces/from-doc`, {
+      method: "POST",
+      headers: { "x-rule-studio": "1", "content-type": "application/octet-stream", "x-file-name": encodeURIComponent("规则.docx") },
+      body: "xx",
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).message).toMatch(/只支持 \.md \/ \.txt/);
+
+    const empty = await fetch(`${base}/api/workspaces/from-doc`, {
+      method: "POST",
+      headers: { "x-rule-studio": "1", "content-type": "text/markdown", "x-file-name": encodeURIComponent("空.md") },
+      body: "",
+    });
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).message).toMatch(/空的/);
+  });
+
+  it("工作区页只剩「拖入需求文档」，不再有导入压缩包/文件夹", async () => {
+    const res = await fetch(`${base}/workspaces`, { headers: { accept: "text/html" } });
+    const html = await res.text();
+    expect(html).toContain("拖入需求文档");
+    expect(html).not.toContain("导入压缩包");
+    expect(html).not.toContain("导入文件夹");
+    expect(html).toContain("/api/workspaces/from-doc");
+  });
+});

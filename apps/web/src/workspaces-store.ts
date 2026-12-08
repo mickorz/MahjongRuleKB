@@ -305,6 +305,44 @@ export function createWorkspace(env: WorkspacesEnv, name: string, options: Creat
   return { dir, name, variants: (meta.variants as string[]) ?? [], createdAt: meta.createdAt as string, managed: true, current: true };
 }
 
+/**
+ * 拖入需求文档新建工作区：
+ * 1. 用文档名（去扩展名）作为工作区名；
+ * 2. 新建工作区（不继承模板原始资料），把文档写进 rulebook/sources/<玩法>/；
+ * 3. 自动切换成当前工作区，返回落点相对路径供界面提示。
+ * 玩法选择：优先工作区里第一个非 hangzhou 变体（模板自带 xiaoshan），否则 hangzhou。
+ */
+export function createWorkspaceFromDoc(
+  env: WorkspacesEnv,
+  input: { fileName: string; bytes: Buffer },
+): { workspace: WorkspaceEntry; variant: string; relativePath: string } {
+  const fileName = sanitizeDocName(input.fileName);
+  if (!/\.(md|txt)$/i.test(fileName)) throw new Error(`只支持 .md / .txt 需求文档，收到：${fileName}`);
+  if (input.bytes.length === 0) throw new Error("文档是空的");
+  if (input.bytes.length > MAX_DOC_BYTES) {
+    throw new Error(`文档超过 ${Math.round(MAX_DOC_BYTES / 1024)} KB，请先拆分或压缩`);
+  }
+
+  const name = fileName.replace(/\.(md|txt)$/i, "").trim() || "新玩法麻将";
+  const workspace = createWorkspace(env, name, { includeSources: false });
+  const variant = workspace.variants.find((v) => v !== "hangzhou") ?? workspace.variants[0] ?? "hangzhou";
+  const dir = join(workspace.dir, "rulebook", "sources", variant);
+  mkdirSync(dir, { recursive: true });
+  const target = join(dir, fileName);
+  writeFileSync(target, input.bytes.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+  return { workspace, variant, relativePath: `rulebook/sources/${variant}/${fileName}` };
+}
+
+/** 需求文档大小上限：单篇 2MB，超了让人先拆 */
+const MAX_DOC_BYTES = 2 * 1024 * 1024;
+
+/** 文件名消毒：只留 basename，去掉路径与非法字符 */
+function sanitizeDocName(raw: string): string {
+  const base = String(raw ?? "").split(/[\\/]/).pop() ?? "";
+  const cleaned = base.replace(/[<>:"|?*\u0000-\u001f]/g, "_").trim();
+  if (!cleaned) throw new Error("文件名是空的");
+  return cleaned;
+}
 /** 导入外部工作区目录（只登记，不拷贝） */
 export function importWorkspace(env: WorkspacesEnv, dir: string): WorkspaceEntry {
   dir = resolve(dir);

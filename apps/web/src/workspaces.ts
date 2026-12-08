@@ -84,6 +84,10 @@ ${fontLink}
     color: #7B7160; cursor: pointer; transition: border-color .2s, color .2s;
   }
   .ws-card-new:hover { border-color: #A8842E; color: #8C6C22; }
+  /* 拖入需求文档：整块可拖可点，拖动悬停时高亮 */
+  .ws-drop { grid-column: span 2; min-height: 168px; border-style: dashed; }
+  .ws-drop.dragging { border-color: #A8842E; background: #F8F4EB; color: #8C6C22; }
+  @media (max-width: 720px) { .ws-drop { grid-column: span 1; } }
   .ws-card-new .circle { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 22px; }
   .ws-card-new .t { font-size: 14px; font-weight: 500; }
   .ws-card-new .d { font-size: 12px; max-width: 180px; text-align: center; }
@@ -133,6 +137,7 @@ ${fontLink}
   </div>
   <div class="ws-grid" id="ws-grid"></div>
   <input type="file" id="zip-picker" accept=".zip,application/zip" hidden />
+  <input type="file" id="doc-picker" accept=".md,.txt,text/markdown,text/plain" hidden />
   <p class="ws-empty" id="ws-empty" hidden>还没有工作区。点右上角「新建工作区」从内置模板开始，或选虚线卡「导入本地目录」。</p>
 </div>
 <dialog class="ws-dialog" id="ws-dialog">
@@ -283,7 +288,7 @@ ${fontLink}
           "已导出",
           "<p>文件：<b>" + info.fileName + "</b>（" + info.fileCount + " 个文件 / " + kb + " KB）</p>" +
             '<p style="margin-top:8px;color:#5E5447;font-size:12.5px;overflow-wrap:anywhere">保存位置：' + info.path + "</p>" +
-            '<p style="margin-top:8px;color:#7B7160;font-size:12.5px">把这个 .zip 发给别人，他们在「导入压缩包」里选它就能用。</p>',
+            '<p style="margin-top:8px;color:#7B7160;font-size:12.5px">把这个 .zip 发给别人：拖到「拖入需求文档」区域即可导入（.zip 也认）。</p>',
           "打开所在文件夹",
           "关闭",
         ).then(function (open) {
@@ -340,8 +345,11 @@ document.getElementById("set-save").addEventListener("click", function () {
       var list = data.workspaces || [];
       cardIndex = 0;
       grid.innerHTML = list.map(cardHtml).join("") +
-        '<div class="ws-card-new" id="card-import-zip"><div class="circle">＋</div><div class="t">导入压缩包</div><div class="d">选一个工作区 .zip（别人导出的包）</div></div>' +
-        '<div class="ws-card-new" id="card-import-dir"><div class="circle">＋</div><div class="t">导入文件夹</div><div class="d">复制一个工作区目录进库</div></div>';
+        '<div class="ws-card-new ws-drop" id="card-drop-doc">' +
+          '<div class="circle">＋</div>' +
+          '<div class="t">拖入需求文档</div>' +
+          '<div class="d">把 .md / .txt 拖到这里（或点击选择）：自动新建工作区，并把文档放进原始资料</div>' +
+        '</div>';
       empty.hidden = list.length > 0;
       var current = list.filter(function (w) { return w.current; })[0];
       sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
@@ -378,19 +386,65 @@ document.getElementById("set-save").addEventListener("click", function () {
           }
         });
       });
-      var zipCard = document.getElementById("card-import-zip");
-      if (zipCard) zipCard.addEventListener("click", function () {
-        var picker = document.getElementById("zip-picker");
-        picker.value = "";
-        picker.click();
-      });
-      var dirCard = document.getElementById("card-import-dir");
-      if (dirCard) dirCard.addEventListener("click", function () {
-        dirDialog("导入文件夹（复制进工作区库）").then(function (dir) {
-          if (!dir) return;
-          act("/api/workspaces/import-copy", { dir: dir }, "已导入文件夹").then(load);
+      var dropCard = document.getElementById("card-drop-doc");
+      var docPicker = document.getElementById("doc-picker");
+      var postDoc = function (file) {
+        if (!file) return;
+        if (!/\.(md|txt)$/i.test(file.name)) { toast("只支持 .md / .txt 需求文档"); return; }
+        toast("正在新建工作区并导入「" + file.name + "」…");
+        fetch("/api/workspaces/from-doc", {
+          method: "POST",
+          headers: { "x-rule-studio": "1", "content-type": "text/markdown", "x-file-name": encodeURIComponent(file.name) },
+          body: file,
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data.ok) return toast("导入失败：" + (data.message || data.error));
+            toast("已新建「" + data.workspace.name + "」，文档在 " + data.relativePath);
+            setTimeout(function () { location.href = "/intake"; }, 700);
+          })
+          .catch(function () { toast("导入失败（网络中断或文档过大）"); });
+      };
+      var postZip = function (file) {
+        fetch("/api/workspaces/import-zip", {
+          method: "POST",
+          headers: { "x-rule-studio": "1", "content-type": "application/zip" },
+          body: file,
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data.ok) return toast("导入失败：" + (data.message || data.error));
+            toast("已导入「" + data.workspace.name + "」");
+            load();
+          })
+          .catch(function () { toast("导入失败（网络或包损坏）"); });
+      };
+      if (dropCard) {
+        dropCard.addEventListener("click", function () {
+          docPicker.value = "";
+          docPicker.click();
         });
-      });
+        // 拖入：文档走 from-doc，整包 .zip 仍走导入（不再有卡片，但保留能力）
+        ["dragenter", "dragover"].forEach(function (name) {
+          dropCard.addEventListener(name, function (event) {
+            event.preventDefault();
+            dropCard.classList.add("dragging");
+          });
+        });
+        ["dragleave", "drop"].forEach(function (name) {
+          dropCard.addEventListener(name, function () { dropCard.classList.remove("dragging"); });
+        });
+        dropCard.addEventListener("drop", function (event) {
+          event.preventDefault();
+          var file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+          if (!file) return;
+          if (/\.zip$/i.test(file.name)) return postZip(file);
+          postDoc(file);
+        });
+      }
+      if (docPicker) docPicker.addEventListener("change", function () { postDoc(docPicker.files && docPicker.files[0]); });
+      var zipPicker = document.getElementById("zip-picker");
+      if (zipPicker) zipPicker.addEventListener("change", function () { postZip(zipPicker.files && zipPicker.files[0]); });
     }).catch(function () { toast("加载工作区列表失败"); });
   };
 
