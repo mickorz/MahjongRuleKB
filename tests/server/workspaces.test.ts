@@ -477,14 +477,15 @@ describe("拖入需求文档新建工作区", () => {
     const data = await res.json();
     expect(data.ok).toBe(true);
     expect(data.workspace.name).toBe("湖州麻将差异");
-    expect(data.variant).toBe("xiaoshan");
-    expect(data.relativePath).toBe("rulebook/sources/xiaoshan/湖州麻将差异.md");
+    // 玩法未定：原文落在 _inbox，等「判定基线」再移进变体目录
+    expect(data.relativePath).toBe("rulebook/sources/_inbox/湖州麻将差异.md");
     const file = join(data.workspace.dir, data.relativePath);
     expect(existsSync(file)).toBe(true);
     // CRLF 归一成 LF
     expect(readFileSync(file, "utf8")).toBe("# 湖州麻将\n底分 2 分。\n");
     // 新库不继承模板的原始资料（includeSources=false）
     expect(existsSync(join(data.workspace.dir, "rulebook/sources/xiaoshan/old.md"))).toBe(false);
+    expect(existsSync(join(data.workspace.dir, "rulebook/sources/_inbox/湖州麻将差异.md"))).toBe(true);
     // 自动切换到新库
     expect((await (await fetch(`${base}/api/workspaces`)).json()).current).toBe(data.workspace.dir);
   });

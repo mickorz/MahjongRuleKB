@@ -115,6 +115,22 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 服务端：`createWorkspaceFromDoc`（文件名消毒、只收 md/txt、2MB 上限、CRLF→LF）。
 测试：`tests/server/workspaces.test.ts`（新建并落盘、非法类型/空文档被拒、页面不再出现旧入口）。
 
+## 三之五、intake 第 1 步只上传 + 「判定基线」独立步骤（2026-12-02 追加）
+
+按 xc-spec-clarify 的 `1-diff-baseline-skill` 重新分工：第 1 步只上传原文；集成哪个基线由下一步按知识库判定。
+
+| 环节 | 行为 |
+| --- | --- |
+| 第 1 步上传 | `POST /api/intake/inbox` → `rulebook/sources/_inbox/<file>.md`（不绑定玩法）；页面给「下一步：判定基线」入口 |
+| `/intake/baseline` | 选原文 → 点「让模型判定」→ `POST /api/intake/baseline/recommend`：提示词 = `1-diff-baseline-skill/SKILL.md` + `references/rules.md` + 候选库索引 + 原文前 4K；**候选由代码从 `knowledge/` 算出，模型只能在候选里选** |
+| 确认 | `POST /api/intake/baseline/confirm`：校验基线在候选内 → `createVariantSkeleton` 建玩法 → 文档移进 `rulebook/sources/<玩法>/` → 写 `.rule-studio/intake/<玩法>.baseline.json` |
+| 口径资产 | 建工作区（含拖入文档）时自动从 `xc-spec-clarify` 拷 `.opencode/skills` + `knowledge`（实测 219 文件）；缺时基线页有「拷一份进来」按钮（`POST /api/intake/knowledge-import`） |
+
+真实模型实测（`dev-examples/xspec-clarify-check/baseline-smoke.mjs`）：上传《湖州麻将》→ 推荐 `knowledge/通用基座`，依据写明「在全文规则上新开一局」并解释为何不选同名相近的《杭州麻将》。
+测试：`tests/server/intake-baseline.test.ts`（9 条）、`tests/server/intake-endpoint.test.ts`（第 1 步只剩上传）。
+
+已知限制：玩法骨架仍固定继承杭州基座（Rule Studio 的变体模型只有 hangzhou 一个 base），基线判定结果先记录在 `.rule-studio/intake/*.baseline.json`，尚未影响编译。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

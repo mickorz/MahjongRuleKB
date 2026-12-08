@@ -74,6 +74,17 @@ import {
   type WorkspacesEnv,
 } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
+import {
+  baselineAssetsReady,
+  baselineOptions,
+  confirmBaseline,
+  listInbox,
+  recommendBaseline,
+  saveInboxDoc,
+} from "./intake-baseline.ts";
+import { baselineHtml } from "./intake-baseline-page.ts";
+import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
+import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
 import { intakeHtml } from "./intake.ts";
 import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAnswer, writeProgressFile } from "./intake-progress.ts";
 import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
@@ -241,6 +252,11 @@ export type ApiRoute =
   | { kind: "assistant-run-events"; id: string }
   | { kind: "assistant-artifact" }
   | { kind: "intake-page"; step: string }
+  | { kind: "intake-baseline-page" }
+  | { kind: "intake-inbox" }
+  | { kind: "intake-baseline-recommend" }
+  | { kind: "intake-baseline-confirm" }
+  | { kind: "intake-knowledge-import" }
   | { kind: "variant-sources"; variant: string }
   | { kind: "intake-plan"; variant: string }
   | { kind: "proposal-body"; id: string }
@@ -307,6 +323,11 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/snapshots") return { kind: "snapshots" };
   if (pathname === "/snapshots" || pathname === "/snapshots.html") return { kind: "snapshots-page" };
   if (pathname === "/intake" || pathname === "/intake.html") return { kind: "intake-page", step: "" };
+  if (pathname === "/intake/baseline") return { kind: "intake-baseline-page" };
+  if (pathname === "/api/intake/inbox") return { kind: "intake-inbox" };
+  if (pathname === "/api/intake/baseline/recommend") return { kind: "intake-baseline-recommend" };
+  if (pathname === "/api/intake/baseline/confirm") return { kind: "intake-baseline-confirm" };
+  if (pathname === "/api/intake/knowledge-import") return { kind: "intake-knowledge-import" };
   if (/^\/intake\/[a-z]+$/.test(pathname)) return { kind: "intake-page", step: pathname.split("/")[2]! };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/sources$/.test(pathname)) return { kind: "variant-sources", variant: pathname.split("/")[3]! };
   if (/^\/api\/variant\/[a-z][a-z0-9-]*\/intake\/plan$/.test(pathname)) return { kind: "intake-plan", variant: pathname.split("/")[3]! };
@@ -585,6 +606,32 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
       return;
     }
+    if (route.kind === "intake-baseline-page") {
+      const localFonts = existsSync(join(fontsDir, "fonts.css"));
+      const candidates = baselineOptions(kbRoot);
+      const currentWs = listWorkspaces(workspacesEnv(kbRoot)).find((w) => w.current);
+      const assets = baselineAssetsReady(kbRoot);
+      text(
+        res,
+        200,
+        baselineHtml({
+          inbox: listInbox(kbRoot),
+          options: candidates.options,
+          problems: candidates.problems,
+          assets,
+          ...(currentWs?.name ? { workspaceName: currentWs.name } : {}),
+          ...(process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT
+            ? { sourceRoot: process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT }
+            : {}),
+          localFonts,
+        }),
+        "text/html; charset=utf-8",
+      );
+      return;
+    }
+    if (route.kind === "intake-inbox") {
+      return json(res, 200, { files: listInbox(kbRoot) });
+    }
     if (route.kind === "intake-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       // 变体：工作区里全部非基座变体；?v= 指定时校验后用指定值
@@ -843,10 +890,34 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     const fileName = rawName ? decodeURIComponent(rawName) : "需求文档.md";
     try {
       const result = createWorkspaceFromDoc(workspacesEnv(ctx.kbRoot), { fileName, bytes: body });
+      // 新库顺手带上判定基线要用的口径资产（knowledge/ + .opencode/skills）；拷不了不影响建库
+      let assets: { copied: string[]; files: number } | undefined;
+      let assetsError: string | undefined;
+      try {
+        const source = process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT ?? DEFAULT_CLARIFY_ROOT;
+        const imported = importXspecAssets({ from: source, to: result.workspace.dir });
+        assets = { copied: imported.copied, files: imported.files };
+        console.log(`[workspaces] 已拷入口径资产：${imported.copied.join("、") || "(跳过)"}（${imported.files} 文件）`);
+      } catch (e) {
+        assetsError = (e as Error).message;
+        console.log(`[workspaces] 口径资产未拷入：${assetsError}`);
+      }
       console.log(`[workspaces] 拖入需求文档：${fileName} → ${result.workspace.dir}（${result.relativePath}）`);
-      return json(res, 200, { ok: true, ...result });
+      return json(res, 200, { ok: true, ...result, ...(assets ? { assets } : {}), ...(assetsError ? { assetsError } : {}) });
     } catch (e) {
       return json(res, 400, { error: "from_doc_failed", message: (e as Error).message });
+    }
+  }
+  // 第 1 步上传：只落到 _inbox，不绑定玩法（绑定在判定基线之后）
+  if (ctx.url.pathname === "/api/intake/inbox") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const rawName = String(req.headers["x-file-name"] ?? "");
+    try {
+      const saved = saveInboxDoc(ctx.kbRoot, { fileName: rawName ? decodeURIComponent(rawName) : "需求文档.md", bytes: Buffer.concat(chunks) });
+      return json(res, 200, { ok: true, file: saved });
+    } catch (e) {
+      return json(res, 400, { error: "inbox_failed", message: (e as Error).message });
     }
   }
   // 工作区 zip 导入（用户分享的整包 .zip）
@@ -1002,6 +1073,42 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
   }
 
+  // 判定基线：模型只从候选里挑一个
+  if (ctx.url.pathname === "/api/intake/baseline/recommend") {
+    const file = typeof body.file === "string" ? body.file : "";
+    if (!file) return json(res, 400, { error: "bad_file", message: "请选择一篇原文" });
+    try {
+      const result = await recommendBaseline(ctx.kbRoot, { fileName: file, ...(typeof body.model === "string" && modelKeyPattern.test(body.model) ? { modelKey: body.model } : {}) });
+      return json(res, 200, result);
+    } catch (e) {
+      return json(res, 400, { error: "baseline_failed", message: (e as Error).message });
+    }
+  }
+
+  // 确认基线：建玩法骨架 + 移文档
+  if (ctx.url.pathname === "/api/intake/baseline/confirm") {
+    const file = typeof body.file === "string" ? body.file : "";
+    const game = typeof body.game === "string" ? body.game : "";
+    const baseline = typeof body.baseline === "string" ? body.baseline : "";
+    if (!file || !game || !baseline) return json(res, 400, { error: "bad_body", message: "需要 file / game / baseline" });
+    try {
+      return json(res, 200, { ok: true, ...confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline }) });
+    } catch (e) {
+      return json(res, 400, { error: "confirm_failed", message: (e as Error).message });
+    }
+  }
+
+  // 从 xc-spec-clarify 拷 knowledge/ 与 skills 进工作区（缺依据时界面上的一键按钮）
+  if (ctx.url.pathname === "/api/intake/knowledge-import") {
+    try {
+      const source = process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT ?? DEFAULT_CLARIFY_ROOT;
+      const result = importXspecAssets({ from: source, to: ctx.kbRoot });
+      console.log(`[intake] 已拷入口径资产：${result.copied.join("、") || "(已存在跳过)"}（${result.files} 文件）`);
+      return json(res, 200, { ok: true, ...result });
+    } catch (e) {
+      return json(res, 400, { error: "import_failed", message: (e as Error).message });
+    }
+  }
   // 新建玩法变体（需求分析第一步的「＋新建玩法」）
   if (ctx.url.pathname === "/api/workspaces/variant") {
     const name = typeof body.variant === "string" ? body.variant : "";

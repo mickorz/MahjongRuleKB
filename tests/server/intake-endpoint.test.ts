@@ -135,8 +135,8 @@ describe("变体资料上传", () => {
   });
 });
 
-describe("第一步目标玩法：输入框（不再是下拉 + 新建按钮）", () => {
-  it("页面只有输入框，JS 里带自动建玩法逻辑", async () => {
+describe("第一步只上传：玩法与基线挪到判定基线页", () => {
+  it("第 1 步没有玩法输入，给「判定基线」入口；上传落 _inbox", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake.ts");
     const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
     const kb = join(tmpdir(), `kb-intake-page-${process.pid}-${Date.now()}`);
@@ -148,14 +148,10 @@ describe("第一步目标玩法：输入框（不再是下拉 + 新建按钮）"
         variant: "xiaoshan",
         variants: ["hangzhou", "xiaoshan"],
       });
-      // 输入框在、下拉与「新建玩法」按钮不在
-      expect(html).toContain('<input id="variant" type="text"');
-      expect(html).not.toContain('<select id="variant"');
-      expect(html).not.toContain("新建玩法</button>");
-      // 已有玩法直接切；新玩法自动建骨架
-      expect(html).toContain('var knownVariants = ["hangzhou","xiaoshan"]');
-      expect(html).toContain("/api/workspaces/variant");
-      expect(html).toContain("ensureVariant");
+      expect(html).toContain("判定基线");
+      expect(html).not.toContain('id="variant"');
+      expect(html).toContain("/api/intake/inbox");
+      expect(html).toContain("/intake/baseline");
     } finally {
       rmSync(kb, { recursive: true, force: true });
     }

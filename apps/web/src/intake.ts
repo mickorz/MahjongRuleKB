@@ -75,10 +75,8 @@ export function intakeHtml(options: IntakePageOptions): string {
   const bodyByStep: Record<IntakeStep, string> = {
     upload: `
       <div class="row" style="margin-bottom:14px">
-        <label class="muted" for="variant">目标玩法</label>
-        <input id="variant" type="text" value="${variant}" placeholder="小写英文，如 xiaoshan / tonglu"
-          style="min-width:220px;padding:6px 10px;border:1px solid rgba(168,132,46,.4);border-radius:6px;font-size:13px" />
-        <span class="muted" id="variant-hint">填已有的直接用；填新的会自动建一套玩法骨架</span>
+        <a class="btn" href="/intake/baseline" style="padding:6px 12px;text-decoration:none">下一步：判定基线 →</a>
+        <span class="muted" id="upload-hint">第 1 步只上传原文；集成哪个基线由下一步按知识库判定</span>
       </div>
       <div class="drop" id="drop">
         <div class="big">拖拽 Markdown 到这里，或点击选择文件</div>
@@ -432,10 +430,10 @@ ${fontLink}
     var drop = el("drop");
     var fileInput = el("file");
     var loadSources = function () {
-      api("/api/variant/" + encodeURIComponent(VARIANT) + "/sources").then(function (res) {
+      api("/api/intake/inbox").then(function (res) {
         state.sources = (res.data.files || []);
         var box = el("sources");
-        if (!state.sources.length) { box.innerHTML = '<p class="empty">还没有导入资料</p>'; return; }
+        if (!state.sources.length) { box.innerHTML = '<p class="empty">还没有上传原文</p>'; return; }
         box.innerHTML = state.sources.map(function (f) {
           return '<div class="item"><div>' + f.name + '</div><div class="path">' + f.path + "</div>" +
             '<div class="meta">' + Math.round(f.bytes / 1024) + " KB</div></div>";
@@ -445,18 +443,16 @@ ${fontLink}
     var upload = function (file) {
       if (!/\\.md$/i.test(file.name)) { toast("只接受 .md 文件"); return; }
       if (file.size > 5 * 1024 * 1024) { toast("文件超过 5MB"); return; }
-      fetch("/api/variant/" + encodeURIComponent(VARIANT) + "/intake?filename=" + encodeURIComponent(file.name), {
+      fetch("/api/intake/inbox", {
         method: "POST",
-        headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1" },
+        headers: { "content-type": "text/markdown; charset=utf-8", "X-Rule-Studio": "1", "x-file-name": encodeURIComponent(file.name) },
         body: file,
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; });
       }).then(function (res) {
         if (!res.ok) { toast("导入失败：" + (res.data.message || res.data.error || "未知错误")); return; }
-        // 服务端要重算 stepper 与「下一步」可用性，必须刷新一次；
-        // 只 loadSources() 只更新文件列表，按钮状态是服务端渲染的，不会变。
-        var q = "?v=" + encodeURIComponent(VARIANT) + "&uploaded=" + encodeURIComponent(file.name);
-        location.href = "/intake/upload" + q;
+        // 刷新一次：服务端要重算进度条；顺手把文件名带回做提示
+        location.href = "/intake/upload?v=" + encodeURIComponent(VARIANT) + "&uploaded=" + encodeURIComponent(file.name);
       }).catch(function (e) { toast("导入失败：" + e.message); });
     };
     if (drop) {

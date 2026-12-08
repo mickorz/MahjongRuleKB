@@ -401,7 +401,7 @@ document.getElementById("set-save").addEventListener("click", function () {
           .then(function (data) {
             if (!data.ok) return toast("导入失败：" + (data.message || data.error));
             toast("已新建「" + data.workspace.name + "」，文档在 " + data.relativePath);
-            setTimeout(function () { location.href = "/intake"; }, 700);
+            setTimeout(function () { location.href = "/intake/upload"; }, 700);
           })
           .catch(function () { toast("导入失败（网络中断或文档过大）"); });
       };

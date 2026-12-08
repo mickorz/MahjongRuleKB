@@ -315,7 +315,7 @@ export function createWorkspace(env: WorkspacesEnv, name: string, options: Creat
 export function createWorkspaceFromDoc(
   env: WorkspacesEnv,
   input: { fileName: string; bytes: Buffer },
-): { workspace: WorkspaceEntry; variant: string; relativePath: string } {
+): { workspace: WorkspaceEntry; relativePath: string } {
   const fileName = sanitizeDocName(input.fileName);
   if (!/\.(md|txt)$/i.test(fileName)) throw new Error(`只支持 .md / .txt 需求文档，收到：${fileName}`);
   if (input.bytes.length === 0) throw new Error("文档是空的");
@@ -325,14 +325,13 @@ export function createWorkspaceFromDoc(
 
   const name = fileName.replace(/\.(md|txt)$/i, "").trim() || "新玩法麻将";
   const workspace = createWorkspace(env, name, { includeSources: false });
-  const variant = workspace.variants.find((v) => v !== "hangzhou") ?? workspace.variants[0] ?? "hangzhou";
-  const dir = join(workspace.dir, "rulebook", "sources", variant);
+  // 落 _inbox：玩法与基线由「判定基线」那一步决定，这里不预设变体
+  const dir = join(workspace.dir, "rulebook", "sources", "_inbox");
   mkdirSync(dir, { recursive: true });
   const target = join(dir, fileName);
   writeFileSync(target, input.bytes.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
-  return { workspace, variant, relativePath: `rulebook/sources/${variant}/${fileName}` };
+  return { workspace, relativePath: `rulebook/sources/_inbox/${fileName}` };
 }
-
 /** 需求文档大小上限：单篇 2MB，超了让人先拆 */
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
 

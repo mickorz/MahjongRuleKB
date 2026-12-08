@@ -1,0 +1,129 @@
+// 判定基线：候选来自工作区 knowledge/，模型只能在候选里选，确认后建玩法并移动文档
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  baselineAssetsReady,
+  baselineOptions,
+  confirmBaseline,
+  listInbox,
+  recommendBaseline,
+  saveInboxDoc,
+  INBOX_DIR,
+} from "../../apps/web/src/intake-baseline.ts";
+
+let kb: string;
+
+const write = (logical: string, text: string): void => {
+  const file = join(kb, logical);
+  mkdirSync(resolve(file, ".."), { recursive: true });
+  writeFileSync(file, text, "utf8");
+};
+
+beforeEach(() => {
+  kb = resolve(tmpdir(), `kb-base-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  mkdirSync(kb, { recursive: true });
+  // 知识库：全文基线 + 差异库
+  write("knowledge/通用基座/index.md", "# 通用基座\n\n## 类型\n\n全文\n");
+  write("knowledge/通用基座/ST-001-对局开始.md", "# ST-001 对局开始\n\n#### R-OPEN-01 进房\n");
+  write("knowledge/杭州麻将/index.md", "# 杭州麻将\n\n## 类型\n\n差异\n\n## 基线\n\n- 目录：`knowledge/通用基座/`\n");
+  write("knowledge/杭州麻将/ST-001-对局开始.md", "# ST-001 对局开始\n");
+  // 技能与口径（import-xspec 拷进来的样子）
+  write(".opencode/skills/xspec-structure-diff/1-diff-baseline-skill/SKILL.md", "---\nname: 1-diff-baseline-skill\ndescription: x\n---\n只推荐一个基线，不猜。");
+  write(".opencode/skills/xspec-structure-diff/references/rules.md", "# 差异规则\n只写一小局打牌。");
+  // 规则资产（建玩法骨架要用杭州基座 manifest）
+  write("rulebook/specs/base/hangzhou/manifest.yaml", "ruleset_id: hangzhou-friends-4p\nversion: 1.2.0\nkind: base\n");
+});
+
+afterEach(() => rmSync(kb, { recursive: true, force: true }));
+
+describe("_inbox 上传", () => {
+  it("只收 md/txt、非空、CRLF 归一，落在 rulebook/sources/_inbox", () => {
+    const saved = saveInboxDoc(kb, { fileName: "湖州麻将.md", bytes: Buffer.from("# 湖州\r\n底分 2 分。\r\n") });
+    expect(saved.path).toBe(`${INBOX_DIR}/湖州麻将.md`);
+    expect(readFileSync(join(kb, saved.path), "utf8")).toBe("# 湖州\n底分 2 分。\n");
+    expect(listInbox(kb).map((f) => f.name)).toEqual(["湖州麻将.md"]);
+    expect(() => saveInboxDoc(kb, { fileName: "a.docx", bytes: Buffer.from("x") })).toThrowError(/只支持/);
+    expect(() => saveInboxDoc(kb, { fileName: "a.md", bytes: Buffer.alloc(0) })).toThrowError(/空的/);
+  });
+});
+
+describe("候选基线", () => {
+  it("列出全文基线与差异库，并带上叠加关系", () => {
+    const { options, ready } = baselineOptions(kb);
+    expect(ready).toBe(true);
+    expect(options.map((o) => `${o.name}:${o.full ? "full" : "variant"}`)).toEqual([
+      "通用基座:full",
+      "杭州麻将:variant",
+    ]);
+    expect(options[1]!.basePath).toBe("knowledge/通用基座/");
+  });
+
+  it("没有 knowledge/ 时明确说缺什么", () => {
+    rmSync(join(kb, "knowledge"), { recursive: true, force: true });
+    const result = baselineOptions(kb);
+    expect(result.ready).toBe(false);
+    expect(result.problems.join()).toMatch(/import-xspec/);
+  });
+});
+
+describe("模型判定", () => {
+  const client = (reply: string) => ({ chat: async () => ({ content: reply }) });
+  beforeEach(() => saveInboxDoc(kb, { fileName: "湖州麻将.md", bytes: Buffer.from("# 湖州麻将\n底分 2 分。\n") }));
+
+  it("模型给出合法基线时返回该库与依据", async () => {
+    const result = await recommendBaseline(kb, {
+      fileName: "湖州麻将.md",
+      client: client(JSON.stringify({ baseline: "knowledge/通用基座", short_name: "基座", why: "在全文规则上新开一局", rejected: [{ name: "杭州麻将", why: "原文未声明沿用" }] })),
+    });
+    expect(result.recommended?.name).toBe("通用基座");
+    expect(result.why).toContain("全文规则");
+    expect(result.rejected).toEqual([{ name: "杭州麻将", why: "原文未声明沿用" }]);
+    expect(result.model).toBe("injected");
+  });
+
+  it("模型编了候选外的库名 → 不采用并报问题", async () => {
+    const result = await recommendBaseline(kb, {
+      fileName: "湖州麻将.md",
+      client: client(JSON.stringify({ baseline: "knowledge/不存在的库", why: "x", rejected: [] })),
+    });
+    expect(result.recommended).toBeUndefined();
+    expect(result.problems.join()).toMatch(/不在候选里/);
+  });
+
+  it("模型没返回 JSON → 明确失败", async () => {
+    const result = await recommendBaseline(kb, { fileName: "湖州麻将.md", client: client("我觉得应该用杭州麻将") });
+    expect(result.recommended).toBeUndefined();
+    expect(result.problems.join()).toMatch(/没有返回 JSON/);
+  });
+});
+
+describe("确认基线", () => {
+  beforeEach(() => saveInboxDoc(kb, { fileName: "湖州麻将.md", bytes: Buffer.from("# 湖州麻将\n") }));
+
+  it("建玩法骨架 + 文档移进 sources/<玩法>/ + 记录判定", () => {
+    const result = confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/通用基座" });
+    expect(result.variant).toBe("huzhou");
+    expect(existsSync(join(kb, "rulebook/specs/variants/huzhou/manifest.yaml"))).toBe(true);
+    expect(result.sourcePath).toBe("rulebook/sources/huzhou/湖州麻将.md");
+    expect(existsSync(join(kb, result.sourcePath))).toBe(true);
+    expect(existsSync(join(kb, INBOX_DIR, "湖州麻将.md"))).toBe(false);
+    const record = JSON.parse(readFileSync(join(kb, ".rule-studio/intake/huzhou.baseline.json"), "utf8"));
+    expect(record.baseline).toBe("knowledge/通用基座");
+  });
+
+  it("基线不在候选里 / 玩法名非法时拒绝", () => {
+    expect(() => confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/编的" })).toThrowError(/不在候选里/);
+    expect(() => confirmBaseline(kb, { fileName: "湖州麻将.md", game: "湖州", baseline: "knowledge/通用基座" })).toThrowError(/小写字母/);
+  });
+});
+
+describe("依据资产就绪检查", () => {
+  it("三项都在 → 就绪；删掉技能 → 报缺", () => {
+    expect(baselineAssetsReady(kb)).toEqual({ knowledge: true, skill: true, rules: true });
+    rmSync(join(kb, ".opencode"), { recursive: true, force: true });
+    expect(baselineAssetsReady(kb)).toMatchObject({ knowledge: true, skill: false, rules: false });
+  });
+});
