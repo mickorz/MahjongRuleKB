@@ -162,3 +162,23 @@ describe("第一步只上传：玩法与基线挪到判定基线页", () => {
     }
   });
 });
+
+describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整页失效）", () => {
+  it("第 1 步页面里的 <script> 能通过语法检查", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const kb = join(tmpdir(), `kb-intake-js-${process.pid}-${Date.now()}`);
+    mkdirSync(kb, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "upload", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+      expect(scripts.length).toBeGreaterThan(0);
+      for (const code of scripts) {
+        // new Function 只做语法解析，不执行；有语法错会直接抛
+        expect(() => new Function(code)).not.toThrow();
+      }
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
+  });
+});

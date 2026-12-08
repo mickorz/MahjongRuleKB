@@ -479,7 +479,7 @@ ${fontLink}
           btn.addEventListener('click', function (event) {
             event.stopPropagation();
             var name = btn.getAttribute('data-file');
-            if (!window.confirm('删除这篇原文？\n' + name + '\n\n只从「已上传」里移除，不涉及规则资产。')) return;
+            if (!window.confirm('删除这篇原文？\\n' + name + '\\n\\n只从「已上传」里移除，不涉及规则资产。')) return;
             btn.disabled = true;
             api('/api/intake/inbox/delete', { file: name }).then(function (res) {
               if (!res.ok) { btn.disabled = false; toast('删除失败：' + (res.data.message || res.data.error)); return; }
