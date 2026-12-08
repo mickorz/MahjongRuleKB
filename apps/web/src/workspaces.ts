@@ -223,12 +223,11 @@ ${fontLink}
     var variants = (w.variants && w.variants.length ? w.variants : []).map(function (v) { return '<span class="badge gold">' + v + "</span>"; }).join("");
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
     var exportBtn = '<button data-act="export" data-dir="' + w.dir + '">导出</button>';
-    // 当前使用中的工作区不给删除/解除登记（后端同样拒绝，但别给会失败的按钮）
-    var actions = w.current
-      ? ""
-      : w.managed
-        ? '<button data-act="delete" data-dir="' + w.dir + '">删除</button>'
-        : '<button data-act="unregister" data-dir="' + w.dir + '">解除登记</button>';
+    // 当前工作区也允许删（用户要求）：删当前库时给更强的确认，说明删完工作台不可用
+    var currentAttr = w.current ? ' data-current="1"' : '';
+    var actions = w.managed
+      ? '<button data-act="delete" data-dir="' + w.dir + '"' + currentAttr + '>删除</button>'
+      : '<button data-act="unregister" data-dir="' + w.dir + '"' + currentAttr + '>解除登记</button>';
     return '<div class="ws-card" tabindex="0" data-dir="' + w.dir + '">' +
       '<div class="ws-cover ' + tint(i) + '">' +
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
@@ -349,7 +348,10 @@ document.getElementById("set-save").addEventListener("click", function () {
           if (actName === "switch") {
             act("/api/workspaces/switch", { dir: dir }, "已切换到工作区").then(function (ok) { if (ok) setTimeout(function () { location.href = "/intake"; }, 600); });
           } else if (actName === "delete") {
-            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。").then(function (yes) {
+            var extra = btn.getAttribute("data-current") === "1"
+              ? "<br><br><b>这是当前使用中的工作区</b>：删除后工作台会不可用，直到你在本页新建或导入一个工作区。"
+              : "";
+            confirmDialog("删除工作区", "将删除 <b>" + dir + "</b> 及其全部数据（含文档与规则资产），且无法恢复。建议先用「导出」留个包。" + extra).then(function (yes) {
               if (!yes) return;
               // 成败都刷新：失败时也让列表回到真实状态，避免"删了但还显示"
               act("/api/workspaces/delete", { dir: dir }, "已删除").then(load);

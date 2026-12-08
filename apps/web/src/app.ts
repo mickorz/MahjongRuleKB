@@ -181,6 +181,7 @@ import { defaultModelKey, listProviderModels, providersFileInputSchema } from ".
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { createSkillProvider } from "./skills/provider.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
+import { WORKSPACE_META } from "../../../packages/compiler/src/paths.ts";
 import { createRunRecorder, isRunId, listRuns, newRunId, readRun, readRunEventsAfter } from "./skill-events.ts";
 import { createPolicy } from "../../../packages/workspace-core/src/index.ts";
 import { openWorkspace } from "../../../packages/workspace-core/src/node.ts";
@@ -244,6 +245,34 @@ export type ApiRoute =
   | { kind: "proposal-body"; id: string }
   | { kind: "not-found" };
 
+/** 需要工作区才能用的路由（其余是工作区管理、设置、静态资源） */
+function routeNeedsWorkspace(route: ApiRoute): boolean {
+  switch (route.kind) {
+    case "workspaces-page":
+    case "workspaces":
+    case "workspaces-settings":
+    case "workspaces-export":
+    case "settings":
+    case "providers":
+    case "onboarding":
+    case "assistant-models":
+    case "gallery":
+    case "chat-widget":
+    case "settings-widget":
+    case "fonts-css":
+    case "font-file":
+    case "not-found":
+      return false;
+    default:
+      return true;
+  }
+}
+
+/** 浏览器导航（要 HTML）还是接口调用（要 JSON） */
+function wantsHtml(req: IncomingMessage): boolean {
+  const accept = String(req.headers.accept ?? "");
+  return accept.includes("text/html");
+}
 /** 纯函数路由解析：便于单测，不碰文件系统 */
 const fontFilePattern = /^[A-Za-z0-9_-]+\.woff2$/;
 // 静态资源根：默认与本文件同级（源码运行 / esbuild 单文件 bundle 都成立）。
@@ -344,6 +373,11 @@ export interface WorkbenchOptions {
    * 入口（apps/web/src/index.ts）显式传 readConfigKbDir 才启用热切换。
    */
   kbResolver?: () => string | undefined;
+  /**
+   * 工作区状态（热切换 + 删光工作区守卫）：只有入口传 readWorkspaceState 才启用；
+   * 缺省不读用户全局 config —— 测试与嵌入式调用仍以 kbRoot 为准。
+   */
+  workspaceStateResolver?: () => { configured: boolean; dir?: string };
   /** 允许的 Host（含端口）；缺省按实际端口生成 */
   allowedHosts?: string[];
 }
@@ -438,7 +472,19 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
   const resolveKb = options.kbResolver ?? (() => undefined);
   const server = createServer((req, res) => {
     // 每请求解析：工作区热切换后无需重启服务
-    const kbRoot = resolveKb() ?? defaultKbRoot;
+    const resolvedKb = resolveKb();
+    const kbRoot = resolvedKb ?? defaultKbRoot;
+    // 是否真有工作区可用：入口（index.ts）传了状态解析才启用守卫；
+    // 测试与嵌入式调用不传 → 始终以 kbRoot 为准，不因用户全局 config 被挡
+    const workspaceState = options.workspaceStateResolver?.();
+    const hasWorkspace =
+      !options.workspaceStateResolver
+        ? true
+        : workspaceState?.configured
+          ? Boolean(resolvedKb)
+          : resolvedKb
+            ? existsSync(resolvedKb)
+            : existsSync(join(defaultKbRoot, WORKSPACE_META));
     const port = (server.address() as { port: number } | null)?.port ?? 0;
     const allowed = (options.allowedHosts ?? [`127.0.0.1:${port}`, `localhost:${port}`]).map((h) => h.toLowerCase());
 
@@ -463,6 +509,19 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
     }
 
     const route = resolveRoute(url.pathname);
+    if (!hasWorkspace && routeNeedsWorkspace(route)) {
+      // 页面类：跳回工作区页并带上提示；接口类：明确 409，别让前端以为拿到了空数据
+      if (req.method === "GET" && wantsHtml(req)) {
+        res.writeHead(303, { location: "/workspaces?need=workspace" });
+        res.end();
+        return;
+      }
+      return json(res, 409, {
+        error: "no_workspace",
+        message: "当前没有工作区：先在 /workspaces 新建或导入一个，工作台才可用",
+      });
+    }
+
 
     if (route.kind === "index") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));

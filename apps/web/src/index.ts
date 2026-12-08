@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { createWorkbenchServer } from "./app.ts";
-import { readConfigKbDir } from "./workspaces-store.ts";
+import { readConfigKbDir, readWorkspaceState } from "./workspaces-store.ts";
 import { discoverProjectRoot, XspecPathError } from "./xspec-intake/paths.ts";
 import { createXspecServer } from "./xspec-intake/xspec-app.ts";
 
@@ -41,16 +41,14 @@ if (flavor === "xspec") {
   const workspaceCandidates = [process.env.RULE_STUDIO_KB, process.env.RULE_STUDIO_WORKSPACE].filter(Boolean) as string[];
   let kbRoot = workspaceCandidates.find((dir) => existsSync(join(dir, "workspace.json")));
   if (!kbRoot && existsSync(join(process.cwd(), "workspace.json"))) kbRoot = process.cwd();
-  if (!kbRoot) {
-    console.error("[W3] 未找到工作区：设置 RULE_STUDIO_WORKSPACE 指向工作区目录（含 workspace.json），或在该目录内启动。");
-    console.error("[W3] 初始化工作区：node apps/cli/src/init-workspace.ts --from <旧仓库根> --to <工作区目录>");
-    process.exit(2);
-  }
+  // 没有工作区也照常起服务：/workspaces 里新建或导入一个即可（删光所有工作区后仍能自救）
+  const hasWorkspace = Boolean(kbRoot);
+  if (!kbRoot) kbRoot = process.cwd();
   // kbResolver：每请求读 userData/config.json 的 kbDir → 工作区热切换立即生效
-  const server = createWorkbenchServer({ kbRoot, kbResolver: readConfigKbDir });
+  const server = createWorkbenchServer({ kbRoot, kbResolver: readConfigKbDir, workspaceStateResolver: readWorkspaceState });
   server.listen(port, "127.0.0.1", () => {
     console.log(`[W3] 本地只读工作台：http://127.0.0.1:${port}/`);
-    console.log(`[W3] 知识库根目录：${kbRoot}`);
+    console.log(hasWorkspace ? `[W3] 知识库根目录：${kbRoot}` : "[W3] 当前没有工作区：打开 /workspaces 新建或导入一个");
     console.log("[W3] 仅监听 127.0.0.1；读取无需鉴权，写入需 X-Rule-Studio: 1 且同源");
   });
 }

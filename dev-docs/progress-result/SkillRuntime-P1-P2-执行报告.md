@@ -89,6 +89,20 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 解析逻辑只有一份：`apps/web/src/providers-store.ts` 的 `resolveProvidersConfigFile` / `requireProvidersConfig`；
 测试：`tests/server/providers-resolution.test.ts`。
 
+## 三之三、工作区删除与「无工作区」守卫（2026-12-02 追加）
+
+原本「当前使用中的工作区」不给删除按钮，后端也拒绝；只有一个工作区时用户无路可走。现在：
+
+| 行为 | 说明 |
+| --- | --- |
+| 删除当前工作区 | 允许。库内副本移入 `<workspacesDir>/.trash/<名字>-<时间戳>`（可找回）；外部登记目录只解除登记、文件保留 |
+| 删除之后 | `config.kbDir` 清空（不偷偷切到别的库）；服务端守卫：页面 303 → `/workspaces?need=workspace`，接口 409 `no_workspace` |
+| 仍可用 | `/workspaces`（含新建/导入/切换）、`/settings`、字体与 widget 静态资源 |
+| 启动 | 没有工作区也能起服务（不再 exit(2)），进 `/workspaces` 新建或导入即恢复 |
+
+实现：`workspaces-store.deleteWorkspace`（新增 `clearedCurrent`）、`readWorkspaceState`、`app.ts` 的 `hasWorkspace` 守卫 + `workspaceStateResolver` 选项（只有入口 `index.ts` 传，测试与嵌入式调用不受影响）。
+测试：`tests/server/workspaces.test.ts`（删除当前库、删光后 303/409、`/workspaces`+`/settings` 仍 200）。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

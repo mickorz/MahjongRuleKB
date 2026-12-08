@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
+import { createWorkspace, deleteWorkspace, exportWorkspace, exportWorkspaceToFile, importFolderToLibrary, importWorkspace, importZipToLibrary, listWorkspaces, readConfigKbDir, readWorkspaceState, switchWorkspace } from "../../apps/web/src/workspaces-store.ts";
 import { createZip, readZip } from "../../apps/web/src/zip.ts";
 import { createWorkbenchServer, resolveRoute } from "../../apps/web/src/app.ts";
 import { WORKSPACE_META } from "../../packages/compiler/src/paths.ts";
@@ -102,10 +102,15 @@ describe("workspaces-store", () => {
     expect(config.kbDir).toBe(created.dir);
   });
 
-  it("delete：当前工作区不可删；外部只解除登记；库内副本真删", () => {
+  it("delete：当前工作区也可删（删完清空 kbDir）；外部只解除登记；库内副本移入回收站", () => {
     const created = createWorkspace(env(), "待删除");
-    // 把 created 当作「当前服务中的」来验证保护（真实场景：重启后 kbRoot 就是它）
-    expect(() => deleteWorkspace({ ...env(), currentKb: created.dir }, created.dir)).toThrow(/当前使用中/);
+    switchWorkspace(env(), created.dir);
+    const cleared = deleteWorkspace({ ...env(), currentKb: created.dir }, created.dir);
+    expect(cleared.clearedCurrent).toBe(true);
+    expect(existsSync(created.dir)).toBe(false);
+    // 删当前库后不再有"当前工作区"（kbDir 清空），服务端据此挡住工作台
+    const cfg = JSON.parse(readFileSync(join(userData, "config.json"), "utf8"));
+    expect(cfg.kbDir).toBe("");
 
     const external = join(root, "ext");
     mkdirSync(external, { recursive: true });
@@ -359,5 +364,68 @@ describe("/workspaces 页面入口", () => {
     expect(html).toContain('href="/settings"');
     expect(html).toContain("服务商与模型");
     expect(html).toContain('href="/workbench"');
+  });
+});
+
+describe("删光工作区后：工作台挡住，/workspaces 仍可自救", () => {
+  let root: string;
+  let userData: string;
+  let lib: string;
+  let currentKb: string;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    root = join(tmpdir(), `ws-none-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    userData = join(root, "userdata");
+    lib = join(root, "workspaces");
+    currentKb = join(root, "current");
+    mkdirSync(join(currentKb, "documents/hangzhou"), { recursive: true });
+    writeFileSync(join(currentKb, WORKSPACE_META), JSON.stringify({ version: 1, name: "当前", variants: ["hangzhou"] }), "utf8");
+    writeFileSync(join(currentKb, "documents/hangzhou/document.json"), '{"blocks":[]}', "utf8");
+    process.env.RULE_STUDIO_USER_DATA = userData;
+    process.env.RULE_STUDIO_WORKSPACES_DIR = lib;
+    process.env.RULE_STUDIO_TEMPLATE = "";
+    server = createWorkbenchServer({ kbRoot: currentKb, kbResolver: readConfigKbDir, workspaceStateResolver: readWorkspaceState });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    delete process.env.RULE_STUDIO_USER_DATA;
+    delete process.env.RULE_STUDIO_WORKSPACES_DIR;
+    delete process.env.RULE_STUDIO_TEMPLATE;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("删掉当前工作区后：工作台 303 回 /workspaces，接口 409，工作区页仍可用", async () => {
+    // 先把当前库登记进列表并切到它（真实场景：服务启动时 kbRoot 就是它）
+    switchWorkspace({ userDataDir: userData, workspacesDir: lib, currentKb }, currentKb);
+
+    const del = await fetch(`${base}/api/workspaces/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-rule-studio": "1" },
+      body: JSON.stringify({ dir: currentKb }),
+    });
+    expect(del.status).toBe(200);
+    expect((await del.json()).clearedCurrent).toBe(true);
+    // 外部登记目录只解除登记、文件保留（库内副本才会移入回收站）
+    expect(existsSync(currentKb)).toBe(true);
+
+    // 页面：挡住并跳回工作区页
+    const page = await fetch(`${base}/workbench`, { headers: { accept: "text/html" }, redirect: "manual" });
+    expect(page.status).toBe(303);
+    expect(page.headers.get("location")).toBe("/workspaces?need=workspace");
+
+    // 接口：明确 409，不返回空数据
+    const api = await fetch(`${base}/api/doc/hangzhou`);
+    expect(api.status).toBe(409);
+    expect((await api.json()).error).toBe("no_workspace");
+
+    // 工作区页与设置仍然可用（能自救）
+    expect((await fetch(`${base}/workspaces`, { headers: { accept: "text/html" } })).status).toBe(200);
+    expect((await fetch(`${base}/api/workspaces`)).status).toBe(200);
+    expect((await fetch(`${base}/settings`, { headers: { accept: "text/html" } })).status).toBe(200);
   });
 });

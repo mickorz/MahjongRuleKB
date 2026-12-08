@@ -76,6 +76,17 @@ export function resolveUserDataDir(): string {
   return process.env.RULE_STUDIO_USER_DATA ?? join(process.cwd(), ".rule-studio");
 }
 
+/**
+ * 当前工作区状态：区分「从没配过」和「明确设成空」。
+ * - configured=false：启动默认的根有效，可以当工作区用；
+ * - configured=true 且 dir=undefined：用户把当前库删了，服务端应挡住工作台，只放开 /workspaces。
+ */
+export function readWorkspaceState(): { configured: boolean; dir?: string } {
+  const config = readConfig(resolveUserDataDir());
+  const configured = Object.prototype.hasOwnProperty.call(config, "kbDir");
+  const dir = readConfigKbDir();
+  return { configured, ...(dir ? { dir } : {}) };
+}
 /** 读 config.json 里的当前工作区（热切换用）；无效或未设置返回 undefined */
 export function readConfigKbDir(): string | undefined {
   const config = readConfig(resolveUserDataDir());
@@ -329,9 +340,14 @@ export function switchWorkspace(env: WorkspacesEnv, dir: string): { ok: true; ne
  * 误删可手工找回。历史上这里直接 rmSync，把用户主库当普通库删掉过一次（2026-11-30），
  * 所以改成可回收 + 多重保护。
  */
-export function deleteWorkspace(env: WorkspacesEnv, dir: string): { ok: true; removedFiles: boolean; trashPath?: string } {
+export function deleteWorkspace(
+  env: WorkspacesEnv,
+  dir: string,
+): { ok: true; removedFiles: boolean; trashPath?: string; clearedCurrent?: boolean } {
   dir = resolve(dir);
-  if (dir === resolve(env.currentKb)) throw new Error("不能删除当前使用中的工作区，请先切换到其他工作区");
+  // 当前工作区也允许删（用户明确要求）：删完把 kbDir 清空，而不是偷偷切到别的库。
+  // 之后能不能用工作台由服务端守卫决定：没有工作区时只放开 /workspaces。
+  const deletingCurrent = resolve(env.currentKb) === dir;
   if (env.templateDir && resolve(env.templateDir) === dir) {
     throw new Error("这是新建工作区使用的内置模板来源，不能删除（换模板后再试）");
   }
@@ -357,8 +373,15 @@ export function deleteWorkspace(env: WorkspacesEnv, dir: string): { ok: true; re
   }
   delete registered[dir];
   config.workspaces = registered;
+  // 删的是当前库：清掉 kbDir，让 readConfigKbDir() 返回 undefined（服务端据此挡住工作台）
+  if (deletingCurrent) config.kbDir = "";
   writeConfig(env.userDataDir, config);
-  return { ok: true, removedFiles: inLibrary, ...(trashPath ? { trashPath } : {}) };
+  return {
+    ok: true,
+    removedFiles: inLibrary,
+    ...(trashPath ? { trashPath } : {}),
+    ...(deletingCurrent ? { clearedCurrent: true } : {}),
+  };
 }
 
 /* ---------- 导出 / 导入（整包 zip） ---------- */
