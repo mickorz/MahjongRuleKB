@@ -35,3 +35,15 @@ describe("kb-web skill", () => {
     expect(result.stderr).toContain("可用 start / status / stop");
   });
 });
+
+describe("modal 居中（页面全局 * { margin: 0 } 会顶掉 UA 居中）", () => {
+  it("workspaces 与 snapshots 的 dialog 显式写回 inset/margin", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const { snapshotsHtml } = await import("../../apps/web/src/snapshots.ts");
+    for (const html of [workspacesHtml(), snapshotsHtml()]) {
+      const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+      expect(css).toMatch(/dialog\.[a-z-]+ \{[\s\S]*?position: fixed; inset: 0; margin: auto;/);
+      expect(css).toMatch(/max-height: calc\(100vh - 48px\)/);
+    }
+  });
+});

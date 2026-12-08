@@ -93,7 +93,13 @@ ${fontLink}
     background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px;
   }
   .ws-empty { padding: 40px; text-align: center; color: #7B7160; border: 1px dashed rgba(34,29,22,.25); border-radius: 9px; }
-  dialog.ws-dialog { border: none; border-radius: 12px; padding: 24px; background: #FEFCF8; color: #221D16; min-width: 340px; }
+  /* 页面里有 * { margin: 0 }，会把 dialog 的 UA 居中（inset:0 + margin:auto）顶掉，这里显式写回 */
+  dialog.ws-dialog {
+    position: fixed; inset: 0; margin: auto;
+    border: none; border-radius: 12px; padding: 24px;
+    background: #FEFCF8; color: #221D16; min-width: 340px;
+    max-width: min(560px, 92vw); max-height: calc(100vh - 48px); overflow: auto;
+  }
   dialog.ws-dialog::backdrop { background: rgba(34,29,22,.42); }
   dialog.ws-dialog h3 { margin: 0 0 14px; font-size: 16px; }
   dialog.ws-dialog input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid rgba(168,132,46,.4); border-radius: 7px; font-size: 13px; margin-top: 4px; }

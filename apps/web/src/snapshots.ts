@@ -44,7 +44,13 @@ ${fontLink}
   .sn-actions button.danger:hover { background: #FBF1EF; }
   .sn-empty { padding: 36px; text-align: center; color: #7B7160; border: 1px dashed rgba(34,29,22,.25); border-radius: 9px; }
   .sn-toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center; z-index: 100; background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px; }
-  dialog.sn-dialog { border: none; border-radius: 12px; padding: 22px; background: #FEFCF8; color: #221D16; min-width: 420px; max-width: min(760px, 92vw); }
+  /* 同 workspaces：* { margin: 0 } 会顶掉 dialog 居中，显式写回 */
+  dialog.sn-dialog {
+    position: fixed; inset: 0; margin: auto;
+    border: none; border-radius: 12px; padding: 22px;
+    background: #FEFCF8; color: #221D16; min-width: 420px;
+    max-width: min(760px, 92vw); max-height: calc(100vh - 48px); overflow: auto;
+  }
   dialog.sn-dialog::backdrop { background: rgba(34,29,22,.42); }
   dialog.sn-dialog h3 { margin: 0 0 12px; font-size: 15.5px; }
   dialog.sn-dialog input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid rgba(168,132,46,.4); border-radius: 7px; font-size: 13px; }
