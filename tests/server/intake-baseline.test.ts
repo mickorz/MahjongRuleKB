@@ -230,3 +230,22 @@ describe("工作区名清洗：只保留「xxx麻将」", () => {
     expect(sanitizeGameSlug("-x-")).toBe("x");
   });
 });
+
+describe("删除原文用页面内对话框（与工作区页同款）", () => {
+  it("页面里有 dialog#kb-dialog + confirmDialog，不再用 window.confirm", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const tmp = join(tmpdir(), `kb-intake-dlg-${process.pid}-${Date.now()}`);
+    mkdirSync(tmp, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      expect(html).toContain('id="kb-dialog"');
+      expect(html).toContain("dialog.kb-dialog {");
+      expect(html).toContain("function confirmDialog(");
+      expect(html).toContain("删除原文");
+      expect(html).not.toContain("window.confirm");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

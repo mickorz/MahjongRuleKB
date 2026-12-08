@@ -256,6 +256,22 @@ ${fontLink}
   .foot { border-top: 1px solid rgba(34,29,22,.10); background: #FEFCF8; padding: 12px 32px;
     display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; }
 
+  /* 确认对话框：与工作区页同一套样式（居中、纸色、金色主按钮） */
+  dialog.kb-dialog {
+    position: fixed; inset: 0; margin: auto;
+    border: none; border-radius: 12px; padding: 24px; background: #FEFCF8; color: #221D16;
+    min-width: 340px; max-width: min(560px, 92vw); max-height: calc(100vh - 48px); overflow: auto;
+    box-shadow: 0 24px 60px -30px rgba(34,29,22,.5);
+  }
+  dialog.kb-dialog::backdrop { background: rgba(34,29,22,.42); }
+  dialog.kb-dialog h3 { margin: 0 0 14px; font-size: 16px; }
+  dialog.kb-dialog .dlg-body { font-size: 13px; line-height: 1.75; color: #5E5447; overflow-wrap: anywhere; }
+  dialog.kb-dialog .dlg-body b { color: #221D16; }
+  dialog.kb-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  dialog.kb-dialog button { padding: 6px 14px; border-radius: 7px; border: 1px solid rgba(34,29,22,.18);
+    background: #fff; cursor: pointer; font-size: 13px; font-family: inherit; }
+  dialog.kb-dialog button.gold { background: #A8842E; border-color: #A8842E; color: #fff; }
+
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 74px; opacity: 0; transition: opacity .2s;
     background: #221D16; color: #FEFCF8; font-size: 13px; padding: 10px 20px; border-radius: 999px; z-index: 100; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -297,6 +313,14 @@ ${fontLink}
 <footer class="foot">
   ${renderFooter(states, step)}
 </footer>
+<dialog class="kb-dialog" id="kb-dialog">
+  <h3 id="kb-dialog-title"></h3>
+  <div class="dlg-body" id="kb-dialog-body"></div>
+  <div class="actions">
+    <button id="kb-dialog-cancel" type="button">取消</button>
+    <button id="kb-dialog-ok" class="gold" type="button">确定</button>
+  </div>
+</dialog>
 <div class="toast" id="toast"></div>
 <script>
 (function () {
@@ -312,6 +336,23 @@ ${fontLink}
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
+  }
+  // 与工作区页一致的确认对话框：返回 Promise<boolean>，取消/Esc 都算 false
+  function confirmDialog(title, bodyHtml, okText) {
+    var box = el("kb-dialog");
+    el("kb-dialog-title").textContent = title;
+    el("kb-dialog-body").innerHTML = bodyHtml;
+    el("kb-dialog-ok").textContent = okText || "确定";
+    return new Promise(function (resolve) {
+      var settle = function (value) {
+        if (box.open) box.close();
+        resolve(value);
+      };
+      el("kb-dialog-ok").onclick = function () { settle(true); };
+      el("kb-dialog-cancel").onclick = function () { settle(false); };
+      box.oncancel = function (event) { event.preventDefault(); settle(false); };
+      box.showModal();
+    });
   }
   function api(url, body) {
     var opts = body === undefined ? {} : {
@@ -479,13 +520,19 @@ ${fontLink}
           btn.addEventListener('click', function (event) {
             event.stopPropagation();
             var name = btn.getAttribute('data-file');
-            if (!window.confirm('删除这篇原文？\\n' + name + '\\n\\n只从「已上传」里移除，不涉及规则资产。')) return;
-            btn.disabled = true;
-            api('/api/intake/inbox/delete', { file: name }).then(function (res) {
-              if (!res.ok) { btn.disabled = false; toast('删除失败：' + (res.data.message || res.data.error)); return; }
-              toast('已删除 ' + name);
-              loadSources();
-            }).catch(function (e) { btn.disabled = false; toast('删除失败：' + e.message); });
+            confirmDialog(
+              "删除原文",
+              "将从「已上传」里移除 <b>" + name + "</b>，不涉及规则资产。<br>删除后需要重新上传才能参与判定。",
+              "删除",
+            ).then(function (yes) {
+              if (!yes) return;
+              btn.disabled = true;
+              api('/api/intake/inbox/delete', { file: name }).then(function (res) {
+                if (!res.ok) { btn.disabled = false; toast('删除失败：' + (res.data.message || res.data.error)); return; }
+                toast('已删除 ' + name);
+                loadSources();
+              }).catch(function (e) { btn.disabled = false; toast('删除失败：' + e.message); });
+            });
           });
         });
       });
