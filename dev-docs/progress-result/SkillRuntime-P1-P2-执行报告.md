@@ -207,6 +207,23 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 
 测试：`tests/server/workspace-entry.test.ts`（5 条）、`intake-baseline.test.ts` 自动判定闸、`workspaces.test.ts` 卡片按 entry 跳转。
 
+## 三之十二、Intake 任务状态管理 Batch 1（2026-12-02）
+
+按 v2 需求 §7 实施，只做状态管理核心，不碰页面与路由。
+
+| 文件 | 职责 | 关键决定 |
+| --- | --- | --- |
+| `status/schema.ts` | 12 状态节点键集、节点/进度/activeRun/navigation/task/file Zod | `freshTask`/`normalizeTask` 补缺键；`taskId` 必须 kebab；`changeId` 必须 `CHG-nnn` |
+| `status/migration.ts` | intake.json(v1) → v2 | **身份只认 `.rule-studio/intake/<v>.baseline.json`**。不能认 `variants/<v>/manifest.yaml`——真实工作区从模板拷贝时自带 xiaoshan manifest，会误判为已确认（单测漏了、真实工作区抓到） |
+| `status/store.ts` | `setSub` 唯一写入口 | 锁 `O_EXCL` + 随机 owner token，释放核对 owner 不按 pid；`revision` CAS；`rename draft→<variant>` 与 subs 同一次落盘；`resetDraft` 新上传重置；读 正式→.bak→迁移→空 |
+| `status/projection.ts` | 12 个 `derive(ctx)` + `mergeSubs` + 聚合 + 摘要 | 业务产物是唯一事实源；推导覆盖记录里的完成判定，`running/failed/interrupted` 只信记录（2.2 例外：extraction 落盘即 done）。5.3 看正文「（待补）」不看 `ready`。1.1 正式任务看 `sourcePath` 不看 `_inbox`（确认后不退回） |
+| `status/navigation.ts` | `touch`（记 lastVisited）/ `navigate`（算 resume 与 URL） | 两者分离：做完第 3 步回头看第 1 步，点卡片仍回第 5 步（第 4 步只读有数据即算完成） |
+| `workspace-core/atomic.ts` | `writeJsonAtomic`（tmp 带 pid、旧文件转 .bak、失败还原）/ `readJsonRecover` / `sweepTempFiles` | 替换 pending-store 与 intake-progress 的 3 份副本；仓库还有 8 份同模式（xspec-intake/*、proposals-api、extraction-runner）未动，另开批次 |
+
+**真实工作区只读验证**（不写盘）：ws-mxepzxe6 → `draft`，1.1 done，resume 第 1 步；ws-mxfhy25p → `qujing-feixiaoji`，1.4 done（manifest），1.1 pending（Batch 1 之前没记 sourcePath，Batch 2 接线后自愈）。
+
+测试 50 条：schema 11 / store 20 / projection 19。含 CAS 首写、锁 owner 不匹配不删、持有者死接管、两次 rename 间崩溃读 .bak、手删答案回退、2.2 partial/failed 三态、多变体隔离。
+
 ## 四、测试索引
 
 | 范围 | 文件 |
@@ -225,3 +242,4 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 | workspace-core | `tests/packages/workspace-core.test.ts` |
 | package 边界与消费者 | `tests/packages/package-boundary.test.ts` |
 | dev-tools（工具/CLI 守卫） | `tests/packages/dev-tools.test.ts` |
+| Intake 任务状态（schema/store/projection） | `tests/server/intake-status-schema.test.ts`、`intake-status-store.test.ts`、`intake-status-projection.test.ts` |
