@@ -79,6 +79,11 @@ describe("1.4 确认：draft → variant", () => {
     expect(task.subs["1.2"]!.result!.recommended).toBe("knowledge/通用基座"); // 带走了
     expect(task.subs["1.4"]!.status).toBe("done");
 
+    // 幂等：双击确认 / 响应丢失后重试，不报错也不重建任务（评审 P1-1）
+    const again = await recordConfirm(kb, { variant: "qujing", sourcePath: "rulebook/sources/qujing/曲靖.md", baseline: "knowledge/通用基座" });
+    expect(again.ok).toBe(true);
+    expect(readStatus(kb).tasks.qujing!.subs["1.4"]!.status).toBe("done");
+
     // 投影：_inbox 已空但 1.1 仍 done（看 sourcePath），第 1 步完成 → resume 第 2 步
     const p = projectTask(task, readContext(kb, task));
     expect(p.subs["1.1"]!.status).toBe("done");

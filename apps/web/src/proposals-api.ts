@@ -187,7 +187,7 @@ export function createProposalRecord(
   const proposal: StoredProposal = {
     id,
     proposal_type: input.proposal_type,
-    change_id: typeof body.change_id === "string" && /^CHG-d{3}$/.test(body.change_id) ? body.change_id : null,
+    change_id: typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : null,
     target_variant: targetVariant,
     status: "ready",
     base_binding: base,

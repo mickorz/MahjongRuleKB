@@ -19,6 +19,8 @@ import {
   type SubProgress,
 } from "./schema.ts";
 import { inboxHasDoc } from "./migration.ts";
+import { answerKeyOf } from "../shared/answers.ts";
+import { extractionStillValid } from "../shared/source.ts";
 
 /* ---------------- 事实上下文：一次性读好 ---------------- */
 
@@ -26,6 +28,8 @@ export interface ProposalFact {
   id: string;
   status: string;
   target_variant?: string;
+  /** 提案归属的 Change；null/undefined 表示无从归属（老数据），不算进任何任务的进度 */
+  changeId?: string | null;
   /** 正文里「（待补）」的个数；非 rule 类提案为 undefined */
   pendingSlots?: number;
 }
@@ -38,11 +42,11 @@ export interface StepContext {
   sourcePath?: string;
   /** draft：_inbox 有没有原文 */
   inboxHasDoc: boolean;
-  /** extraction.json（取 changeId 对应的或最新） */
+  /** extraction.json（取 changeId 对应的或最新；源文件 hash 失效时视为没有） */
   extraction?: { target_variant: string; questions: number; change_id?: string };
-  /** answers 键数 */
-  answersCount: number;
-  /** 该变体的提案 */
+  /** 已作答的问题数：逐题用 answerKeyOf 匹配，不数 answers 文件的键数（旧答案键会虚高） */
+  answersSettled: number;
+  /** 该变体的提案（是否算进本任务由各 derive 按 changeId 判） */
   proposals: ProposalFact[];
   /** pid 是否存活（判 activeRun 是否 interrupted） */
   pidAlive: (pid: number) => boolean;
@@ -57,7 +61,7 @@ export function readContext(kbRoot: string, task: IntakeTaskStatus): StepContext
     changeId: task.changeId,
     sourcePath: task.sourcePath,
     inboxHasDoc: false,
-    answersCount: 0,
+    answersSettled: 0,
     proposals: [],
     pidAlive: (pid) => {
       try {
@@ -86,26 +90,32 @@ export function readContext(kbRoot: string, task: IntakeTaskStatus): StepContext
   };
   const change = pickChange();
   if (change) {
+    type Q = { requirement_ids?: string[]; question?: string };
+    let questions: Q[] | undefined;
     try {
       const ex = JSON.parse(readFileSync(join(activeDir, change, "extraction", "extraction.json"), "utf8")) as {
-        batch?: { target_variant?: string };
-        questions?: unknown[];
+        batch?: { target_variant?: string; requirements?: Array<{ evidence_anchor?: { file_sha256?: string } }> };
+        questions?: Q[];
       };
       const tv = ex.batch?.target_variant;
-      if (tv && tv === task.variant) {
+      // 源文件被删/被改后产物即失效，与 registry#stepFact 同一判据（不能两套完成标准）
+      if (tv && tv === task.variant && extractionStillValid(root, tv, { batch: ex.batch ?? {} }, change)) {
+        questions = ex.questions;
         ctx.extraction = { target_variant: tv, questions: ex.questions?.length ?? 0, change_id: change };
         ctx.changeId = change;
       }
     } catch {
       /* 坏文件当作没有 */
     }
-    // answers 按同一个 change
+    // answers 按同一个 change：只数「当前这批问题」里已作答的，
+    // 重新提取后答案文件里会留旧键，直接数键数会虚高（评审 P1-3）
     const answersFile = join(activeDir, change, "intake-answers.json");
-    if (existsSync(answersFile)) {
+    if (questions && existsSync(answersFile)) {
       try {
-        ctx.answersCount = Object.keys(JSON.parse(readFileSync(answersFile, "utf8")) as object).length;
+        const answers = JSON.parse(readFileSync(answersFile, "utf8")) as Record<string, unknown>;
+        ctx.answersSettled = questions.filter((q, i) => answers[answerKeyOf(q, i)]).length;
       } catch {
-        ctx.answersCount = 0;
+        ctx.answersSettled = 0;
       }
     }
   }
@@ -131,6 +141,7 @@ export function readContext(kbRoot: string, task: IntakeTaskStatus): StepContext
               id: p.id,
               status: p.status,
               target_variant: p.target_variant,
+              changeId: (p as { change_id?: string | null }).change_id ?? null,
               ...(body !== undefined ? { pendingSlots: (body.match(/（待补）/g) ?? []).length } : {}),
             } satisfies ProposalFact,
           ];
@@ -194,26 +205,32 @@ const d31: Derive = (ctx) => {
   if (!ctx.extraction) return undefined;
   const total = ctx.extraction.questions;
   if (total === 0) return { status: "done", progress: { done: 0, total: 0 } };
-  const settled = Math.min(ctx.answersCount, total);
+  const settled = Math.min(ctx.answersSettled, total);
   return { status: settled >= total ? "done" : "active", progress: { done: settled, total } };
 };
 
-/** 5.2 生成提案：有本变体的提案就算 done（生成过） */
-const d52: Derive = (ctx) => (ctx.proposals.length > 0 ? { status: "done" } : undefined);
+/**
+ * 本任务名下的提案：同一变体但属于旧 Change 的提案不算——
+ * 否则新建 Change 会继承上一个任务「已生成/已批准/已应用」的进度。
+ */
+const mineProposals = (ctx: StepContext): ProposalFact[] => ctx.proposals.filter((p) => (p.changeId ?? undefined) === ctx.changeId);
+
+/** 5.2 生成提案：本 Change 有提案就算 done（生成过） */
+const d52: Derive = (ctx) => (mineProposals(ctx).length > 0 ? { status: "done" } : undefined);
 
 /** 5.3 补槽位：所有 rule 提案正文都没有「（待补）」才 done；ready 不算 */
 const d53: Derive = (ctx) => {
-  const withBody = ctx.proposals.filter((p) => p.pendingSlots !== undefined);
+  const withBody = mineProposals(ctx).filter((p) => p.pendingSlots !== undefined);
   if (withBody.length === 0) return undefined;
   const pending = withBody.filter((p) => p.pendingSlots! > 0).length;
   return { status: pending === 0 ? "done" : "active", progress: { done: withBody.length - pending, total: withBody.length } };
 };
 
 /** 5.4 批准：全部 approved 或更后 */
-const d54: Derive = (ctx) => (ctx.proposals.length > 0 && ctx.proposals.every((p) => ["approved", "applied"].includes(p.status)) ? { status: "done" } : undefined);
+const d54: Derive = (ctx) => (mineProposals(ctx).length > 0 && mineProposals(ctx).every((p) => ["approved", "applied"].includes(p.status)) ? { status: "done" } : undefined);
 
 /** 5.5 应用：全部 applied */
-const d55: Derive = (ctx) => (ctx.proposals.length > 0 && ctx.proposals.every((p) => p.status === "applied") ? { status: "done" } : undefined);
+const d55: Derive = (ctx) => (mineProposals(ctx).length > 0 && mineProposals(ctx).every((p) => p.status === "applied") ? { status: "done" } : undefined);
 
 export const DERIVERS: Record<SubStepKey, Derive> = {
   "1.1": d11,

@@ -1,5 +1,5 @@
 // Batch 1b：Status Store —— 唯一写入口 / 锁 owner token / revision CAS / .bak 恢复 / draft 重置与改名
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -161,6 +161,30 @@ describe("锁：owner token", () => {
     write(LOCK_FILE, JSON.stringify({ owner: "dead", pid: 999_999, at: Date.now() }));
     const lock = await acquireLock(kb); // 2s 内应接管
     expect(lock.owner).toBe("dead" === lock.owner ? "dead" : lock.owner);
+    releaseLock(lock);
+  });
+
+  it("活着的进程即使锁很旧也不接管（不能按锁龄判死，评审 P1-4）", async () => {
+    write(LOCK_FILE, JSON.stringify({ owner: "alive", pid: process.pid, at: Date.now() - 60_000 }));
+    await expect(acquireLock(kb)).rejects.toThrow(StatusConflictError);
+  });
+
+  it("空锁文件（刚 open 还没 write）不当过期锁立即删，要等过宽限期", async () => {
+    write(LOCK_FILE, "");
+    const start = Date.now();
+    const lock = await acquireLock(kb);
+    // 宽限期 1000ms：第一个 25ms 轮次就去删会拿到接近 0 的耗时
+    expect(Date.now() - start).toBeGreaterThanOrEqual(900);
+    releaseLock(lock);
+  });
+
+  it("空锁文件过了初始化宽限期才接管（进程在 open 与 write 之间崩了）", async () => {
+    const file = write(LOCK_FILE, "");
+    const past = new Date(Date.now() - 5000);
+    utimesSync(file, past, past);
+    const lock = await acquireLock(kb);
+    expect(lock.owner).toBeTruthy();
+    expect(JSON.parse(readFileSync(file, "utf8")).owner).toBe(lock.owner);
     releaseLock(lock);
   });
 

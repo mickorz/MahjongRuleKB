@@ -7,7 +7,7 @@
 //   （进程 A 超时后锁被判死、B 接管；A 醒来按 pid 删会把 B 的锁删掉）
 // - 读：正式 → .bak → 空；.bak 是两次 rename 之间崩溃的兜底
 // - 写失败抛错，由调用方决定要不要打断业务（1.2/1.3 要告知用户，2.2 的 sink 只打日志）
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -30,7 +30,8 @@ import { readJsonRecover, sweepTempFiles, writeJsonAtomic } from "../../../../..
 
 const LOCK_FILE = ".rule-studio/task-status.lock";
 const LOCK_WAIT_MS = 2000;
-const LOCK_STALE_MS = 10_000;
+/** 空锁宽限期：open 与 write 之间的窗口是微秒级，读不到内容时按 mtime 判，别把空文件当过期锁删掉 */
+const LOCK_INIT_GRACE_MS = 1000;
 
 export class StatusConflictError extends Error {
   constructor(message: string) {
@@ -73,9 +74,31 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+function lockAgeMs(file: string): number | undefined {
+  try {
+    return Date.now() - statSync(file).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 删锁前再读一次：判死到删之间可能已被别人接管，不能按旧快照删 */
+function removeLockIfSameOwner(file: string, seen: LockContent | undefined): void {
+  if (readLock(file)?.owner !== seen?.owner) return;
+  try {
+    unlinkSync(file);
+  } catch {
+    /* 刚被别人删了/接管了，下一轮再试 */
+  }
+}
+
 /**
- * 拿锁：O_EXCL 创建。已存在时：持有者活着就等（最多 LOCK_WAIT_MS）；持有者死了或
- * 锁超过 LOCK_STALE_MS 没更新就接管（删了重建）。拿不到抛 StatusConflictError。
+ * 拿锁：O_EXCL 创建，内容随后写入。
+ *
+ * 判死只有一条路径：**持有者 pid 明确已死**。不再按锁龄接管——
+ * 活着的进程可能只是卡在一次写里，按 10s 判死会让两个进程同时写状态（评审 P1-4）。
+ * 读不出内容（open 与 write 之间的空窗）时按 mtime 宽限期判，且删前再核对 owner。
+ * 拿不到抛 StatusConflictError。
  */
 export async function acquireLock(kbRoot: string): Promise<LockHandle> {
   const file = join(resolve(kbRoot), LOCK_FILE);
@@ -89,16 +112,11 @@ export async function acquireLock(kbRoot: string): Promise<LockHandle> {
       fd = openSync(file, "wx"); // O_EXCL
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      // 已有锁：判持有者死活
+      // 已有锁：只有「持有者确实死了」才接管；空文件要过了初始化宽限期才算死
       const holder = readLock(file);
-      const stale = !holder || !pidAlive(holder.pid) || Date.now() - holder.at > LOCK_STALE_MS;
-      if (stale) {
-        try {
-          unlinkSync(file);
-        } catch {
-          /* 刚被别人接管，下一轮再试 */
-        }
-      }
+      const age = lockAgeMs(file);
+      const dead = holder ? !pidAlive(holder.pid) : age !== undefined && age > LOCK_INIT_GRACE_MS;
+      if (dead) removeLockIfSameOwner(file, holder);
       if (Date.now() > deadline) throw new StatusConflictError("状态文件被其它进程锁住，等待超时");
       await new Promise((r) => setTimeout(r, 25));
       continue;

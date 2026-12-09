@@ -153,6 +153,15 @@ describe("提案 API", () => {
     expect(existsSync(join(kb, data.proposal.target_path))).toBe(false);
   });
 
+  it("change_id 正则收 \d（以前写成 d，Change 号永远存不进去）", async () => {
+    // 信封形：change_id 与提案正文分开，createProposalRecord 只校验 body.input
+    const res = await post("/api/proposals", { proposal_type: "rule", change_id: "CHG-042", input: ruleInput() });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { proposal: { id: string } };
+    const saved = JSON.parse(readFileSync(join(kb, ".rule-studio/proposals", `${data.proposal.id}.json`), "utf8")) as { change_id: string };
+    expect(saved.change_id).toBe("CHG-042");
+  });
+
   it("非法提案被拒", async () => {
     const res = await post("/api/proposals", ruleInput({ evidence: [] }));
     expect(res.status).toBe(400);

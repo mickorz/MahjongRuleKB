@@ -36,9 +36,9 @@ const writeExtraction = (change: string, variant: string, questions: number): vo
 const writeAnswers = (change: string, keys: string[]): void => {
   write(`.rule-studio/changes/active/${change}/intake-answers.json`, JSON.stringify(Object.fromEntries(keys.map((k) => [k, { choice: "x", answered_at: "t" }]))));
 };
-const writeProposal = (id: string, variant: string, status: string, pendingSlots?: number): void => {
+const writeProposal = (id: string, variant: string, status: string, pendingSlots?: number, changeId?: string): void => {
   const body = pendingSlots === undefined ? undefined : Array.from({ length: pendingSlots }, () => "- **槽**：（待补）").join("\n") + "\n正文";
-  write(`.rule-studio/proposals/${id}.json`, JSON.stringify({ id, status, target_variant: variant, proposal_type: "rule", ...(body !== undefined ? { input: { content: { body } } } : {}) }));
+  write(`.rule-studio/proposals/${id}.json`, JSON.stringify({ id, status, target_variant: variant, change_id: changeId ?? null, proposal_type: "rule", ...(body !== undefined ? { input: { content: { body } } } : {}) }));
 };
 
 beforeEach(() => {
@@ -51,7 +51,7 @@ afterEach(() => rmSync(kb, { recursive: true, force: true }));
 const ctx = (over: Partial<StepContext>): StepContext => ({
   kbRoot: kb,
   inboxHasDoc: false,
-  answersCount: 0,
+  answersSettled: 0,
   proposals: [],
   pidAlive: () => true,
   ...over,
@@ -108,15 +108,15 @@ describe("推导规则（纯 ctx）", () => {
   it("3.1：settled >= total 才 done；没有问题直接 done", () => {
     const base = ctx({ extraction: { target_variant: "q", questions: 5 } });
     const rec = subsOf(freshTask("q"));
-    expect(S(mergeSubs({ ...base, answersCount: 2 }, rec), "3.1")).toBe("active");
-    expect(mergeSubs({ ...base, answersCount: 2 }, rec)["3.1"]!.progress).toEqual({ done: 2, total: 5 });
-    expect(S(mergeSubs({ ...base, answersCount: 5 }, rec), "3.1")).toBe("done");
-    expect(S(mergeSubs({ ...base, answersCount: 9 }, rec), "3.1")).toBe("done"); // 多答不算错
+    expect(S(mergeSubs({ ...base, answersSettled: 2 }, rec), "3.1")).toBe("active");
+    expect(mergeSubs({ ...base, answersSettled: 2 }, rec)["3.1"]!.progress).toEqual({ done: 2, total: 5 });
+    expect(S(mergeSubs({ ...base, answersSettled: 5 }, rec), "3.1")).toBe("done");
+    expect(S(mergeSubs({ ...base, answersSettled: 9 }, rec), "3.1")).toBe("done"); // 多答不算错
     expect(S(mergeSubs(ctx({ extraction: { target_variant: "q", questions: 0 } }), rec), "3.1")).toBe("done");
   });
 
   it("手删答案：记录说 done，推导改回 active", () => {
-    const base = ctx({ extraction: { target_variant: "q", questions: 5 }, answersCount: 1 });
+    const base = ctx({ extraction: { target_variant: "q", questions: 5 }, answersSettled: 1 });
     const rec = subsOf(freshTask("q"));
     rec["3.1"] = { status: "done" };
     expect(S(mergeSubs(base, rec), "3.1")).toBe("active");
@@ -195,9 +195,9 @@ describe("readContext：从磁盘读事实", () => {
   it("extraction 按任务 changeId 取；answers 同 change；proposals 只取本变体", () => {
     writeExtraction("CHG-001", "qujing", 4);
     writeExtraction("CHG-002", "qujing", 6);
-    writeAnswers("CHG-002", ["a", "b"]);
-    writeProposal("PR-001", "qujing", "ready", 1);
-    writeProposal("PR-002", "xiaoshan", "applied", 0);
+    writeAnswers("CHG-002", ["R0", "R1"]);
+    writeProposal("PR-001", "qujing", "ready", 1, "CHG-002");
+    writeProposal("PR-002", "xiaoshan", "applied", 0, "CHG-002");
     write(`.rule-studio/proposals/PR-003.json.tmp-1`, "{}");
 
     const task = freshTask("qujing");
@@ -205,9 +205,49 @@ describe("readContext：从磁盘读事实", () => {
     task.changeId = "CHG-002";
     const c = readContext(kb, task);
     expect(c.extraction).toEqual({ target_variant: "qujing", questions: 6, change_id: "CHG-002" });
-    expect(c.answersCount).toBe(2);
+    expect(c.answersSettled).toBe(2);
     expect(c.proposals.map((p) => p.id)).toEqual(["PR-001"]);
     expect(c.proposals[0]!.pendingSlots).toBe(1);
+  });
+
+  it("旧答案键不计入当前问题（重新提取后不虚高，评审 P1-3）", () => {
+    writeExtraction("CHG-003", "qujing", 2);
+    // 上一轮提取留下的旧键 + 本轮只答了 R0
+    writeAnswers("CHG-003", ["OLD-1", "OLD-2", "R0"]);
+    const task = freshTask("qujing");
+    task.variant = "qujing";
+    task.changeId = "CHG-003";
+    expect(readContext(kb, task).answersSettled).toBe(1);
+  });
+
+  it("源文件 hash 失效 → extraction 不算（与 stepFact 同一判据，评审 P1-3）", () => {
+    write(`.rule-studio/changes/active/CHG-004/extraction/extraction.json`, JSON.stringify({
+      batch: { target_variant: "qujing", requirements: [{ evidence_anchor: { file_sha256: "a".repeat(64) } }] },
+      questions: [{ requirement_ids: ["R0"], question: "q0" }],
+    }));
+    const task = freshTask("qujing");
+    task.variant = "qujing";
+    task.changeId = "CHG-004";
+    // rulebook/sources/qujing 不存在 → 产物失去证据链
+    expect(readContext(kb, task).extraction).toBeUndefined();
+  });
+
+  it("提案按 Change 隔离：旧 Change 的提案不算进本任务 5.x（评审 P1-3）", () => {
+    const c = ctx({
+      changeId: "CHG-002",
+      extraction: { target_variant: "q", questions: 0 },
+      proposals: [
+        { id: "PR-001", status: "applied", changeId: "CHG-001" },
+        { id: "PR-002", status: "applied", changeId: "CHG-002" },
+      ],
+    });
+    expect(S(mergeSubs(c, {}), "5.5")).toBe("done");
+    const other = ctx({
+      changeId: "CHG-003",
+      extraction: { target_variant: "q", questions: 0 },
+      proposals: [{ id: "PR-002", status: "applied", changeId: "CHG-002" }],
+    });
+    expect(mergeSubs(other, {})["5.5"]).toBeUndefined();
   });
 
   it("没指定 changeId 取最新（mtime）；别的变体的 extraction 不算", () => {
@@ -225,7 +265,7 @@ describe("navigate：lastVisited 与 resume 分离", () => {
   it("做完第 3 步回头看第 1 步，再点卡片仍回该做的步", async () => {
     write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
     writeExtraction("CHG-001", "qujing", 2);
-    writeAnswers("CHG-001", ["a", "b"]);
+    writeAnswers("CHG-001", ["R0", "R1"]);
     write("rulebook/sources/qujing/a.md", "# x\n");
     await setSub(kb, "qujing", "1.4", { renameTo: "qujing", variant: "qujing", changeId: "CHG-001", sourcePath: "rulebook/sources/qujing/a.md" });
     for (const k of ["1.2", "1.3"] as SubStepKey[]) await setSub(kb, "qujing", k, { status: "done" });
@@ -246,7 +286,7 @@ describe("navigate：lastVisited 与 resume 分离", () => {
     // 真实流程：确认时 draft → qujing（rename），draft 不再存在
     write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
     writeExtraction("CHG-001", "qujing", 0);
-    writeProposal("PR-001", "qujing", "applied", 0);
+    writeProposal("PR-001", "qujing", "applied", 0, "CHG-001");
     write("rulebook/sources/qujing/a.md", "# x\n");
     await setSub(kb, "draft", "1.4", { renameTo: "qujing", variant: "qujing", sourcePath: "rulebook/sources/qujing/a.md", changeId: "CHG-001" });
     for (const k of ["1.2", "1.3"] as SubStepKey[]) await setSub(kb, "qujing", k, { status: "done" });
@@ -258,7 +298,7 @@ describe("navigate：lastVisited 与 resume 分离", () => {
     write("rulebook/specs/variants/a/manifest.yaml", "x");
     write("rulebook/specs/variants/b/manifest.yaml", "x");
     writeExtraction("CHG-001", "a", 3);
-    writeAnswers("CHG-001", ["x"]);
+    writeAnswers("CHG-001", ["R0"]);
     write("rulebook/sources/a/a.md", "# x");
     await setSub(kb, "a", "1.4", { renameTo: "a", variant: "a", changeId: "CHG-001", sourcePath: "rulebook/sources/a/a.md" });
     for (const k of ["1.2", "1.3"] as SubStepKey[]) await setSub(kb, "a", k, { status: "done" });

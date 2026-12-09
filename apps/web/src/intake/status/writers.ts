@@ -4,6 +4,7 @@
 // - 1.2 / 1.3 的保存失败要在响应里带 statusWarning，让页面 toast
 // - 1.4 的 draft→variant 改名是事务的一部分，失败要报错（否则下次进来还是 draft）
 import {
+  readStatus,
   setSub,
   resetDraft,
   type SetSubPatch,
@@ -62,7 +63,12 @@ export async function recordConfirm(
     });
     return { ok: true };
   } catch (error) {
-    // 改名失败是硬错：draft 还在，下次进来会再判一次基线，不能吞
+    // 幂等（评审 P1-1）：上一次已经改名成功（draft 不在了、variant 已带同一 sourcePath）→ 视为成功。
+    // 页面双击确认、或状态写成功但响应丢了的重试都会走到这里，不该报错。
+    const file = readStatus(kbRoot);
+    const existing = file.tasks[input.variant];
+    if (!file.tasks.draft && existing?.sourcePath === input.sourcePath) return { ok: true };
+    // 其余改名失败是硬错：draft 还在，下次进来会再判一次基线，不能吞
     throw new Error(`任务状态改名失败：${(error as Error).message}`);
   }
 }

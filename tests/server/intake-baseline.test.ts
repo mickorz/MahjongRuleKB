@@ -125,6 +125,22 @@ describe("确认基线", () => {
     expect(record.baseline).toBe("knowledge/通用基座");
   });
 
+  it("幂等：产物已建、状态没写成的重试不再要求原文（评审 P1-1）", () => {
+    const first = confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/通用基座" });
+    // 模拟 recordConfirm 失败后的现场：玩法已建、原文已离开 _inbox
+    expect(existsSync(join(kb, INBOX_DIR, "湖州麻将.md"))).toBe(false);
+    const again = confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/通用基座" });
+    expect(again.variant).toBe("huzhou");
+    expect(again.sourcePath).toBe(first.sourcePath);
+    expect(existsSync(join(kb, again.sourcePath))).toBe(true);
+  });
+
+  it("目标已有且 _inbox 也有同名 → 仍是冲突，不静默覆盖", () => {
+    confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/通用基座" });
+    saveInboxDoc(kb, { fileName: "湖州麻将.md", bytes: Buffer.from("# 另一篇\n") });
+    expect(() => confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/通用基座" })).toThrowError(/已存在同名资料/);
+  });
+
   it("基线不在候选里 / 玩法名非法时拒绝", () => {
     expect(() => confirmBaseline(kb, { fileName: "湖州麻将.md", game: "huzhou", baseline: "knowledge/编的" })).toThrowError(/不在候选里/);
     expect(() => confirmBaseline(kb, { fileName: "湖州麻将.md", game: "湖州", baseline: "knowledge/通用基座" })).toThrowError(/小写字母/);

@@ -8,6 +8,7 @@ import { runExtraction, type ExtractionProgressEvent } from "../../apps/web/src/
 import { makeExtractionStatusSink } from "../../apps/web/src/intake/status/writers.ts";
 import { readStatus, setSub } from "../../apps/web/src/intake/status/store.ts";
 import { projectTask, readContext } from "../../apps/web/src/intake/status/projection.ts";
+import { createWorkbenchServer } from "../../apps/web/src/app.ts";
 
 let kb: string;
 const write = (rel: string, text = "{}"): void => {
@@ -124,6 +125,39 @@ describe("SSE sink：进度落盘", () => {
     expect(s.status).toBe("done");
     expect(s.partial).toBe(false);
   });
+
+  it("error 事件 → 2.2 failed + activeRun 清空（评审 P1-2）", async () => {
+    const sink = makeExtractionStatusSink(kb, "tonglu", "run-err");
+    await sink({ type: "chunk_start", index: 3, total: 5 } as ExtractionProgressEvent);
+    await sink({ type: "error", message: "模型调用超时" });
+    const task = readStatus(kb).tasks.tonglu!;
+    expect(task.subs["2.2"]!.status).toBe("failed");
+    expect(task.subs["2.2"]!.error?.message).toContain("模型调用超时");
+    expect(task.activeRun).toBeNull();
+  });
+
+  it("HTTP 层：提取抛错也要把 2.2 落成 failed（评审 P1-2）", async () => {
+    await setSub(kb, "tonglu", "1.4", { renameTo: "tonglu", variant: "tonglu" });
+    // 模型不可用：没有任何可用 provider → runExtraction 在开跑前就抛错（走 catch 分支）
+    write(".rule-studio/providers.json", JSON.stringify({ version: 1, providers: [] }));
+    const server = createWorkbenchServer({ kbRoot: kb });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    try {
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${port}/api/variant/tonglu/extract/stream`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rule-studio": "1" },
+        body: JSON.stringify({ change_id: "CHG-001", source_path: "rulebook/sources/tonglu/CHG-001-rules.md" }),
+      });
+      expect(await res.text()).toContain('"type":"error"');
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+    const task = readStatus(kb).tasks.tonglu!;
+    expect(task.subs["2.2"]!.status).toBe("failed");
+    expect(task.activeRun).toBeNull();
+  }, 30_000);
 
   it("running 中 pid 死 → 投影为 interrupted，不永久 running", async () => {
     await setSub(kb, "tonglu", "2.2", {

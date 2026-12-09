@@ -1153,12 +1153,18 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     const game = typeof body.game === "string" ? body.game : "";
     const baseline = typeof body.baseline === "string" ? body.baseline : "";
     if (!file || !game || !baseline) return json(res, 400, { error: "bad_body", message: "需要 file / game / baseline" });
+    const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+    let result: ReturnType<typeof confirmBaseline>;
     try {
-      const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
-      const result = confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline, ...(displayName ? { displayName } : {}) });
+      result = confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline, ...(displayName ? { displayName } : {}) });
       // 工作区名由第 1 步给定：先占位的「未命名玩法」在这里改成用户填的名字
       if (displayName) renameWorkspace(workspacesEnv(ctx.kbRoot), ctx.kbRoot, displayName);
-      // 1.4 落盘：draft → variant 与 sourcePath 同一次写入；失败则 draft 还在，报错让人重试
+    } catch (e) {
+      return json(res, 400, { error: "confirm_failed", message: (e as Error).message });
+    }
+    // 1.4 落盘：draft → variant 与 sourcePath 同一次写入。
+    // 产物已建、状态没写成：明确告诉用户「再点一次就行」——confirmBaseline 幂等，不要求重传原文（评审 P1-1）
+    try {
       await recordConfirm(ctx.kbRoot, {
         variant: result.variant,
         sourcePath: result.sourcePath,
@@ -1166,10 +1172,13 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
         ...(displayName ? { workspaceName: displayName } : {}),
         ...(game ? { gameSlug: game } : {}),
       });
-      return json(res, 200, { ok: true, ...result, ...(displayName ? { workspaceName: displayName } : {}) });
     } catch (e) {
-      return json(res, 400, { error: "confirm_failed", message: (e as Error).message });
+      return json(res, 500, {
+        error: "status_not_saved",
+        message: `玩法 ${result.variant} 已建好，但任务状态未保存：${(e as Error).message}。再点一次「确认」即可补齐，不用重新上传原文。`,
+      });
     }
+    return json(res, 200, { ok: true, ...result, ...(displayName ? { workspaceName: displayName } : {}) });
   }
 
   // 从 xc-spec-clarify 拷 knowledge/ 与 skills 进工作区（缺依据时界面上的一键按钮）
@@ -1626,11 +1635,13 @@ async function variantExtractStream(
   const model = typeof body.model === "string" && modelKeyPattern.test(body.model) ? body.model : undefined;
   const maxChunks = typeof body.max_chunks === "number" && body.max_chunks > 0 ? Math.min(body.max_chunks, 40) : undefined;
 
+  let sink: ReturnType<typeof makeExtractionStatusSink> | undefined;
   try {
     // 2.2 进度落盘：每个 chunk 事件写一次（约 22 次/篇，单次 1–2ms），刷新后能看到跑到第几段。
     // 写失败只打日志：提取产物才是事实源，不能因状态写盘拖垮分析。
     const runId = `run-${Date.now().toString(36)}`;
-    const sink = makeExtractionStatusSink(kbRoot, variant, runId);
+    const statusSink = makeExtractionStatusSink(kbRoot, variant, runId);
+    sink = statusSink;
     const result = await runExtraction({
       kbRoot,
       variant,
@@ -1641,7 +1652,7 @@ async function variantExtractStream(
       ...(model ? { model } : {}),
       ...(maxChunks ? { maxChunks } : {}),
       onProgress: (event) => {
-        sink(event).catch((e: Error) => console.error(`[intake] 状态写盘失败（不影响分析）：${e.message}`));
+        statusSink(event).catch((e: Error) => console.error(`[intake] 状态写盘失败（不影响分析）：${e.message}`));
         send(event);
       },
     });
@@ -1659,7 +1670,16 @@ async function variantExtractStream(
     });
   } catch (err) {
     const message = (err as Error).message;
-    send({ type: /模型不可用/.test(message) ? "error" : "error", message: message.slice(0, 300) });
+    send({ type: "error", message: message.slice(0, 300) });
+    // 2.2 也要落成 failed 并清掉 activeRun，否则页面永远停在「运行中」（评审 P1-2）。
+    // 等队列写完再结束响应，不然进程一退出就丢这次写。
+    if (sink) {
+      try {
+        await sink({ type: "error", message });
+      } catch (e) {
+        console.error(`[intake] 失败状态未落盘（不影响已保存的产物）：${(e as Error).message}`);
+      }
+    }
   } finally {
     res.end();
   }

@@ -53,7 +53,7 @@ describe("workspaceEntry：点卡片该去哪", () => {
     write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
     write("rulebook/sources/qujing/a.md", "# x\n");
     write(".rule-studio/changes/active/CHG-001/extraction/extraction.json", JSON.stringify({ batch: { target_variant: "qujing", requirements: [] }, questions: [] }));
-    write(".rule-studio/proposals/PR-001.json", JSON.stringify({ id: "PR-001", status: "applied", target_variant: "qujing", proposal_type: "rule", input: { content: { body: "正文" } } }));
+    write(".rule-studio/proposals/PR-001.json", JSON.stringify({ id: "PR-001", status: "applied", target_variant: "qujing", change_id: "CHG-001", proposal_type: "rule", input: { content: { body: "正文" } } }));
     await setSub(kb, "qujing", "1.4", { renameTo: "qujing", variant: "qujing", sourcePath: "rulebook/sources/qujing/a.md", changeId: "CHG-001" });
     for (const k of ["1.2", "1.3"] as const) await setSub(kb, "qujing", k, { status: "done" });
     const entry = workspaceEntry(kb, ["hangzhou", "qujing"], "qujing");
