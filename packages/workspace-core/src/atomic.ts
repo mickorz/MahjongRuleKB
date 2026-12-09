@@ -1,6 +1,6 @@
 // 原子 JSON 读写（Node 适配层）：给运行时状态文件用
 //
-// 为什么要有这个：仓库里 tmp→rename 这 5 行被抄了 4 份（pending-store / intake-progress ×2 /
+// 为什么要有这个：仓库里 tmp→rename 这 5 行被抄了 4 份（pending-store / shared/answers / coverage /
 // extraction-runner），而 skill-events 的 run.json 和 workspaces-store 的 config.json 干脆是裸
 // writeFileSync——后者是「当前工作区」指针，写一半崩溃就丢当前库。收敛成一份，顺带补齐：
 // - tmp 文件名带 pid：多实例同库不互踩

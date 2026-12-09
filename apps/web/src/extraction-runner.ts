@@ -18,7 +18,7 @@ import {
 import type { ExtractionBatch } from "../../../packages/kb-domain/src/contracts/requirement.ts";
 import { createChatClient, resolveChatModel, ChatModelUnavailable } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { requireProvidersConfig } from "./providers-store.ts";
-import { matchScore } from "./intake-tools.ts";
+import { matchScore } from "./intake/shared/match.ts";
 import { buildSnapshot } from "../../../packages/studio-runtime/src/query/rules.ts";
 
 /**

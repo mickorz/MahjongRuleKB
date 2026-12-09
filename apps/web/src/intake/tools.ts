@@ -1,19 +1,21 @@
-// FR-3.1 Intake Tools：原始文档阶段的只读工具
+// Intake Tools：原始文档阶段的只读工具集（5 个）。
 //
-// 为什么需要独立一套（第 2 轮评审 P1-1）：
-// 现有 6 个 Rule Copilot 工具全部读「已结构化的规则集」，`compare_rules` 靠 base_rule_ref 配对。
+// 为什么需要独立一套（第 2 轮评审 P1-1）：现有 Rule Copilot 工具全读「已结构化的规则集」，
 // 新变体刚上传文档时 specs/variants/<v>/ 还不存在，没有变体快照可用。
-// 因此原始文档阶段必须换一套工具：读已登记原文 + 读基座清单 + 记录匹配候选。
 //
-// 分层：本文件在 apps 层（允许磁盘 I/O），通过 RuntimeOptions.tools 注入，
-// 不改 studio-runtime 的静态工具表（避免扩大其 I/O 白名单）。
+// 为什么整份留在这里而不拆进节点：助手一次会话里可能连调五个工具，
+// 工具集是跨节点的能力面，拆开只会让每个节点都拿不到完整清单。
+// 纯函数（清单/切块/打分）已抽到 shared/。
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { buildSnapshot, type RuleRecord } from "../../../packages/studio-runtime/src/query/rules.ts";
-import { invalidParams, type ToolResult } from "../../../packages/studio-runtime/src/query/types.ts";
-import type { ToolSpec } from "../../../packages/studio-runtime/src/assistant/tools.ts";
+import { buildSnapshot, type RuleRecord } from "../../../../packages/studio-runtime/src/query/rules.ts";
+import { invalidParams, type ToolResult } from "../../../../packages/studio-runtime/src/query/types.ts";
+import type { ToolSpec } from "../../../../packages/studio-runtime/src/assistant/tools.ts";
 import { z } from "zod";
+
+import { listSourceFiles, splitByHeading } from "./shared/source.ts";
+import { matchReason, matchScore } from "./shared/match.ts";
 
 const obj = (properties: Record<string, unknown>, required: string[]): Record<string, unknown> => ({
   type: "object",
@@ -24,55 +26,6 @@ const obj = (properties: Record<string, unknown>, required: string[]): Record<st
 
 const str = (description: string): Record<string, unknown> => ({ type: "string", description });
 const num = (description: string): Record<string, unknown> => ({ type: "number", description });
-
-/** 读取某变体已登记的源文件清单（.rule-studio/changes/active/<CHG>/sources.json 或目录扫描） */
-export function listSourceFiles(kbRoot: string, variant: string): Array<{ name: string; path: string; bytes: number }> {
-  const dir = join(kbRoot, "rulebook", "sources", variant);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".md"))
-    .map((name) => {
-      const full = join(dir, name);
-      const text = readFileSync(full, "utf8");
-      return { name, path: `rulebook/sources/${variant}/${name}`, bytes: Buffer.byteLength(text, "utf8") };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** 把 Markdown 按标题切块并带行号：为提取与证据锚点提供定位 */
-export function splitByHeading(
-  text: string,
-): Array<{ headingPath: string[]; lineRange: [number, number]; content: string }> {
-  const lines = text.split(/\r?\n/);
-  const out: Array<{ headingPath: string[]; lineRange: [number, number]; content: string }> = [];
-  const stack: Array<{ level: number; title: string }> = [];
-  // 初始块：文档可能完全没有标题，此时整体作为一块（headingPath 为空）
-  let current: { headingPath: string[]; start: number; lines: string[] } | null = { headingPath: [], start: 1, lines: [] };
-
-  const flush = (endLine: number): void => {
-    if (!current) return;
-    const content = current.lines.join("\n").trim();
-    if (content) {
-      out.push({ headingPath: current.headingPath, lineRange: [current.start, endLine], content });
-    }
-    current = null;
-  };
-
-  lines.forEach((line, index) => {
-    const match = /^(#{1,6})\s+(.+)$/.exec(line);
-    if (match) {
-      flush(index); // 上一块到标题前一行结束
-      const level = match[1]!.length;
-      while (stack.length > 0 && stack[stack.length - 1]!.level >= level) stack.pop();
-      stack.push({ level, title: match[2]!.trim() });
-      current = { headingPath: stack.map((s) => s.title), start: index + 1, lines: [] };
-      return;
-    }
-    if (current) current.lines.push(line);
-  });
-  flush(lines.length);
-  return out;
-}
 
 const readSourceInput = z
   .object({
@@ -334,29 +287,4 @@ export function createIntakeTools(kbRoot: string, variant: string, options: Inta
       },
     },
   ];
-}
-
-/** 需求陈述与基座卡的匹配打分：名称命中权重最高，其次是正文关键词 */
-export function matchScore(statement: string, record: RuleRecord): number {
-  const needle = statement.replace(/\s+/g, "");
-  const name = record.meta.name;
-  let score = 0;
-  if (needle.includes(name)) score += 0.6;
-  // 名称的二元组在陈述中出现
-  const bigrams = new Set<string>();
-  for (let i = 0; i + 2 <= name.length; i++) bigrams.add(name.slice(i, i + 2));
-  let hit = 0;
-  for (const bg of bigrams) if (needle.includes(bg)) hit += 1;
-  if (bigrams.size > 0) score += (hit / bigrams.size) * 0.3;
-  // 正文关键词（取长度 >= 2 的中文片段）
-  const bodyTokens = new Set(record.body.match(/[\u4e00-\u9fa5]{2,6}/g) ?? []);
-  let bodyHit = 0;
-  for (const token of bodyTokens) if (needle.includes(token)) bodyHit += 1;
-  if (bodyTokens.size > 0) score += Math.min(0.1, (bodyHit / bodyTokens.size) * 0.2);
-  return score;
-}
-
-function matchReason(statement: string, record: RuleRecord): string {
-  if (statement.includes(record.meta.name)) return `需求陈述中直接出现基座卡名「${record.meta.name}」`;
-  return `与基座卡「${record.meta.name}」正文有词汇重合`;
 }

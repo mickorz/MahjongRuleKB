@@ -1,18 +1,14 @@
-// 需求分析五步向导的进度模型
+// Intake 五步注册表：步骤顺序、标签、进度文件、访问裁判。
 //
-// 边界：本文件在 apps 层（允许磁盘 I/O）。
-// 为什么进度存服务端而不是 localStorage（参考站的做法）：
-// 需求确认的结果最终要进 Change 审计——谁在什么时候确认了什么。
-// 放浏览器里等于把审计线索交给用户清缓存。
-//
-// 数据文件：<ws>/.rule-studio/intake.json
-import { createHash } from "node:crypto";
-import { writeJsonAtomic } from "../../../packages/workspace-core/src/atomic.ts";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// 唯一真源：顺序即依赖，不许跳过；页面壳与 app.ts 路由都从这里取。
+// 节点级状态（12 个状态节点）在 status/，这里只管「第几步」。
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { listSourceFiles } from "./intake-tools.ts";
-import { readExtraction } from "./extraction-runner.ts";
+import { writeJsonAtomic } from "../../../../packages/workspace-core/src/atomic.ts";
+import { readExtraction } from "../extraction-runner.ts";
+import { answerKeyOf, readAnswers } from "./shared/answers.ts";
+import { extractionStillValid, listSourceFiles, readdirSafe } from "./shared/source.ts";
 
 /** 五步固定顺序：顺序即依赖，不允许跳过 */
 export const INTAKE_STEPS = ["upload", "analyze", "confirm", "requirements", "proposals"] as const;
@@ -131,42 +127,6 @@ function stepFact(kbRoot: string, variant: string, step: IntakeStep): StepFact {
   }
 }
 
-/**
- * 提取产物是否仍绑定到现存源文件。
- *
- * 为什么要查：删掉源文件后 extraction.json 还躺在 .rule-studio 里，
- * 不校验的话会用过期结果继续生成提案——证据链就断了。
- * 判据：<CHG-NNN>-*.md 的文件内容 hash 必须命中产物里的 file_sha256。
- */
-function extractionStillValid(kbRoot: string, variant: string, extraction: { batch: { source_record_ids?: string[]; requirements?: Array<{ evidence_anchor?: { file_sha256?: string } }> } }, changeId: string | undefined): boolean {
-  const hashes = new Set(
-    (extraction.batch.requirements ?? [])
-      .map((r) => r.evidence_anchor?.file_sha256)
-      .filter((h): h is string => typeof h === "string" && h.length === 64),
-  );
-  if (hashes.size === 0) return true; // 没有 hash 可校验，不阻塞
-
-  const dir = join(kbRoot, "rulebook", "sources", variant);
-  if (!existsSync(dir)) return false;
-  const allMd = readdirSafe(dir).filter((n) => n.endsWith(".md"));
-  // 优先比对该 Change 名下的文件；但迁移来的旧源文件没有 CHG- 前缀
-  // （如 xiaoshan-rules.md），过滤后可能为空 —— 此时退回全目录比对，
-  // 否则正常产物会被误判成「源文件已变更」。
-  const prefixed = changeId ? allMd.filter((n) => n.startsWith(`${changeId}-`)) : [];
-  const files = prefixed.length > 0 ? prefixed : allMd;
-  if (files.length === 0) return false;
-
-  for (const name of files) {
-    try {
-      const hash = createHash("sha256").update(readFileSync(join(dir, name))).digest("hex");
-      if (hashes.has(hash)) return true;
-    } catch {
-      // 读不了就继续看下一个
-    }
-  }
-  return false;
-}
-
 /** 该变体下的提案数（只看 ready / approved / applied） */
 function countProposals(kbRoot: string, variant: string): number {
   const dir = join(kbRoot, ".rule-studio", "proposals");
@@ -182,64 +142,6 @@ function countProposals(kbRoot: string, variant: string): number {
     }
   }
   return count;
-}
-
-function readdirSafe(dir: string): string[] {
-  try {
-    return readdirSync(dir);
-  } catch {
-    return [];
-  }
-}
-
-// ── 确认问题的回答（第 3 步的落盘） ──
-
-export interface IntakeAnswer {
-  /** 选中的选项标签；空串表示跳过 */
-  choice: string;
-  skipped?: boolean;
-  answered_at: string;
-}
-
-export type IntakeAnswers = Record<string, IntakeAnswer>;
-
-function answersPath(kbRoot: string, changeId: string): string {
-  return join(kbRoot, ".rule-studio", "changes", "active", changeId, "intake-answers.json");
-}
-
-export function readAnswers(kbRoot: string, changeId: string): IntakeAnswers {
-  const file = answersPath(kbRoot, changeId);
-  if (!existsSync(file)) return {};
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as IntakeAnswers;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * 问题答案的稳定键。
- *
- * 不能用「问题在数组里的下标」当键：重新提取后问题会重排（聚类、增删），
- * 已作答的答案就会错位到别的问题上——看起来像是答错了题。
- * 用关联需求 ID（取第一个）作键，只要需求不变，答案就跟着需求走。
- * 无关联需求的问题（范围确认类）退回到题目文本前缀。
- */
-export function answerKeyOf(question: { requirement_ids?: string[]; question?: string }, index: number): string {
-  const first = question.requirement_ids?.[0];
-  if (first) return first;
-  const text = (question.question ?? "").slice(0, 24);
-  return text ? `q:${text}` : `idx:${index}`;
-}
-
-/** 写入一条回答（按稳定键），原子替换整份文件 */
-export function writeAnswer(kbRoot: string, changeId: string, key: string, answer: IntakeAnswer): IntakeAnswers {
-  const file = answersPath(kbRoot, changeId);
-  const current = readAnswers(kbRoot, changeId);
-  const next = { ...current, [key]: answer };
-  mkdirSync(join(kbRoot, ".rule-studio", "changes", "active", changeId), { recursive: true });
-  writeJsonAtomic(file, next);
-  return next;
 }
 
 /**

@@ -138,7 +138,7 @@ describe("变体资料上传", () => {
 describe("第一步只上传：玩法与基线挪到判定基线页", () => {
   it("第 1 步没有玩法输入，给「判定基线」入口；上传落 _inbox", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const kb = join(tmpdir(), `kb-intake-page-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
@@ -166,7 +166,7 @@ describe("第一步只上传：玩法与基线挪到判定基线页", () => {
 describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整页失效）", () => {
   it("第 1 步页面里的 <script> 能通过语法检查", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const kb = join(tmpdir(), `kb-intake-js-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
@@ -186,7 +186,7 @@ describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整
 describe("第 2 步进入页面自动分析（不用手点）", () => {
   it("有 runAnalyze 具名函数 + autoRan 闸；已有结果不重跑；按钮文案「重新分析」", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const kb = join(tmpdir(), `kb-intake-auto2-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {

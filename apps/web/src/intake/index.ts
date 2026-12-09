@@ -7,7 +7,7 @@
 // - 它单页切 step；我们每步一个 URL（可书签、可后退、刷新不丢）
 // - 它进度存 localStorage；我们存服务端 <ws>/.rule-studio/intake.json（可审计）
 // - 它的步骤条不可点击；我们的已完成步骤是链接
-import type { IntakeStep, StepState } from "../intake-progress.ts";
+import type { IntakeStep, StepState } from "./registry.ts";
 import { BODY_1, JS_1 } from "./step-1-upload/page.ts";
 import { BODY_2, JS_2 } from "./step-2-analyze/page.ts";
 import { BODY_3, JS_3 } from "./step-3-confirm/page.ts";

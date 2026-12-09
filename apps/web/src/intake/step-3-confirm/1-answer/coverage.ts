@@ -1,19 +1,18 @@
-// 需求分析第 3 步的「本玩法不适用」结论 → 覆盖矩阵条目
+// 3.1 的后置动作：把「本玩法不适用」等结论同步进覆盖矩阵。
 //
-// 为什么要落：只「不生成提案」等于这个结论丢了。
-// 覆盖矩阵（base-coverage.json）是「每条基座规则都必须有明确处置」的唯一账本，
-// not_applicable 是其中一种合法处置，必须写进去，否则下次编译前无从判断
-// 这条基座规则是被有意排除还是被漏掉。
+// 为什么要落：只「不生成提案」等于这个结论丢了。覆盖矩阵（base-coverage.json）是
+// 「每条基座规则都必须有明确处置」的唯一账本，not_applicable 是合法处置之一，
+// 不写进去下次编译前就无从判断这条是被有意排除还是被漏掉。
 //
-// 边界：本文件在 apps 层（允许 I/O）。矩阵的计算复用 kb-domain 的契约纯函数。
+// 边界：本文件在 apps 层（允许 I/O）。矩阵计算复用 kb-domain 的契约纯函数。
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { CoverageEntry, CoverageStatus } from "../../../packages/kb-domain/src/contracts/coverage.ts";
-import { buildCoverageSummary } from "../../../packages/kb-domain/src/contracts/coverage.ts";
-import { readExtraction } from "./extraction-runner.ts";
-import { answerKeyOf, readAnswers } from "./intake-progress.ts";
-import { actionOfChoice, intentToAction } from "./intake-proposals.ts";
+import type { CoverageEntry, CoverageStatus } from "../../../../../../packages/kb-domain/src/contracts/coverage.ts";
+import { buildCoverageSummary } from "../../../../../../packages/kb-domain/src/contracts/coverage.ts";
+import { readExtraction } from "../../../extraction-runner.ts";
+import { answerKeyOf, readAnswers } from "../../shared/answers.ts";
+import { actionOfChoice, intentToAction } from "../../shared/decision.ts";
 
 export interface IntakeCoverageFile {
   change_id: string;

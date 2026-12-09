@@ -27,7 +27,7 @@ export interface SourceChunk {
 
 /**
  * 按标题切块并带行号。
- * 与 apps/web/intake-tools 的 splitByHeading 同算法，但本文件在 studio-runtime（纯函数层），
+ * 与 apps/web/src/intake/shared/source.ts 的 splitByHeading 同算法，但本文件在 studio-runtime（纯函数层），
  * 单独实现以避免跨层依赖；两者行为由各自测试锁定。
  */
 export function splitSourceIntoChunks(text: string, maxChars = MAX_CHUNK_CHARS): SourceChunk[] {

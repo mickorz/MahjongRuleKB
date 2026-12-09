@@ -25,7 +25,8 @@ import { allRefIds, resolveNames } from "./ref-names.ts";
 import { AssistantUnavailable, proposeEdit, EditProposalError } from "./assistant.ts";
 import { loadOnboarding, loadProvidersRaw, mergeProviders, onboardingState, providersPath, providersView, requireProvidersConfig, saveOnboarding, saveProvidersRaw } from "./providers-store.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../../packages/studio-runtime/src/assistant/tools.ts";
-import { createIntakeTools, listSourceFiles } from "./intake-tools.ts";
+import { createIntakeTools } from "./intake/tools.ts";
+import { listSourceFiles } from "./intake/shared/source.ts";
 import { handleProposals } from "./proposals-api.ts";
 import { idPrefixOf, readExtraction, runExtraction } from "./extraction-runner.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, buildQuestionnaireResponse, outcomeResult } from "../../../packages/studio-runtime/src/assistant/ask-user/core.ts";
@@ -76,23 +77,19 @@ import {
   type WorkspacesEnv,
 } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
-import {
-  baselineAssetsReady,
-  baselineOptions,
-  confirmBaseline,
-  listInbox,
-  removeInboxDoc,
-  recommendBaseline,
-  saveInboxDoc,
-} from "./intake-baseline.ts";
-import { BASELINE_CLIENT_JS } from "./intake-baseline-client.ts";
+import { baselineAssetsReady, baselineOptions, recommendBaseline } from "./intake/step-1-upload/2-recommend-baseline/index.ts";
+import { listInbox, removeInboxDoc, saveInboxDoc } from "./intake/step-1-upload/1-upload-doc/index.ts";
+import { confirmBaseline } from "./intake/step-1-upload/4-confirm-baseline/index.ts";
+import { BASELINE_CLIENT_JS } from "./intake/step-1-upload/2-recommend-baseline/client.ts";
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
 import { intakeHtml } from "./intake/index.ts";
-import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAnswer, writeProgressFile } from "./intake-progress.ts";
-import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
+import { canVisit, computeSteps, defaultStep, isIntakeStep, writeProgressFile } from "./intake/registry.ts";
+import { buildProposalPlan } from "./intake/step-5-proposals/1-plan/index.ts";
+import { generateProposals } from "./intake/step-5-proposals/2-generate/index.ts";
+import { readAnswers, writeAnswer } from "./intake/step-3-confirm/1-answer/index.ts";
 import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
-import { syncCoverageFromAnswers } from "./intake-coverage.ts";
+import { syncCoverageFromAnswers } from "./intake/step-3-confirm/1-answer/coverage.ts";
 import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";

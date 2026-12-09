@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createSkillProvider } from "../../apps/web/src/skills/provider.ts";
 import { createWorkspaceTools } from "../../apps/web/src/workspace-tools.ts";
 import { ASK_TOOL_SPEC, READ_ONLY_TOOLS } from "../../packages/studio-runtime/src/assistant/tools.ts";
-import { createIntakeTools } from "../../apps/web/src/intake-tools.ts";
+import { createIntakeTools } from "../../apps/web/src/intake/tools.ts";
 
 const REPO = resolve(process.cwd());
 const provider = () =>

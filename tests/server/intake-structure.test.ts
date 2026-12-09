@@ -6,6 +6,17 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(process.cwd(), "apps/web/src/intake");
 const STEPS = ["step-1-upload", "step-2-analyze", "step-3-confirm", "step-4-requirements", "step-5-proposals"];
 
+/** 递归列出目录下所有 .ts（相对路径），用于节点子目录的结构约束 */
+function tsFiles(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(join(dir, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...tsFiles(dir, rel));
+    else if (entry.name.endsWith(".ts")) out.push(rel);
+  }
+  return out;
+}
+
 describe("intake/ 目录结构", () => {
   it("大步骤各一个文件夹，含 page.ts；旧 intake.ts 已删", () => {
     for (const s of STEPS) {
@@ -37,14 +48,49 @@ describe("intake/ 目录结构", () => {
     expect(src.split("\n").length).toBeLessThan(600); // 原 1241 行
   });
 
-  it("step-N 之间不互相 import（跨步数据走 status/ 或 app.ts）", () => {
+  it("step-N 之间不互相 import（跨步数据走 status/ 或 app.ts），节点目录递归检查", () => {
     for (const s of STEPS) {
-      const files = readdirSync(join(ROOT, s)).filter((f) => f.endsWith(".ts"));
-      for (const f of files) {
-        const src = readFileSync(join(ROOT, s, f), "utf8");
+      for (const rel of tsFiles(join(ROOT, s))) {
+        const src = readFileSync(join(ROOT, s, rel), "utf8");
         for (const other of STEPS) {
           if (other === s) continue;
-          expect(src, `${s}/${f} → ${other}`).not.toContain(`../${other}/`);
+          expect(src, `${s}/${rel} → ${other}`).not.toContain(`../${other}/`);
+        }
+      }
+    }
+  });
+
+  it("节点目录：有业务代码的节点各一个 <n>-<kebab>/index.ts", () => {
+    const NODES: Record<string, string[]> = {
+      "step-1-upload": ["1-upload-doc", "2-recommend-baseline", "3-name-workspace", "4-confirm-baseline"],
+      "step-3-confirm": ["1-answer"],
+      "step-5-proposals": ["1-plan", "2-generate"],
+    };
+    for (const [step, nodes] of Object.entries(NODES)) {
+      for (const node of nodes) {
+        expect(existsSync(join(ROOT, step, node, "index.ts")), `${step}/${node}`).toBe(true);
+      }
+    }
+    // 旧散文件已就地拆进节点目录后删除，不留双份
+    for (const dead of ["intake-baseline.ts", "intake-progress.ts", "intake-proposals.ts", "intake-coverage.ts", "intake-tools.ts", "intake-baseline-client.ts"]) {
+      expect(existsSync(join(process.cwd(), "apps/web/src", dead)), dead).toBe(false);
+    }
+  });
+
+  it("节点之间只许引用 shared/、自己目录的附属物、或同一步更靠前的节点", () => {
+    for (const s of STEPS) {
+      for (const rel of tsFiles(join(ROOT, s))) {
+        if (!rel.includes("/")) continue; // 步级 page.ts 不参与
+        const node = rel.split("/")[0]!;
+        const src = readFileSync(join(ROOT, s, rel), "utf8");
+        const specs = [...src.matchAll(/from "(\.\.\/[^"]+)"/g)].map((m) => m[1]!);
+        for (const spec of specs) {
+          if (spec.includes("/shared/")) continue; // 纯工具层，任何节点可用
+          const peer = /^\.\.\/\.\.\/(?!\.\.\/)([^/]+)\//.exec(spec); // ../../<node>/…：同一步的兄弟节点
+          if (!peer) continue; // ../../../… 是 apps 层公共模块（providers-store 等）
+          const from = Number(node.split("-")[0]);
+          const to = Number((peer[1] ?? "").split("-")[0]);
+          expect(Number.isFinite(to) && to < from, `${s}/${rel} → ${spec}（只许引用更靠前的节点）`).toBe(true);
         }
       }
     }

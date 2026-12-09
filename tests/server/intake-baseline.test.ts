@@ -7,13 +7,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   baselineAssetsReady,
   baselineOptions,
-  confirmBaseline,
-  listInbox,
   recommendBaseline,
+} from "../../apps/web/src/intake/step-1-upload/2-recommend-baseline/index.ts";
+import { confirmBaseline } from "../../apps/web/src/intake/step-1-upload/4-confirm-baseline/index.ts";
+import {
+  listInbox,
   removeInboxDoc,
   saveInboxDoc,
   INBOX_DIR,
-} from "../../apps/web/src/intake-baseline.ts";
+} from "../../apps/web/src/intake/step-1-upload/1-upload-doc/index.ts";
 
 let kb: string;
 
@@ -146,7 +148,7 @@ describe("判定基线属于第 1 步（路由与静态脚本）", () => {
     expect(source).toContain('if (pathname === "/api/intake/baseline/options") return { kind: "intake-baseline-options" }');
     expect(source).not.toContain("intake-baseline-page");
 
-    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake/step-1-upload/2-recommend-baseline/client.ts");
     expect(BASELINE_CLIENT_JS).toContain("/api/intake/baseline/recommend");
     expect(BASELINE_CLIENT_JS).toContain("/api/intake/baseline/confirm");
     expect(BASELINE_CLIENT_JS).toContain("baseline-panel");
@@ -155,7 +157,7 @@ describe("判定基线属于第 1 步（路由与静态脚本）", () => {
 
 describe("判定对象来源：直接读 inbox，不依赖页面 DOM", () => {
   it("脚本自己拉 /api/intake/inbox，有多篇才让勾选", async () => {
-    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake/step-1-upload/2-recommend-baseline/client.ts");
     expect(BASELINE_CLIENT_JS).toContain("/api/intake/inbox");
     expect(BASELINE_CLIENT_JS).toContain("function loadInbox");
     expect(BASELINE_CLIENT_JS).toContain("baseline-doc");
@@ -167,7 +169,7 @@ describe("判定对象来源：直接读 inbox，不依赖页面 DOM", () => {
 
   it("第 1 步页面留了判定对象容器", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const kb = join(tmpdir(), `kb-intake-doc-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
@@ -194,7 +196,7 @@ describe("删除已上传原文（第 1 步列表垃圾桶）", () => {
 
   it("页面模板里有删除按钮与接口调用", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const tmp = join(tmpdir(), `kb-intake-del-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
@@ -210,7 +212,7 @@ describe("删除已上传原文（第 1 步列表垃圾桶）", () => {
 
 describe("工作区名清洗：只保留「xxx麻将」", () => {
   it("去掉差异/需求/玩法等尾缀", async () => {
-    const { sanitizeWorkspaceName } = await import("../../apps/web/src/intake-baseline.ts");
+    const { sanitizeWorkspaceName } = await import("../../apps/web/src/intake/step-1-upload/3-name-workspace/index.ts");
     expect(sanitizeWorkspaceName("曲靖飞小鸡麻将差异")).toBe("曲靖飞小鸡麻将");
     expect(sanitizeWorkspaceName("曲靖飞小鸡麻将好友房玩法开发需求（初版）")).toBe("曲靖飞小鸡麻将");
     expect(sanitizeWorkspaceName("湖州麻将规则说明")).toBe("湖州麻将");
@@ -222,7 +224,7 @@ describe("工作区名清洗：只保留「xxx麻将」", () => {
   });
 
   it("玩法目录名清洗成 kebab-case，中文给不出就放弃", async () => {
-    const { sanitizeGameSlug } = await import("../../apps/web/src/intake-baseline.ts");
+    const { sanitizeGameSlug } = await import("../../apps/web/src/intake/step-1-upload/3-name-workspace/index.ts");
     expect(sanitizeGameSlug("QuJing")).toBe("qujing");
     expect(sanitizeGameSlug("qu jing")).toBe("qu-jing");
     expect(sanitizeGameSlug("曲靖飞小鸡")).toBeUndefined();
@@ -234,7 +236,7 @@ describe("工作区名清洗：只保留「xxx麻将」", () => {
 describe("删除原文用页面内对话框（与工作区页同款）", () => {
   it("页面里有 dialog#kb-dialog + confirmDialog，不再用 window.confirm", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const tmp = join(tmpdir(), `kb-intake-dlg-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
@@ -252,7 +254,7 @@ describe("删除原文用页面内对话框（与工作区页同款）", () => {
 
 describe("进入第 1 步自动判定基线（不用手点）", () => {
   it("inbox 加载完有原文且没结果就自动跑一次；只跑一次", async () => {
-    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake/step-1-upload/2-recommend-baseline/client.ts");
     // 自动触发：inbox 与已存状态都加载完后，有原文且没已存结果才调 startRecommend
     expect(BASELINE_CLIENT_JS).toContain("Promise.all([loadInbox(), restoreSaved]).then(function () {");
     expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
@@ -261,7 +263,7 @@ describe("进入第 1 步自动判定基线（不用手点）", () => {
     expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
     // 按钮仍在，文案改成「重新判定」
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
     const tmp = join(tmpdir(), `kb-intake-auto-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {

@@ -4,7 +4,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { createIntakeTools, listSourceFiles, splitByHeading } from "../../apps/web/src/intake-tools.ts";
+import { createIntakeTools } from "../../apps/web/src/intake/tools.ts";
+import { listSourceFiles, splitByHeading } from "../../apps/web/src/intake/shared/source.ts";
 import { devWorkspaceRoot } from "../helpers/workspace.ts";
 
 /** 基座查询需要真实工作区数据；未设置 RULE_STUDIO_WORKSPACE 时相关用例跳过 */
