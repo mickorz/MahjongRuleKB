@@ -9,6 +9,7 @@
 //   <kb>/.rule-studio/changes/active/CHG-001/pending/<question_id>.messages.json
 //   <kb>/.rule-studio/changes/active/CHG-001/answers.json
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { writeJsonAtomic } from "../../../packages/workspace-core/src/atomic.ts";
 import { join } from "node:path";
 
 import {
@@ -41,13 +42,6 @@ function questionFilePath(kbRoot: string, changeId: string, questionId: string):
 
 function messagesFilePath(kbRoot: string, changeId: string, questionId: string): string {
   return join(pendingDir(kbRoot, changeId), `${questionId}.messages.json`);
-}
-
-/** 原子写：先写 .tmp 再 rename；rename 在同一文件系统内是原子的 */
-function writeJsonAtomic(path: string, value: unknown): void {
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-  renameSync(tmp, path);
 }
 
 function readJson<T>(path: string): T {

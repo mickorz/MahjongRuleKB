@@ -22,3 +22,13 @@ export type {
   WorkspaceErrorCode,
   WorkspaceOptions,
 } from "./node.ts";
+
+export {
+  writeJsonAtomic,
+  writeTextAtomic,
+  readJsonRecover,
+  sweepTempFiles,
+  isNonEmptyFile,
+  type AtomicRead,
+  type AtomicWriteOptions,
+} from "./atomic.ts";

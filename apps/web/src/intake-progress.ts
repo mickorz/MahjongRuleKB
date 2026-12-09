@@ -7,6 +7,7 @@
 //
 // 数据文件：<ws>/.rule-studio/intake.json
 import { createHash } from "node:crypto";
+import { writeJsonAtomic } from "../../../packages/workspace-core/src/atomic.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -76,9 +77,7 @@ export function writeProgressFile(kbRoot: string, variant: string, step: IntakeS
     updated_at: new Date().toISOString(),
   };
   mkdirSync(join(kbRoot, ".rule-studio"), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  renameSync(tmp, file);
+  writeJsonAtomic(file, next);
   return next;
 }
 
@@ -239,9 +238,7 @@ export function writeAnswer(kbRoot: string, changeId: string, key: string, answe
   const current = readAnswers(kbRoot, changeId);
   const next = { ...current, [key]: answer };
   mkdirSync(join(kbRoot, ".rule-studio", "changes", "active", changeId), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  renameSync(tmp, file);
+  writeJsonAtomic(file, next);
   return next;
 }
 
