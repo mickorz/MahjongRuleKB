@@ -1,110 +1,39 @@
-// Batch 0-B 契约的 HTTP 落地：规则 / 配置提案的创建、审批、应用
+// 提案路由总入口：规则 / 配置提案的创建与列表（通用入口，工作台与需求分析共用）
 //
-// 统一 API（评审方案 B）：
 //   POST /api/proposals              创建候选提案（预览，不写 specs/）
-//   POST /api/proposals/:id/approve  人工批准
-//   POST /api/proposals/:id/apply    应用（事务 + 白名单 + 双校验）
+//   POST /api/proposals/:id/approve  → 5.4 批准（intake/step-5-proposals/4-approve）
+//   POST /api/proposals/:id/apply    → 5.5 应用（intake/step-5-proposals/5-apply）
+//   POST /api/proposals/:id/body     → 5.3 补槽位（intake/step-5-proposals/3-edit-body）
 //   GET  /api/proposals              列出提案
+//
+// 存储原语（读/写/编号/基座快照）在 proposals-store.ts：提案是 Change 的通用产物，
+// 不属于 intake；批准与应用是「第 5 步」的业务动作，所以归到节点里。
 //
 // 与现有 /api/proposal（文档 Mutation）并存但互不复用：
 // 文档提案的 op 语义是 append/replace-text/...，规则提案是 add/modify/inherit，
 // 强行共用会生成一张谁都看不懂的联合 Schema。
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 
+import { proposalInputSchemaFor } from "../../../packages/kb-domain/src/contracts/rule-proposal.ts";
+import type { ConfigProposalInput, RuleProposalInput } from "../../../packages/kb-domain/src/contracts/rule-proposal.ts";
+import { contentOf, targetPathOf } from "../../../packages/studio-runtime/src/transaction/apply-rule.ts";
+import { json } from "./http-response.ts";
 import {
-  baseBindingMismatch,
-  canApply,
-  canApprove,
-  proposalInputSchemaFor,
-  type BaseBinding,
-  type ConfigProposalInput,
-  type RuleProposalInput,
-} from "../../../packages/kb-domain/src/contracts/rule-proposal.ts";
-import {
-  applyRuleProposal,
-  contentOf,
-  targetPathOf,
-  RuleApplyError,
-} from "../../../packages/studio-runtime/src/transaction/apply-rule.ts";
+  listProposals,
+  nextProposalId,
+  readBaseBinding,
+  sha256,
+  writeProposalAtomic,
+  type StoredProposal,
+} from "./proposals-store.ts";
+import { proposalApprove } from "./intake/step-5-proposals/4-approve/index.ts";
+import { proposalApply } from "./intake/step-5-proposals/5-apply/index.ts";
 
-const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
-
-export interface StoredProposal {
-  id: string;
-  proposal_type: "rule" | "config";
-  change_id: string | null;
-  target_variant: string;
-  status: "draft" | "ready" | "approved" | "applied" | "rejected" | "stale" | "failed";
-  base_binding: BaseBinding;
-  target_path: string;
-  target_sha256: string | null;
-  created_at: string;
-  updated_at: string;
-  approved_by?: string | null;
-  approved_at?: string | null;
-  applied_at?: string | null;
-  applied_sha256?: string | null;
-  rejection_reason?: string | null;
-  input: RuleProposalInput | ConfigProposalInput;
-}
-
-function proposalsDir(kbRoot: string): string {
-  return join(kbRoot, ".rule-studio", "proposals");
-}
-
-function proposalPath(kbRoot: string, id: string): string {
-  return join(proposalsDir(kbRoot), `${id}.json`);
-}
-
-function readProposal(kbRoot: string, id: string): StoredProposal | undefined {
-  const file = proposalPath(kbRoot, id);
-  if (!existsSync(file)) return undefined;
-  return JSON.parse(readFileSync(file, "utf8")) as StoredProposal;
-}
-
-function writeProposalAtomic(kbRoot: string, proposal: StoredProposal): void {
-  const dir = proposalsDir(kbRoot);
-  mkdirSync(dir, { recursive: true });
-  const tmp = `${proposalPath(kbRoot, proposal.id)}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(proposal, null, 2)}\n`, "utf8");
-  renameSync(tmp, proposalPath(kbRoot, proposal.id));
-}
-
-function nextProposalId(kbRoot: string): string {
-  const dir = proposalsDir(kbRoot);
-  if (!existsSync(dir)) return "PR-001";
-  const used = readdirSync(dir)
-    .filter((n) => /^PR-\d{3}\.json$/.test(n))
-    .map((n) => Number(n.slice(3, 6)))
-    .sort((a, b) => a - b);
-  let next = 1;
-  for (const n of used) {
-    if (n === next) next += 1;
-    else break;
-  }
-  return `PR-${String(next).padStart(3, "0")}`;
-}
-
-/** 读当前基座快照（杭州） */
-function readBaseBinding(kbRoot: string): BaseBinding {
-  const manifestFile = join(kbRoot, "rulebook", "specs", "base", "hangzhou", "manifest.yaml");
-  if (!existsSync(manifestFile)) return { ruleset_id: "unknown", version: "0.0.0", content_hash: "0".repeat(64) };
-  const text = readFileSync(manifestFile, "utf8");
-  const rulesetId = /ruleset_id:\s*(\S+)/.exec(text)?.[1] ?? "unknown";
-  const version = /^version:\s*(\S+)/m.exec(text)?.[1] ?? "0.0.0";
-  const contentHash = /content_hash:\s*(\S+)/.exec(text)?.[1] ?? sha256(text);
-  return { ruleset_id: rulesetId, version, content_hash: contentHash };
-}
-
-function jsonOut(res: ServerResponse, status: number, payload: unknown): void {
-  const body = JSON.stringify(payload);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(body);
-}
+export type { StoredProposal, ProposalSummary } from "./proposals-store.ts";
+export { readProposal, nextProposalId, readBaseBinding, proposalPath } from "./proposals-store.ts";
 
 export interface ProposalRequestContext {
   kbRoot: string;
@@ -114,41 +43,25 @@ export interface ProposalRequestContext {
   action: "create" | "approve" | "apply" | "list";
 }
 
-/** 提案路由总入口 */
-export function handleProposals(
-  res: ServerResponse,
-  ctx: ProposalRequestContext,
-  body: Record<string, unknown>,
-): void {
+const jsonOut = json;
+
+/**
+ * 提案路由总入口（工作台的 /api/proposals*）。
+ *
+ * 分层：列表/创建写在这里（通用提案入口），批准与应用已归位到需求分析第 5 步的节点
+ * （5.4 批准 / 5.5 应用）——它们是同一个业务动作，不能两份实现。
+ */
+export function handleProposals(res: ServerResponse, ctx: ProposalRequestContext, body: Record<string, unknown>): void {
   switch (ctx.action) {
     case "list":
-      return listProposals(res, ctx.kbRoot);
+      return jsonOut(res, 200, { proposals: listProposals(ctx.kbRoot) });
     case "create":
       return createProposal(res, ctx.kbRoot, body);
     case "approve":
-      return approveProposal(res, ctx.kbRoot, ctx.proposalId!, body);
+      return proposalApprove(res, ctx.kbRoot, ctx.proposalId!, body);
     case "apply":
-      return applyStoredProposal(res, ctx.kbRoot, ctx.proposalId!, body);
+      return proposalApply(res, ctx.kbRoot, ctx.proposalId!);
   }
-}
-
-function listProposals(res: ServerResponse, kbRoot: string): void {
-  const dir = proposalsDir(kbRoot);
-  if (!existsSync(dir)) return jsonOut(res, 200, { proposals: [] });
-  const proposals = readdirSync(dir)
-    .filter((n) => n.endsWith(".json") && !n.endsWith(".tmp"))
-    .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")) as StoredProposal)
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((p) => ({
-      id: p.id,
-      proposal_type: p.proposal_type,
-      target_variant: p.target_variant,
-      status: p.status,
-      target_path: p.target_path,
-      created_at: p.created_at,
-      ...(p.approved_by ? { approved_by: p.approved_by } : {}),
-    }));
-  jsonOut(res, 200, { proposals });
 }
 
 /**
@@ -213,123 +126,3 @@ function createProposal(res: ServerResponse, kbRoot: string, body: Record<string
   }
   jsonOut(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined }, preview: result.preview });
 }
-
-function approveProposal(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
-  const proposal = readProposal(kbRoot, id);
-  if (!proposal) return jsonOut(res, 404, { error: "proposal_not_found", proposal_id: id });
-  if (!canApprove(proposal.status)) {
-    return jsonOut(res, 409, { error: "not_ready", status: proposal.status, hint: "只有 ready 可批准" });
-  }
-  const approver = typeof body.approved_by === "string" && body.approved_by.trim() ? body.approved_by.trim().slice(0, 40) : "local-user";
-  const now = new Date().toISOString();
-  const next: StoredProposal = { ...proposal, status: "approved", approved_by: approver, approved_at: now, updated_at: now };
-  writeProposalAtomic(kbRoot, next);
-  jsonOut(res, 200, { ok: true, proposal: { ...next, input: undefined } });
-}
-
-function applyStoredProposal(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
-  const proposal = readProposal(kbRoot, id);
-  if (!proposal) return jsonOut(res, 404, { error: "proposal_not_found", proposal_id: id });
-  if (!canApply(proposal.status)) {
-    return jsonOut(res, 409, { error: "not_approved", status: proposal.status, hint: "只有 approved 可应用" });
-  }
-
-  const currentBase = readBaseBinding(kbRoot);
-  const stale = baseBindingMismatch(proposal.base_binding, currentBase);
-  if (stale) {
-    const marked: StoredProposal = { ...proposal, status: "stale", updated_at: new Date().toISOString(), rejection_reason: stale };
-    writeProposalAtomic(kbRoot, marked);
-    return jsonOut(res, 409, { error: "base_changed", message: stale });
-  }
-
-  const content = contentOf(
-    proposal.input,
-    proposal.input.proposal_type === "config" && existsSync(join(kbRoot, proposal.target_path))
-      ? readFileSync(join(kbRoot, proposal.target_path), "utf8")
-      : "",
-  );
-
-  try {
-    const result = applyRuleProposal({
-      kbRoot,
-      proposalId: proposal.id,
-      status: proposal.status,
-      targetVariant: proposal.target_variant,
-      targetPath: proposal.target_path,
-      recordedTargetSha256: proposal.target_sha256,
-      recordedBase: proposal.base_binding,
-      currentBase,
-      content,
-    });
-    const now = new Date().toISOString();
-    const applied: StoredProposal = {
-      ...proposal,
-      status: "applied",
-      applied_at: now,
-      applied_sha256: result.appliedSha256,
-      updated_at: now,
-    };
-    writeProposalAtomic(kbRoot, applied);
-    jsonOut(res, 200, { ok: true, result, proposal: { ...applied, input: undefined } });
-  } catch (err) {
-    if (err instanceof RuleApplyError) {
-      const failed: StoredProposal = {
-        ...proposal,
-        status: err.code === "target_changed" || err.code === "base_changed" ? "stale" : "failed",
-        updated_at: new Date().toISOString(),
-        rejection_reason: err.message,
-      };
-      writeProposalAtomic(kbRoot, failed);
-      return jsonOut(res, 409, { error: err.code, message: err.message });
-    }
-    jsonOut(res, 500, { error: "apply_failed", message: (err as Error).message });
-  }
-}
-
-/** 供测试与调用方复用的导出 */
-/**
- * 更新 ready 状态提案的正文（骨架卡的人补内容）。
- *
- * 边界：
- * - 只允许 ready（approved/applied 的正文不能再改，否则与已批准内容不符）
- * - 只允许 rule 类型且有 content 的（inherit 没有正文）
- * - 改完重算 target_sha256 吗？不需要：target 还没写入，它是"提案创建时目标文件的状态"，
- *   用于 apply 时防止外部改动。这里改的是提案自身内容，不动基线。
- */
-export function updateProposalBody(
-  kbRoot: string,
-  id: string,
-  body: string,
-): { ok: true; proposal: StoredProposal } | { ok: false; status: number; error: string; message?: string } {
-  const proposal = readProposal(kbRoot, id);
-  if (!proposal) return { ok: false, status: 404, error: "proposal_not_found" };
-  if (proposal.status !== "ready") {
-    return { ok: false, status: 409, error: "not_ready", message: `只有 ready 可编辑正文，当前是 ${proposal.status}` };
-  }
-  if (proposal.proposal_type !== "rule") {
-    return { ok: false, status: 400, error: "not_rule_proposal" };
-  }
-  const input = proposal.input as { operation?: string; content?: { meta: unknown; body: string } };
-  if (input.operation === "inherit" || !input.content) {
-    return { ok: false, status: 400, error: "no_body", message: "继承提案没有正文可编辑" };
-  }
-  if (!body.trim()) return { ok: false, status: 400, error: "empty_body" };
-
-  const next: StoredProposal = {
-    ...proposal,
-    updated_at: new Date().toISOString(),
-    input: { ...(input as object), content: { ...input.content, body } } as StoredProposal["input"],
-  };
-  writeProposalAtomic(kbRoot, next);
-  return { ok: true, proposal: next };
-}
-
-/** 读提案的正文（供界面预填编辑器） */
-export function readProposalBody(kbRoot: string, id: string): string | undefined {
-  const proposal = readProposal(kbRoot, id);
-  if (!proposal || proposal.proposal_type !== "rule") return undefined;
-  const input = proposal.input as { content?: { body?: string } };
-  return input.content?.body;
-}
-
-export { readProposal, nextProposalId, readBaseBinding, proposalPath };

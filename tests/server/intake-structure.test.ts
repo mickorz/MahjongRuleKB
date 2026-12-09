@@ -145,6 +145,26 @@ describe("intake/ 目录结构", () => {
     expect(orchestration).toContain("makeExtractionStatusSink".replace("makeExtractionStatusSink", "assembleAndSave"));
   });
 
+  it("第 5 步节点齐全：5.1 计划 / 5.2 生成 / 5.3 补槽位 / 5.4 批准 / 5.5 应用", () => {
+    for (const n of ["1-plan", "2-generate", "3-edit-body", "4-approve", "5-apply"]) {
+      expect(existsSync(join(ROOT, "step-5-proposals", n, "index.ts")), n).toBe(true);
+    }
+    // 提案存储原语在 proposals-store.ts：提案是 Change 的通用产物，不属于 intake
+    expect(existsSync(join(process.cwd(), "apps/web/src/proposals-store.ts"))).toBe(true);
+    const store = readFileSync(join(process.cwd(), "apps/web/src/proposals-store.ts"), "utf8");
+    expect(store).not.toContain("node:http");
+    expect(store).not.toContain("ServerResponse");
+    // 业务动作只有一份实现：批准/应用/补槽位不在 proposals-api 里重复
+    const api = readFileSync(join(process.cwd(), "apps/web/src/proposals-api.ts"), "utf8");
+    for (const gone of ["function approveProposal", "function applyStoredProposal", "function updateProposalBody"]) {
+      expect(api, gone).not.toContain(gone);
+    }
+    const app = readFileSync(join(process.cwd(), "apps/web/src/app.ts"), "utf8");
+    for (const gone of ["updateProposalBody(", "readProposalBody(", "canApprove(", "applyRuleProposal("]) {
+      expect(app, gone).not.toContain(gone);
+    }
+  });
+
   it("status/ 六个模块齐全：schema / migration / store / projection / navigation / writers", () => {
     for (const m of ["schema", "migration", "store", "projection", "navigation", "writers", "index"]) {
       expect(existsSync(join(ROOT, "status", `${m}.ts`)), m).toBe(true);

@@ -1,7 +1,7 @@
 # Intake 后续批次待办（Batch 5.2–5.4）
 
 来源：`dev-docs/design/2026-12-02-Intake节点级拆分与后续批次评审意见.md` §3
-状态：Batch 5.2、5.3 已完成（报告见 `dev-docs/progress-result/` 下同名 Batch 5.2 / 5.3 文件）；5.4 未启动
+状态：**已完成**（Batch 5.2 / 5.3 / 5.4 三批全部收口，报告见 `dev-docs/progress-result/` 下同名 Batch 5.2 / 5.3 / 5.4 文件）
 
 ## Batch 5.2 统一路由与状态入口（已完成 2026-12-02）
 
@@ -16,10 +16,11 @@
 - [x] 分块状态（`2.2.progress`）的写入仍在 `status/writers#makeExtractionStatusSink`，不进节点。
 - [x] `readExtraction` 提到 `intake/shared/extraction.ts`（2.3 写、3.1/5.x 读）。
 
-## Batch 5.4 提案节点化
+## Batch 5.4 提案节点化（已完成 2026-12-02）
 
-- [ ] 5.3 补槽位（`edit-body`）、5.4 批准、5.5 应用从 `app.ts` / `proposals-api.ts` 迁到 `step-5-proposals/`。
-- [ ] 迁移完成后统一整理这批路由（与 5.2 的 `routes.ts` 合并）。
+- [x] 5.3 补槽位、5.4 批准、5.5 应用迁到 `step-5-proposals/{3-edit-body,4-approve,5-apply}`，含各自 HTTP 包装。
+- [x] 提案存储原语独立成 `apps/web/src/proposals-store.ts`（提案是 Change 的通用产物，不属于 intake）。
+- [x] `handleProposals` 委托节点，批准/应用只有一份实现；`/api/proposals/:id/body` 的 GET/POST 交给 5.3。
 
 ## 长期分层（评审 §4，作为约束写进后续实现）
 

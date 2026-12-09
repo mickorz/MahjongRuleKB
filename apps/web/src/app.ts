@@ -104,7 +104,7 @@ import {
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
 import { readAnswers } from "./intake/step-3-confirm/1-answer/index.ts";
-import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
+import { proposalBodyGet, proposalBodyUpdate } from "./intake/step-5-proposals/3-edit-body/index.ts";
 import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
@@ -636,10 +636,7 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       return json(res, 200, { variant: route.variant, files: listSourceFiles(kbRoot, route.variant) });
     }
     if (route.kind === "intake-plan") return intakePlan(res, kbRoot, route.variant);
-    if (route.kind === "proposal-body") {
-      const body = readProposalBody(kbRoot, route.id);
-      return body === undefined ? json(res, 404, { error: "no_body" }) : json(res, 200, { id: route.id, body });
-    }
+    if (route.kind === "proposal-body") return proposalBodyGet(res, kbRoot, route.id);
     if (route.kind === "workspaces-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
       text(res, 200, workspacesHtml({ localFonts }), "text/html; charset=utf-8");
@@ -930,18 +927,13 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
   // 需求分析第 5 步：编辑 ready 提案的正文（补骨架槽位）
   const bodyMatch = /^\/api\/proposals\/([A-Z]{2}-\d{3})\/body$/.exec(ctx.url.pathname);
   if (bodyMatch) {
-    let body: Record<string, unknown> = {};
+    let bodyBody: Record<string, unknown> = {};
     try {
-      body = (await readBody(req)) as Record<string, unknown>;
+      bodyBody = (await readBody(req)) as Record<string, unknown>;
     } catch (e) {
       return json(res, 400, { error: "bad_body", message: (e as Error).message });
     }
-    const text = typeof body.body === "string" ? body.body : "";
-    const result = updateProposalBody(ctx.kbRoot, bodyMatch[1]!, text);
-    if (!result.ok) {
-      return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
-    }
-    return json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
+    return proposalBodyUpdate(res, ctx.kbRoot, bodyMatch[1]!, bodyBody);
   }
 
   // 需求分析第 5 步：按确认结论生成提案（并把 not_applicable 等结论同步进覆盖矩阵）
