@@ -89,3 +89,37 @@ describe("分层守卫：领域层纯度", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// 类型检查范围：开发期软链的第三方仓库不参与本仓库的类型检查。
+//
+// 依据 2026-12-02 评审：MahjongRuleKB 不为 pi-agentic-workflow 的依赖（acorn / pi-ai）负责；
+// 两个仓库各自跑自己的 typecheck。exclude 只影响文件发现——若以后直接 import 它们的 .ts 源码，
+// 这条用例先炸，提醒改成正式 package 依赖。
+describe("tsconfig 检查范围", () => {
+  const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
+
+  it("exclude 里固定排除开发期软链目录", () => {
+    const source = read("tsconfig.json");
+    expect(source).toContain('"packages/@pi-agentic-workflow"');
+  });
+
+  it("仓库源码不 import 开发期软链里的路径（否则 exclude 挡不住）", () => {
+    const dirs = ["apps", "packages", "tests", "scripts"];
+    const offenders: string[] = [];
+    const walk = (rel: string): void => {
+      const abs = join(ROOT, rel);
+      for (const entry of readdirSync(abs, { withFileTypes: true })) {
+        const child = `${rel}/${entry.name}`;
+        if (child === "packages/@pi-agentic-workflow") continue; // 软链本身不扫
+        if (entry.isSymbolicLink()) continue;
+        if (entry.isDirectory()) walk(child);
+        else if (/\.(ts|tsx|mts|cts)$/.test(entry.name)) {
+          const src = readFileSync(join(ROOT, child), "utf8");
+          if (/from\s+["'][^"']*@pi-agentic-workflow/.test(src)) offenders.push(child);
+        }
+      }
+    };
+    for (const dir of dirs) walk(dir);
+    expect(offenders).toEqual([]);
+  });
+});

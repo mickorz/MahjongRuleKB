@@ -20,6 +20,10 @@
     "thirdparties",
     // 桌面端由 bun / electron 各自打包，入口用了 Bun 的 import attributes，
     // 不适合用仓库这份 NodeNext 配置检查（esbuild/bun 编译期自会报错）
-    "apps/desktop"
+    "apps/desktop",
+    // 开发期参考用的软链（指向 E:\WorkProjects\pi-agentic-workflow）：
+    // 两个仓库各自负责自己的类型检查，本仓库不为它们的依赖（acorn / pi-ai）负责。
+    // 注意 exclude 只影响文件发现：以后若要直接 import 它们的 .ts 源码，需改成正式 package 依赖。
+    "packages/@pi-agentic-workflow"
   ]
 }

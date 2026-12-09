@@ -13,6 +13,7 @@
 | v1.0 | 2026-12-02 | 初稿：三问 + 三项已知缺口 + 四步顺序 |
 | v1.1 | 2026-12-02 | 按评审意见修订三条技术判据：①恢复改四态、禁止「见 interrupted 就重跑」；②CLI 实验拆成 Node Smoke 与 Workflow E2E；③并发安全补「更新覆盖」与双进程测试。新增 §2 目标（Workflow 独立执行单元）与 §3 持久化三分（Status / Journal / Artifacts） |
 | v1.2 | 2026-12-02 | 补 5.5 应用节点的恢复语义（产物 + 应用记录确定性判断，不确定即 `needs_review`）；E2E 增加「5.5 中途强杀」用例；明确第一阶段（Node 去 HTTP 化）范围与唯一验收判据 |
+| v1.3 | 2026-12-02 | 按第一阶段验收评审修 5.5 崩溃窗口：现实现「先写目标文件、后落 `applied_sha256`」导致 SIGKILL 后拿不到期望 hash，v1.2 的 B2 无法达成 `completed`。新增 **Apply Intent**（写目标文件前先持久化意图）作为 Execution Journal 最小实现，恢复三态判定改用「磁盘 hash vs before/expected」；明确 B2 目前只是场景，第四阶段必须落成自动化用例 |
 
 ## 一、目标（不是「让节点脱离 HTTP」）
 
@@ -71,12 +72,59 @@ Workflow Runtime 调度 / 执行 / 超时 / 重试 / 恢复
 执行 5.5 → 规则卡已写入 → SIGKILL → task-status 仍是 running → 重启
 ```
 
-此时「状态说没完成」和「产物其实已写入」矛盾。**只能以产物为准**：
-- 目标文件存在且目标 sha256 == 本次写入的 sha256（`applied_sha256` 已在提案里）→ `completed`，补状态不重放
-- 目标文件不存在（或仍是旧内容）→ `retryable`
-- 目标文件被改过 / 只有部分条目写入 / 拿不到 `applied_sha256` → `needs_review`，禁止自动重试
+此时「状态说没完成」和「产物其实已写入」矛盾。**只能以产物为准。**
 
-判定依据来自两处，缺一不可：提案记录的 `applied_sha256` + 磁盘上的实际文件。
+#### 崩溃窗口（v1.3 必读）
+
+现有 `applyProposal()` 的顺序是：写目标文件 → 拿到 `appliedSha256` → 写回提案 `applied_sha256` / `status`。
+若 SIGKILL 落在「目标文件已写、提案未写回」之间，磁盘已更新但提案里**没有** `applied_sha256`。
+按 v1.2 的规则「拿不到 applied_sha256 → needs_review」，B2 要求的 `completed` 永远达不成。
+
+**修正：写目标文件之前先持久化一次「应用意图」（Apply Intent）。**
+
+```ts
+interface ApplyIntent {
+  transactionId: string;      // 本次应用的唯一标识
+  proposalId: string;
+  targetPath: string;         // 相对工作区
+  beforeSha256: string | null; // 写入前目标文件的 hash（新建为 null）
+  expectedAfterSha256: string; // 内容已生成，写前就能算出
+  createdAt: string;
+}
+```
+
+执行顺序（不可调换）：
+
+```
+生成目标内容
+    ↓
+计算 expectedAfterSha256
+    ↓
+持久化 ApplyIntent          ← 这一步之后崩溃也能判定
+    ↓
+原子写入目标文件
+    ↓
+写回 proposal.applied_sha256
+    ↓
+proposal.status = applied
+    ↓
+标记 Intent 完成（或归档）
+```
+
+恢复判定（只比磁盘 hash 与 Intent）：
+
+| 磁盘实际 hash | 判定 | 动作 |
+| --- | --- | --- |
+| == `expectedAfterSha256` | `completed` | 补写提案 `applied_sha256` / `status = applied`，**不重写文件** |
+| == `beforeSha256`（或文件不存在且 before 为 null） | `retryable` | 重新应用（幂等：先重新生成 Intent） |
+| 两者都不匹配 | `needs_review` | 禁止自动重试，等人工 |
+| 没有 Intent | `retryable` | 说明还没开始写，安全重来 |
+
+**Apply Intent 属于 Execution Journal，不进 `task-status.json`**——它是执行历史，不是业务状态（见 §1 持久化三分）。存放位置建议 `<kb>/.rule-studio/journal/<transactionId>.json`，完成后保留（审计用），不在恢复路径上删除。
+
+#### 与 `applied_sha256` 的关系
+
+`applied_sha256` 仍是**提案**的业务事实（这张卡现在对应哪个文件版本）；Intent 是**执行**事实（这次应用走到哪一步）。两者都在场时以磁盘 hash 为准，Intent 提供期望值，`applied_sha256` 用于事后审计与二次应用保护。
 
 ## 四、已知不满足的地方（评估起点）
 
@@ -134,10 +182,13 @@ grep -rn "ServerResponse" apps/web/src/intake
 5. 断言恢复判定：2.2 有产物→不重跑；5.4 未批准→回到等待人工，不自动批准
 6. 继续执行至产物正确（规则卡落盘、提案 `applied`）
 
-**B2. 5.5 中途强杀（可选，建议在 Runtime 实验阶段做）**
+**B2. 5.5 中途强杀（v1.3：从「可选场景」升级为第四阶段必做自动化用例）**
 - 在 `applyRuleProposal` 写完目标文件、尚未写回提案 `applied` 时 `SIGKILL`
-- 重启后断言：判定为 `completed`（以磁盘产物 + `applied_sha256` 为准），**不重复应用**
-- 反例保护：把目标文件改成别的 sha256 → 断言判定为 `needs_review`，不自动重试
+- 重启后断言：磁盘 hash == Intent.expectedAfterSha256 → 判定 `completed`，补状态且**不重复写文件**
+- 反例 1：目标文件在写入前被杀（hash == beforeSha256）→ 判定 `retryable`，重跑一次成功
+- 反例 2：目标文件被第三方改成别的 sha256 → 判定 `needs_review`，不自动重试
+- 反例 3：Intent 存在但目标文件被删 → `needs_review`（不能当没写过）
+- 注意：B2 目前只在任务书里，**不是已落地的回归测试**；第四阶段必须先把它写成用例再谈 Runtime 完成
 
 ## 八、不在本轮范围
 

@@ -50,11 +50,16 @@ $ grep -rn "ServerResponse" apps/web/src/intake | grep -v "routes.ts"
 - **E2E 增加 B2 用例**（5.5 中途强杀）：在目标文件写完、提案状态未写回之间 `SIGKILL`，重启后断言判定为 `completed` 且不重复应用；反例（目标被改成别的 sha256）断言 `needs_review`。
 - 新增「第一阶段范围与验收」一节，把唯一判据和禁止顺手改的清单写死在任务书里。
 
-## 六、环境问题（不是本次改动引入）
+## 六、环境问题：已在 v1.3 按评审选择处理
 
 工作区里出现了未跟踪的软链 `packages/@pi-agentic-workflow/{core,pi-adapter,storage-jsonl}` → `E:\WorkProjects\pi-agentic-workflow\packages\*`。`tsconfig` 的 `include: ["packages", …]` 会把这些一起检查，而本仓库没有装它们依赖的 `acorn` / `@earendil-works/pi-ai/compat`，于是 `npx tsc --noEmit` 报错。
 
-排除该路径后跑一次：**类型检查零错误**（本次改动干净）。要不要把它们纳入本仓库的类型检查（补依赖 / 加 tsconfig exclude / 走 workspace 引用），是个需要你定的问题，我没有擅自改 `tsconfig.json`。
+**评审决定：选 B（tsconfig exclude），不补依赖、不建跨仓库 workspace。** 已落地：
+
+- `tsconfig.json` 的 `exclude` 加 `"packages/@pi-agentic-workflow"`，注明明原因（两个仓库各自负责自己的类型检查）。
+- 验收恢复：`npx tsc --noEmit` **零错误**。
+- 契约测试锁住范围：`tests/contract/layer-guard.test.ts` 断言 exclude 里有该路径，且仓库源码不允许 `import … @pi-agentic-workflow`（否则 exclude 挡不住，需改成正式 package 依赖）。
+- pi-agentic-workflow 侧自行 `npm ci && npm run typecheck`。
 
 ## 七、下一步
 
