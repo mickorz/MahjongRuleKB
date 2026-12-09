@@ -8,6 +8,7 @@ import {
   resetDraft,
   type SetSubPatch,
 } from "./store.ts";
+import type { ExtractionProgressEvent } from "../../extraction-runner.ts";
 
 export interface StatusWriteOutcome {
   ok: boolean;
@@ -89,4 +90,71 @@ async function writeStatus(kbRoot: string, taskId: string, key: Parameters<typeo
   } catch (error) {
     return { ok: false, warning: `状态未保存：${(error as Error).message}` };
   }
+}
+
+/* ---------------- 2.2 SSE sink：事件 → 状态 ---------------- */
+
+
+/**
+ * 把 extraction-runner 的进度事件写成 2.2.progress。
+ * 串行化：前一个 setSub 完成后才处理下一个（锁 + CAS 本来就串行，这里只是不堆积 Promise）。
+ */
+export function makeExtractionStatusSink(kbRoot: string, taskId: string, runId: string) {
+  let chain: Promise<unknown> = Promise.resolve();
+  let progress = { done: 0, total: 0, succeeded: 0, partial: 0, failed: 0, lastError: undefined as string | undefined };
+  let started = false;
+
+  const enqueue = (fn: () => Promise<unknown>): void => {
+    chain = chain.then(fn).catch((error: Error) => {
+      console.error(`[intake] 2.2 状态写盘失败（不影响分析）：${error.message}`);
+    });
+  };
+
+  // app.ts 的流端点在 runExtraction 抛错时自己发 { type: "error" }，runner 的联合类型里没有，这里补上
+  return (event: ExtractionProgressEvent | { type: "error"; message: string }): Promise<unknown> => {
+    if (event.type === "chunk_start" && !started) {
+      started = true;
+      progress.total = Number(event.total ?? 0);
+      enqueue(() =>
+        setSub(kbRoot, taskId, "2.2", {
+          status: "running",
+          progress: { ...progress },
+          activeRun: { runId, sub: "2.2", status: "running", pid: process.pid, startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() },
+        }),
+      );
+    } else if (event.type === "chunk_done" || event.type === "chunk_error") {
+      const e = event;
+      progress.done += 1;
+      progress.total = e.total;
+      if (e.outcome === "succeeded") progress.succeeded += 1;
+      else if (e.outcome === "partial") progress.partial += 1;
+      else progress.failed += 1;
+      if (e.outcome === "failed") progress.lastError = (e.type === "chunk_error" ? e.message : e.error ?? "").slice(0, 200);
+      enqueue(() => setSub(kbRoot, taskId, "2.2", { status: "running", progress: { ...progress } }));
+    } else if (event.type === "done") {
+      const d = event;
+      progress = { ...progress, ...d.chunks, done: d.chunks.total };
+      const finalStatus = d.chunks.succeeded === 0 ? "failed" : "done";
+      enqueue(() =>
+        setSub(kbRoot, taskId, "2.2", {
+          status: finalStatus,
+          progress: { ...progress },
+          partial: d.chunks.failed + d.chunks.partial > 0,
+          ...(finalStatus === "failed" ? { error: { code: "all_chunks_failed", message: progress.lastError ?? "所有分块都失败" } } : {}),
+          activeRun: { stop: true },
+        }),
+      );
+      enqueue(() => setSub(kbRoot, taskId, "2.3", { status: "done", changeId: undefined }));
+    } else if (event.type === "error") {
+      enqueue(() =>
+        setSub(kbRoot, taskId, "2.2", {
+          status: "failed",
+          progress: { ...progress },
+          error: { code: "extraction_failed", message: String(event.message ?? "").slice(0, 200) },
+          activeRun: { stop: true },
+        }),
+      );
+    }
+    return chain;
+  };
 }

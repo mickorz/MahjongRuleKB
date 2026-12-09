@@ -246,6 +246,8 @@ export interface ProjectedTask {
   lastVisited: NavPoint | undefined;
   /** 整体是否完成 */
   completed: boolean;
+  /** 投影后的运行态：pid 死了已是 interrupted（记录态不动） */
+  activeRun: ActiveRun | null;
 }
 
 /** 推导覆盖记录里的完成判定；running/failed/interrupted 只信记录 */
@@ -332,6 +334,7 @@ export function projectTask(task: IntakeTaskStatus, ctx: StepContext): Projected
     resume,
     lastVisited: task.navigation.lastVisited,
     completed: steps.every((s) => s.status === "done"),
+    activeRun,
   };
 }
 

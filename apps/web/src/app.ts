@@ -206,7 +206,7 @@ import { defaultModelKey, listProviderModels, providersFileInputSchema } from ".
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { createSkillProvider } from "./skills/provider.ts";
 import { workspaceEntry } from "./workspace-entry.ts";
-import { recordConfirm, recordNames, recordRecommend, recordUpload } from "./intake/status/writers.ts";
+import { makeExtractionStatusSink, recordConfirm, recordNames, recordRecommend, recordUpload } from "./intake/status/writers.ts";
 import { readStatus } from "./intake/status/store.ts";
 import { projectTask, readContext } from "./intake/status/projection.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
@@ -1624,6 +1624,10 @@ async function variantExtractStream(
   const maxChunks = typeof body.max_chunks === "number" && body.max_chunks > 0 ? Math.min(body.max_chunks, 40) : undefined;
 
   try {
+    // 2.2 进度落盘：每个 chunk 事件写一次（约 22 次/篇，单次 1–2ms），刷新后能看到跑到第几段。
+    // 写失败只打日志：提取产物才是事实源，不能因状态写盘拖垮分析。
+    const runId = `run-${Date.now().toString(36)}`;
+    const sink = makeExtractionStatusSink(kbRoot, variant, runId);
     const result = await runExtraction({
       kbRoot,
       variant,
@@ -1633,7 +1637,10 @@ async function variantExtractStream(
       idPrefix: idPrefixOf(variant),
       ...(model ? { model } : {}),
       ...(maxChunks ? { maxChunks } : {}),
-      onProgress: (event) => send(event),
+      onProgress: (event) => {
+        sink(event).catch((e: Error) => console.error(`[intake] 状态写盘失败（不影响分析）：${e.message}`));
+        send(event);
+      },
     });
     // done 事件已由 runExtraction 发出，这里补一个汇总方便前端收口
     send({

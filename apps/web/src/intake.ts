@@ -643,7 +643,7 @@ ${fontLink}
       var t = new Date();
       var pad = function (n) { return String(n).padStart(2, "0"); };
       var stamp = pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds());
-      var color = kind === "err" ? "#A34A3C" : kind === "ok" ? "#4F7A54" : "#5E5447";
+      var color = kind === "err" ? "#A34A3C" : kind === "ok" ? "#4F7A54" : kind === "warn" ? "#9A6B1F" : "#5E5447";
       // 多行文本：首行带时间戳，后续行缩进对齐
       var lines = String(text).split(String.fromCharCode(10));
       var html = "";
@@ -730,22 +730,31 @@ ${fontLink}
                 pushLog(candLines.join(String.fromCharCode(10)));
               }
             } else if (evt.type === "chunk_done") {
-              var doneLines = ["完成：+" + evt.requirements + " 条需求（模型返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）"];
-              if (evt.items && evt.items.length) {
-                evt.items.forEach(function (stmt, i) {
-                  doneLines.push("  " + (i + 1) + ". " + stmt);
-                });
-                if (evt.requirements > evt.items.length) {
-                  doneLines.push("  …（另有 " + (evt.requirements - evt.items.length) + " 条未在此展开）");
+              // 三态：succeeded / partial（合法 JSON 但 0 条）/ failed（JSON 不合法）
+              if (evt.outcome === "failed") {
+                pushLog("　失败：模型返回不是合法 JSON（" + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）" + (evt.error ? "：" + evt.error : ""), "err");
+              } else if (evt.outcome === "partial") {
+                pushLog("　部分：模型返回合法 JSON 但没抽出需求（" + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）", "warn");
+              } else {
+                var doneLines = ["完成：+" + evt.requirements + " 条需求（模型返回 " + evt.rawLength + " 字符，耗时 " + evt.ms + " ms）"];
+                if (evt.items && evt.items.length) {
+                  evt.items.forEach(function (stmt, i) {
+                    doneLines.push("  " + (i + 1) + ". " + stmt);
+                  });
+                  if (evt.requirements > evt.items.length) {
+                    doneLines.push("  …（另有 " + (evt.requirements - evt.items.length) + " 条未在此展开）");
+                  }
                 }
+                pushLog(doneLines.join(String.fromCharCode(10)), "ok");
               }
-              pushLog(doneLines.join(String.fromCharCode(10)), "ok");
             } else if (evt.type === "chunk_error") {
               pushLog("　失败：" + evt.message + "（" + evt.ms + " ms）", "err");
             } else if (evt.type === "assembling") {
               pushLog("已收集 " + evt.totalItems + " 条原始条目，开始装配与校验");
             } else if (evt.type === "done") {
-              pushLog("装配完成：" + evt.requirements + " 条需求 · " + evt.questions + " 个问题 · " + evt.rejected + " 条被拒", "ok");
+              var c = evt.chunks || {};
+              var chunkNote = c.total ? "（" + c.succeeded + " 成功" + (c.partial ? " · " + c.partial + " 空" : "") + (c.failed ? " · " + c.failed + " 失败" : "") + " / " + c.total + " 段）" : "";
+              pushLog("装配完成：" + evt.requirements + " 条需求 · " + evt.questions + " 个问题 · " + evt.rejected + " 条被拒" + chunkNote, c.failed || c.partial ? "warn" : "ok");
             } else if (evt.type === "result") {
               finalResult = evt;
             } else if (evt.type === "error") {
@@ -773,9 +782,20 @@ ${fontLink}
     el("analyze").addEventListener("click", runAnalyze);
 
     // 先看有没有现成结果：有就只展示，没有（且第 1 步已确认玩法）就自动跑
+    // 上次分析被中断（服务进程重启）→ 不自动重跑，让人点「重新分析」：避免一进页面就烧钱
     api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
       if (res.ok && res.data && res.data.batch && res.data.batch.requirements) return; // 已有结果
-      if (autoRan) return;
+      return fetch("/api/intake/status?task=" + encodeURIComponent(VARIANT)).then(function (r) { return r.json(); }).then(function (s) {
+        var run = s && s.task && s.task.activeRun;
+        if (run && run.status === "interrupted") {
+          el("analyze-hint").textContent = "上次分析被中断（第 " + ((s.task.subs["2.2"].progress || {}).done || 0) + " 段），点「重新分析」从头开始";
+          pushLog("上次分析在服务重启时中断，已完成分块的结果未保存，需重新开始", "warn");
+          return true;
+        }
+        return false;
+      });
+    }).then(function (interrupted) {
+      if (interrupted || autoRan) return;
       autoRan = true;
       runAnalyze();
     });

@@ -61,6 +61,8 @@ export interface ExtractionRunInput {
   maxChunks?: number;
   /** 实时进度回调（SSE 用）；抛错不影响主流程 */
   onProgress?: (event: ExtractionProgressEvent) => void;
+  /** 测试注入：给了就不解析 providers.json（需要 model 字段，同 createChatClient 返回） */
+  client?: ReturnType<typeof createChatClient>;
 }
 
 /** 提取过程中的进度事件 */
@@ -86,10 +88,16 @@ export type ExtractionProgressEvent =
       ms: number;
       /** 本段提取到的条目陈述，日志按列表展示 */
       items: string[];
+      /**
+       * 三态（v2 §5.7）：succeeded = 解析出 ≥1 条；partial = JSON 合法但 0 条；
+       * failed = JSON 不合法。不能只看 chunk_done：以前解析失败也发 done(requirements:0)。
+       */
+      outcome: "succeeded" | "partial" | "failed";
+      error?: string;
     }
-  | { type: "chunk_error"; index: number; total: number; message: string; ms: number }
+  | { type: "chunk_error"; index: number; total: number; message: string; ms: number; outcome: "failed" }
   | { type: "assembling"; totalItems: number }
-  | { type: "done"; requirements: number; questions: number; rejected: number; savedTo: string };
+  | { type: "done"; requirements: number; questions: number; rejected: number; savedTo: string; chunks: { total: number; succeeded: number; partial: number; failed: number } };
 
 export interface ExtractionRunResult {
   batch: ExtractionBatch;
@@ -121,13 +129,18 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   const limited = typeof input.maxChunks === "number" ? chunks.slice(0, input.maxChunks) : chunks;
 
   let client;
-  try {
-    // 与设置页同一顺序找 providers.json；完全没有就报错，不退到全局兜底模型
-    const providers = requireProvidersConfig(input.kbRoot);
-    client = createChatClient(resolveChatModel(input.model, { kbRoot: input.kbRoot, providersFile: providers.file }));
-  } catch (err) {
-    if (err instanceof ChatModelUnavailable) throw new Error(`模型不可用：${err.message}`);
-    throw err;
+  if (input.client) {
+    // 测试注入：给了就不去解析 providers.json
+    client = input.client;
+  } else {
+    try {
+      // 与设置页同一顺序找 providers.json；完全没有就报错，不退到全局兜底模型
+      const providers = requireProvidersConfig(input.kbRoot);
+      client = createChatClient(resolveChatModel(input.model, { kbRoot: input.kbRoot, providersFile: providers.file }));
+    } catch (err) {
+      if (err instanceof ChatModelUnavailable) throw new Error(`模型不可用：${err.message}`);
+      throw err;
+    }
   }
 
   const items: RawExtractedItem[] = [];
@@ -143,6 +156,8 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
   };
 
   const resolveWarning = (client as { warning?: string }).warning;
+  // 三态计数：done 事件与状态库都用它
+  const tally = { total: limited.length, succeeded: 0, partial: 0, failed: 0 };
   emit({
     type: "start",
     model: client.model,
@@ -191,7 +206,9 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
         total: limited.length,
         message: (err as Error).message.slice(0, 200),
         ms: Date.now() - chunkStartedAt,
+        outcome: "failed",
       });
+      tally.failed += 1;
       rawLengths.push(0);
       continue;
     }
@@ -199,11 +216,16 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
     const parsed = parseModelJson(raw);
     const before = items.length;
     if (parsed.ok) items.push(...parsed.items);
+    const added = items.length - before;
+    const outcome = !parsed.ok ? "failed" : added > 0 ? "succeeded" : "partial";
+    tally[outcome] += 1;
     emit({
       type: "chunk_done",
+      outcome,
+      ...(!parsed.ok ? { error: parsed.message } : {}),
       index: chunkIndex,
       total: limited.length,
-      requirements: items.length - before,
+      requirements: added,
       rawLength: raw.length,
       ms: Date.now() - chunkStartedAt,
       // 本次新增的条目陈述（日志里按列表展开，而不是只说"+54 条"）
@@ -248,6 +270,7 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
     questions: questions.length,
     rejected: rejected.length,
     savedTo: `.rule-studio/changes/active/${input.changeId}/extraction/extraction.json`,
+    chunks: tally,
   });
 
   return {
