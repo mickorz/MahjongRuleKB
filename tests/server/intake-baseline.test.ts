@@ -253,8 +253,9 @@ describe("删除原文用页面内对话框（与工作区页同款）", () => {
 describe("进入第 1 步自动判定基线（不用手点）", () => {
   it("inbox 加载完有原文且没结果就自动跑一次；只跑一次", async () => {
     const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
-    // 自动触发：loadInbox().then 里调 startRecommend
-    expect(BASELINE_CLIENT_JS).toContain("loadInbox().then(function () {");
+    // 自动触发：inbox 与已存状态都加载完后，有原文且没已存结果才调 startRecommend
+    expect(BASELINE_CLIENT_JS).toContain("Promise.all([loadInbox(), restoreSaved]).then(function () {");
+    expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
     expect(BASELINE_CLIENT_JS).toMatch(/autoRan = true;\s*startRecommend\(\);/);
     // 三道闸：已跑过 / inbox 为空 / 已有结果 → 不重复调模型
     expect(BASELINE_CLIENT_JS).toContain("if (autoRan || inbox.length === 0 || recommendedPath) return;");
