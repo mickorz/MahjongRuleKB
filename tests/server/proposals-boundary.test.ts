@@ -15,8 +15,12 @@ const INTAKE = join(SRC, "intake");
 
 const read = (p: string): string => readFileSync(p, "utf8");
 
-/** 只看 import 语句里的模块路径：注释里提到 intake/ 不算依赖 */
-const importSpecs = (src: string): string[] => [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]!);
+/**
+ * 只看真实模块引用：注释里提到 intake/ 不算依赖。
+ * 覆盖 from / side-effect import / 动态 import() / require()，与 layer-guard 的口径一致。
+ */
+const importSpecs = (src: string): string[] =>
+  [...src.matchAll(/(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1]!);
 
 function proposalsFiles(): string[] {
   return readdirSync(PROPOSALS)
