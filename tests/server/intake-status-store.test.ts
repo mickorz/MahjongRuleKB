@@ -169,23 +169,10 @@ describe("锁：owner token", () => {
     await expect(acquireLock(kb)).rejects.toThrow(StatusConflictError);
   });
 
-  it("空锁文件（刚 open 还没 write）不当过期锁立即删，要等过宽限期", async () => {
+  it("空锁文件不自动接管（安全失败）：超时报 conflict，锁留在原地等人确认", async () => {
     write(LOCK_FILE, "");
-    const start = Date.now();
-    const lock = await acquireLock(kb);
-    // 宽限期 1000ms：第一个 25ms 轮次就去删会拿到接近 0 的耗时
-    expect(Date.now() - start).toBeGreaterThanOrEqual(900);
-    releaseLock(lock);
-  });
-
-  it("空锁文件过了初始化宽限期才接管（进程在 open 与 write 之间崩了）", async () => {
-    const file = write(LOCK_FILE, "");
-    const past = new Date(Date.now() - 5000);
-    utimesSync(file, past, past);
-    const lock = await acquireLock(kb);
-    expect(lock.owner).toBeTruthy();
-    expect(JSON.parse(readFileSync(file, "utf8")).owner).toBe(lock.owner);
-    releaseLock(lock);
+    await expect(acquireLock(kb)).rejects.toThrow(StatusConflictError);
+    expect(readFileSync(join(kb, LOCK_FILE), "utf8")).toBe(""); // 没被猜着删掉
   });
 
   it("setSub 期间别的进程拿不到锁（串行化）", async () => {

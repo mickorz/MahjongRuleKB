@@ -174,8 +174,8 @@ describe("intake/ 目录结构", () => {
     expect(offenders).toEqual([]);
     // 5.3 / 5.4 / 5.5 的业务函数在 proposals/（节点只做入口，不复制逻辑）
     const proposals = join(process.cwd(), "apps/web/src/proposals");
-    expect(readFileSync(join(proposals, "approve.ts"), "utf8")).toContain("export function approveProposal(");
-    expect(readFileSync(join(proposals, "apply.ts"), "utf8")).toContain("export function applyProposal(");
+    expect(readFileSync(join(proposals, "approve.ts"), "utf8")).toContain("export async function approveProposal(");
+    expect(readFileSync(join(proposals, "apply.ts"), "utf8")).toContain("export async function applyProposal(");
     for (const [node, mod] of [["4-approve", "approve"], ["5-apply", "apply"], ["3-edit-body", "edit-body"]] as const) {
       const src = readFileSync(join(ROOT, "step-5-proposals", node, "index.ts"), "utf8");
       expect(src, node).toContain(`from "../../../proposals/${mod}.ts"`); // 节点调用 proposals/，不反向

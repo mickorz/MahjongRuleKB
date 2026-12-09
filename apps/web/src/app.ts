@@ -79,6 +79,7 @@ import {
 import { workspacesHtml } from "./workspaces.ts";
 // 响应助手：本地开发工具一律不缓存（避免改了 HTML/API 却看到旧页面）
 import { json, text } from "./http-response.ts";
+import { sweepProposalTemps } from "./proposals/store.ts";
 // Intake 业务细节全在 intake/routes.ts；这里只保留 URL 表与装配
 import {
   intakeAnswer,
@@ -508,6 +509,13 @@ function sendWidgetFile(req: IncomingMessage, res: ServerResponse, file: string,
 export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
   const defaultKbRoot = options.kbRoot ?? ".";
   const resolveKb = options.kbResolver ?? (() => undefined);
+  // 启动时清一次残留 tmp（提案库持写锁执行，不会删别的进程正在写的文件）。
+  // 失败只打日志：清不掉不影响读写，下次启动还会清。
+  void sweepProposalTemps(defaultKbRoot)
+    .then((removed) => {
+      if (removed > 0) console.log(`[proposals] 已清理 ${removed} 个残留临时文件`);
+    })
+    .catch((e: Error) => console.error(`[proposals] 清理临时文件失败：${e.message}`));
   const server = createServer((req, res) => {
     // 每请求解析：工作区热切换后无需重启服务
     const resolvedKb = resolveKb();

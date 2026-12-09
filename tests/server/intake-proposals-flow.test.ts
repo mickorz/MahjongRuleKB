@@ -61,13 +61,13 @@ beforeEach(() => {
 afterEach(() => rmSync(kb, { recursive: true, force: true }));
 
 describe("5.2 生成提案（proposals/create）", () => {
-  it("计划 → 生成：提案带 change_id、目标在本变体目录、状态 ready", () => {
+  it("计划 → 生成：提案带 change_id、目标在本变体目录、状态 ready", async () => {
     const plan = buildProposalPlan(kb, "qujing");
     expect(plan.change_id).toBe("CHG-001");
     // 一条 inherit（有基座卡）+ 一条 add（骨架）
     expect(plan.items.map((i) => i.proposal_operation).sort()).toEqual(["add", "inherit"]);
 
-    const result = generateProposals(kb, "qujing");
+    const result = await generateProposals(kb, "qujing");
     expect(result.created).toHaveLength(2);
     expect(result.failed).toHaveLength(0);
 
@@ -84,17 +84,17 @@ describe("5.2 生成提案（proposals/create）", () => {
     expect(saved.target_path).toContain("qujing/");
   });
 
-  it("第二次生成不会覆盖第一条（编号递增）", () => {
-    const first = generateProposals(kb, "qujing");
-    const second = generateProposals(kb, "qujing");
+  it("第二次生成不会覆盖第一条（编号递增）", async () => {
+    const first = await generateProposals(kb, "qujing");
+    const second = await generateProposals(kb, "qujing");
     const ids = new Set([...first.created, ...second.created].map((c) => c.id));
     expect(ids.size).toBe(first.created.length + second.created.length);
   });
 });
 
 describe("5.3 正文编辑（proposals/edit-body）", () => {
-  const makeAddProposal = (): string => {
-    const created = createProposalRecord(kb, {
+  const makeAddProposal = async (): Promise<string> => {
+    const created = await createProposalRecord(kb, {
       proposal_type: "rule",
       input: {
         proposal_type: "rule",
@@ -126,28 +126,28 @@ describe("5.3 正文编辑（proposals/edit-body）", () => {
     return (created as { proposal: { id: string } }).proposal.id;
   };
 
-  it("ready 的 rule 提案可改正文，读回一致", () => {
-    const id = makeAddProposal();
-    const result = updateProposalBody(kb, id, "- **触发**：摸到第四张\n");
+  it("ready 的 rule 提案可改正文，读回一致", async () => {
+    const id = await makeAddProposal();
+    const result = await updateProposalBody(kb, id, "- **触发**：摸到第四张\n");
     expect(result.ok).toBe(true);
     expect(readProposalBody(kb, id)).toBe("- **触发**：摸到第四张\n");
   });
 
-  it("拒绝空正文 / 不存在的提案 / 非 rule 提案", () => {
-    const id = makeAddProposal();
-    const empty = updateProposalBody(kb, id, "   ");
+  it("拒绝空正文 / 不存在的提案 / 非 rule 提案", async () => {
+    const id = await makeAddProposal();
+    const empty = await updateProposalBody(kb, id, "   ");
     expect(empty.ok).toBe(false);
     expect((empty as { error: string }).error).toBe("empty_body");
 
-    const missing = updateProposalBody(kb, "QJ-R-NONE", "x");
+    const missing = await updateProposalBody(kb, "QJ-R-NONE", "x");
     expect(missing.ok).toBe(false);
     expect((missing as { error: string }).error).toBe("proposal_not_found");
   });
 
-  it("inherit 提案没有正文可编辑（no_body）", () => {
+  it("inherit 提案没有正文可编辑（no_body）", async () => {
     const plan = buildProposalPlan(kb, "qujing");
     const inheritItem = plan.items.find((i) => i.proposal_operation === "inherit")!;
-    const created = createProposalRecord(kb, {
+    const created = await createProposalRecord(kb, {
       proposal_type: "rule",
       input: {
         proposal_type: "rule",
@@ -162,7 +162,7 @@ describe("5.3 正文编辑（proposals/edit-body）", () => {
     });
     expect(created.ok).toBe(true);
     const id = (created as { proposal: { id: string } }).proposal.id;
-    const result = updateProposalBody(kb, id, "想改也改不了");
+    const result = await updateProposalBody(kb, id, "想改也改不了");
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toBe("no_body");
   });

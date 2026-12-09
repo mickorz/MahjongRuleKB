@@ -8,22 +8,16 @@ import { join } from "node:path";
 import { proposalInputSchemaFor } from "../../../../packages/kb-domain/src/contracts/rule-proposal.ts";
 import type { ConfigProposalInput, RuleProposalInput } from "../../../../packages/kb-domain/src/contracts/rule-proposal.ts";
 import { contentOf, targetPathOf } from "../../../../packages/studio-runtime/src/transaction/apply-rule.ts";
-import {
-  nextProposalId,
-  readBaseBinding,
-  sha256,
-  writeProposalAtomic,
-  type StoredProposal,
-} from "./store.ts";
+import { createStoredProposal, readBaseBinding, sha256, type StoredProposal } from "./store.ts";
 
 /**
  * 创建提案记录（纯业务，不含 HTTP）。供 /api/proposals 与需求分析的自动生成复用。
  * 目标路径与内容一律由服务端推导，不接受调用方指定。
  */
-export function createProposalRecord(
+export async function createProposalRecord(
   kbRoot: string,
   body: Record<string, unknown>,
-): { ok: true; proposal: StoredProposal; preview: { path: string; content: string; bytes: number } } | { ok: false; status: number; error: string; issues?: string[] } {
+): Promise<{ ok: true; proposal: StoredProposal; preview: { path: string; content: string; bytes: number } } | { ok: false; status: number; error: string; issues?: string[] }> {
   const type = body.proposal_type;
   if (type !== "rule" && type !== "config") {
     return { ok: false, status: 400, error: "bad_proposal_type" };
@@ -47,10 +41,9 @@ export function createProposalRecord(
     input.proposal_type === "config" && existsSync(targetAbs) ? readFileSync(targetAbs, "utf8") : "",
   );
 
-  const id = nextProposalId(kbRoot);
   const now = new Date().toISOString();
-  const proposal: StoredProposal = {
-    id,
+  // 编号在锁内分配（createStoredProposal），这里只准备内容
+  const draft = {
     proposal_type: input.proposal_type,
     change_id: typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id) ? body.change_id : null,
     target_variant: targetVariant,
@@ -67,6 +60,6 @@ export function createProposalRecord(
     rejection_reason: null,
     input,
   };
-  writeProposalAtomic(kbRoot, proposal);
+  const proposal = await createStoredProposal(kbRoot, () => draft as Parameters<typeof createStoredProposal>[1] extends (id: string) => infer D ? D : never);
   return { ok: true, proposal, preview: { path: targetPath, content, bytes: Buffer.byteLength(content, "utf8") } };
 }

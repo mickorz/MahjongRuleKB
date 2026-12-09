@@ -40,7 +40,7 @@ const jsonOut = json;
  * 分层：列表/创建写在这里（通用提案入口），批准与应用已归位到需求分析第 5 步的节点
  * （5.4 批准 / 5.5 应用）——它们是同一个业务动作，不能两份实现。
  */
-export function handleProposals(res: ServerResponse, ctx: ProposalRequestContext, body: Record<string, unknown>): void {
+export async function handleProposals(res: ServerResponse, ctx: ProposalRequestContext, body: Record<string, unknown>): Promise<void> {
   switch (ctx.action) {
     case "list":
       return jsonOut(res, 200, { proposals: listProposals(ctx.kbRoot) });
@@ -49,27 +49,33 @@ export function handleProposals(res: ServerResponse, ctx: ProposalRequestContext
     case "approve":
       return approveHttp(res, ctx.kbRoot, ctx.proposalId!, body);
     case "apply":
-      return applyHttp(res, ctx.kbRoot, ctx.proposalId!);
+      return applyHttp(res, ctx.kbRoot, ctx.proposalId!, body);
   }
+}
+
+/** 可选 expected_revision：不传 = 老行为（不校验），传了 = 严格 CAS */
+function expectedRevisionOf(body: Record<string, unknown>): number | undefined {
+  return typeof body.expected_revision === "number" ? body.expected_revision : undefined;
 }
 
 /* ---------------- 5.4 / 5.5 的 HTTP 适配（业务在 intake 节点里，纯函数） ---------------- */
 
-function approveHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
-  const result = approveProposal(kbRoot, id, typeof body.approved_by === "string" ? body.approved_by : undefined);
+async function approveHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
+  const result = await approveProposal(kbRoot, id, typeof body.approved_by === "string" ? body.approved_by : undefined, expectedRevisionOf(body));
   if (!result.ok) {
     return json(res, result.httpStatus, {
       error: result.error,
       proposal_id: result.proposalId,
       ...(result.proposalStatus ? { status: result.proposalStatus } : {}),
       ...(result.hint ? { hint: result.hint } : {}),
+      ...(result.currentRevision !== undefined ? { current_revision: result.currentRevision } : {}),
     });
   }
   json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
 }
 
-function applyHttp(res: ServerResponse, kbRoot: string, id: string): void {
-  const result = applyProposal(kbRoot, id);
+async function applyHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
+  const result = await applyProposal(kbRoot, id, expectedRevisionOf(body));
   if (!result.ok) {
     return json(res, result.httpStatus, {
       error: result.error,
@@ -77,13 +83,14 @@ function applyHttp(res: ServerResponse, kbRoot: string, id: string): void {
       ...(result.proposalStatus ? { status: result.proposalStatus } : {}),
       ...(result.message ? { message: result.message } : {}),
       ...(result.hint ? { hint: result.hint } : {}),
+      ...(result.currentRevision !== undefined ? { current_revision: result.currentRevision } : {}),
     });
   }
   json(res, 200, { ok: true, result: result.result, proposal: { ...result.proposal, input: undefined } });
 }
 
-function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): void {
-  const result = createProposalRecord(kbRoot, body);
+async function createProposal(res: ServerResponse, kbRoot: string, body: Record<string, unknown>): Promise<void> {
+  const result = await createProposalRecord(kbRoot, body);
   if (!result.ok) {
     return jsonOut(res, result.status, { error: result.error, ...(result.issues ? { issues: result.issues } : {}) });
   }

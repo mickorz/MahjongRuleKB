@@ -55,6 +55,16 @@ describe("Proposal 模块边界", () => {
     expect(read(join(INTAKE, "routes.ts"))).toContain('from "../proposals/edit-body.ts"');
   });
 
+  it("所有提案写入统一经过 store：业务模块不直接写文件（Batch 3）", () => {
+    const business = ["create.ts", "approve.ts", "apply.ts", "edit-body.ts"].map((n) => join(PROPOSALS, n));
+    for (const file of business) {
+      const src = read(file);
+      for (const writeCall of ["writeFileSync(", "renameSync(", "unlinkSync(", "writeProposalAtomic("]) {
+        expect(src, `${file} → ${writeCall}`).not.toContain(writeCall);
+      }
+    }
+  });
+
   it("批准/应用/创建/改正文的实现只有一份（不在 intake 里重复定义）", () => {
     const nodes = ["2-generate", "3-edit-body", "4-approve", "5-apply"].map((n) => read(join(INTAKE, "step-5-proposals", n, "index.ts")));
     for (const src of nodes) {

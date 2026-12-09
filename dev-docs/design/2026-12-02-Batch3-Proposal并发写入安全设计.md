@@ -2,8 +2,15 @@
 
 - 日期：2026-12-02
 - 依据：`dev-docs/design/2026-12-02-Batch3并发写入安全启动评审意见.md`
-- 状态：**设计稿，待确认后按 §7 分批实施**（评审要求「先做技术设计，不要立即大规模改代码」）
+- 状态：**v1.1 已批准**，按 §7 分批实施（3.1 起）
 - 范围冻结（评审 §5）：编号锁 / 唯一 tmp / revision CAS / 真双进程测试；**不做** Apply Intent、Execution Journal、SQLite、Worker、Intake 目录调整
+
+## 修订记录
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| v1.0 | 2026-12-02 | 初稿：三个问题正交、单写入者模型、锁库评估、唯一 tmp、revision CAS、六组双进程测试、3.1–3.5 |
+| v1.1 | 2026-12-02 | 按 `2026-12-02-Batch3设计稿v1.1评审意见.md` 修锁协议三处：①`pidAlive` 区分 ESRCH/EPERM/未知（只有明确 ESRCH 才算死）；②锁内容用「临时文件 + hard link 原子发布」消除空锁窗口，读不出内容时**不自动接管**（安全失败）；③接管加独立仲裁锁，单一路径删除，删除前重核身份。另加：sweep 必须持锁、`updateProposal` 与外部副作用的边界（apply 不塞进 updater）、磁盘/运行时 revision 分型、编号上限（支持到 9999，超出报错）。确认两项决策：抽 `workspace-core/file-lock.ts`；3.5 纳入本轮（仅后端） |
 
 ## 1. 三个问题必须分开解决
 
@@ -31,20 +38,50 @@
 | 等待 | `LOCK_WAIT_MS = 3000`（提案写是毫秒级；比状态锁的 2000ms 略宽），轮询 25ms |
 | 超时 | 抛 `ProposalConflictError("提案库被其它进程锁住，等待超时")` —— 明确失败，不静默跳过 |
 | 归属 | `{ owner: uuid, pid, at }`；释放时**核对 owner 再删**（A 超时后被 B 接管，A 醒来不能删 B 的锁） |
+| 实现 | `packages/workspace-core/src/file-lock.ts`，异步（`await`），状态锁与提案锁共用 |
 
-### 2.2 过期锁回收（Windows 下最容易写错的地方）
+### 2.2 过期锁回收（v1.1 三处修正）
 
-判定「持有者已死」只有两条路径，**都不按时间抢活跃进程**：
+#### (a) pidState：只有 ESRCH 才算死
 
-| 现场 | 判定 |
-| --- | --- |
-| 能读出 `{owner,pid}`，`process.kill(pid,0)` 抛错 | 已死 → 接管 |
-| 能读出 `{owner,pid}`，pid 存活 | **等待**（哪怕 `at` 很旧）。活进程可能只是卡在一次写里 |
-| 读不出内容（`open` 与 `write` 之间的空窗） | 看文件 mtime：> `LOCK_INIT_GRACE_MS = 1000` 才算残锁 → 接管；否则继续等 |
+```ts
+type PidState = "alive" | "dead" | "unknown";
+process.kill(pid, 0) → 无异常 = alive；ESRCH = dead；EPERM = alive（存在但无权限）；
+其它 = unknown → 一律不接管
+```
 
-接管前**再读一次 owner**，与判死时的快照不一致就不删（防「判死 → 别人已接管 → 我们把新锁删了」）。
+旧实现 `catch { return false }` 把 EPERM 当成死，会把**活着的进程**的锁抢走。v1.1 修正。
 
-这套逻辑在 `intake/status/store.ts` 里已经跑过（Batch 5.1 的 P1-4 就是修这个），有 3 条用例覆盖。
+#### (b) 锁发布：不留空窗
+
+```
+内容写入唯一 tmp ──→ linkSync(tmp, lock)  ← 独占且「出现即完整」
+                          │ EEXIST = 有人先发布，正常等待
+                          │ 其它错误（FS 不支持 hard link 等）
+                          ↓
+                    回退 open(wx) + write（退回旧语义，但此时按 (c) 安全失败）
+```
+
+因为锁文件出现时内容已完整，「空锁 = 残锁」这个判断不再需要，也就没有「A 挂起、B 误判」的窗口。
+
+**读不出内容（空文件 / 坏 JSON）时：不自动接管**。等满 `LOCK_WAIT_MS` 后抛错，错误信息带锁路径与排查提示（人工确认后删锁）。这是刻意选择：一个不可识别的锁，宁可让人看一眼，也不能猜着删。
+
+#### (c) 接管仲裁：单一路径删除
+
+多个进程同时发现残锁时，用独立仲裁文件 `<lock>.takeover`（独占创建）决出唯一接管者：
+
+```
+拿到仲裁 → 重新读取锁内容 → 复核「owner 与判死时的快照一致」且 pidState 仍为 dead
+        → 才 unlink 旧锁
+        → 释放仲裁
+没拿到仲裁 → 老实等待，不参与删除
+```
+
+- 复核与删除都在仲裁内完成，杜绝「C 删掉 B 刚建的新锁」。
+- 仲裁文件自身残留（接管者崩溃）：mtime 超过 `TAKEOVER_GRACE_MS = 5000` 视为残留可删——仲裁临界区只有几毫秒，5s 足够；即便误删，两个进程都还在仲裁逻辑内、都会重新复核旧锁身份，删除旧锁是幂等的，最终仍只有一个能创建新锁（`wx`/`link` EEXIST）。
+- 接管过程异常 → 让等待超时报错，不冒进删除。
+
+这套逻辑是 `intake/status/store.ts` 现有实现的加强版（Batch 5.1 的 P1-4 只修了「不按锁龄抢活进程」与「删前核 owner」），v1.1 补齐 (a)(b)(c) 三点后抽到 workspace-core。
 
 ### 2.3 PID 重用：刻意选「安全失败」而不是「猜」
 
@@ -66,7 +103,16 @@
 | B. `proper-lockfile` 等库 | 开箱即用、生态成熟 | 破坏零依赖；其 stale 判定同样基于 mtime 心跳，Windows 语义仍要我们自己验证；多一层传递依赖 | 不采用 |
 | C. 系统级文件锁（`flock`/`LockFileEx`） | 内核保证、无残锁 | Node 无跨平台 API（需原生模块）；网络盘/容器语义不同 | 不采用 |
 
-**A 的落法**：把 `status/store.ts` 里的 `acquireLock/releaseLock` 抽到 `workspace-core/file-lock.ts`（参数化锁文件名与等待时长），状态锁与提案锁共用同一份实现。这样只有一份「过期锁回收」代码，改一次两处受益。**这条是 3.1 的可选项**：若想缩小本批 diff，也可以先复制一份到 `proposals/lock.ts`，抽公共实现放到 Batch 4 之前做。我按「先抽」评估过：改 2 个文件 + 3 条既有用例不动，风险低。
+**A 的落法（评审已确认，不再是可选项）**：`packages/workspace-core/src/file-lock.ts` 提供
+
+```ts
+export type PidState = "alive" | "dead" | "unknown";
+export function pidState(pid: number): PidState;
+export async function acquireFileLock(file: string, options?: { waitMs?: number; pollMs?: number }): Promise<LockHandle>;
+export function releaseFileLock(lock: LockHandle): void;
+```
+
+`status/store.ts` 与 `proposals/store.ts` 都改用它，不保留两套实现。锁文件名与等待时长由调用方给（状态锁 2000ms / 提案锁 3000ms）。
 
 ## 3. 唯一临时文件
 
@@ -87,22 +133,31 @@ PR-001.json.<pid>.<8位随机>.tmp      ← 与目标同目录（rename 必须�
 
 **不复用 `workspace-core/writeJsonAtomic`**：它先把 target rename 成 `.bak`，再 rename tmp→target，中间存在「正式文件缺失」窗口；`readProposal` 也不走 `readJsonRecover`。提案库要求「任何时刻磁盘上要么旧完整版、要么新完整版」，所以直接 `rename(tmp → target)`（POSIX 原子；Windows 会覆盖目标，需 `EPERM/EBUSY` 重试 3×20ms）。
 
-**清理**：`listProposals` 已过滤 `.tmp` 结尾（新名字仍匹配）；另加 `sweepProposalTemps(kbRoot)` 在服务启动时删掉超过 10 分钟的 `.tmp`（正在写的进程持有锁，10 分钟足够长）。不入库、不参与编号分配（`nextProposalId` 的正则只认 `PR-\d{3}\.json`）。
+**清理**：`listProposals` 已过滤 `.tmp` 结尾（新名字仍匹配）；另加 `sweepProposalTemps(kbRoot)`。
+
+**v1.1 修正：sweep 必须在同一把全局写锁内执行**。否则它会删掉别的进程正在写的 tmp（那个进程持锁、tmp 刚创建，mtime 很新——但「10 分钟」是拍的值，锁内执行才是正解）。所以 `sweepProposalTemps` 也 `await acquireFileLock(...)`，删掉 `mtime > 10min` 的 `*.tmp`。
+
+不入库、不参与编号分配（`nextProposalId` 只认 `PR-<数字>.json`）。
 
 ## 4. revision 与 CAS
 
-### 4.1 数据兼容
+### 4.1 数据兼容（磁盘 / 运行时分型，v1.1）
 
 ```ts
+/** 磁盘形态：旧文件没有 revision */
+interface StoredProposalOnDisk extends Omit<StoredProposal, "revision"> {
+  revision?: number;
+}
+
+/** 运行时形态：业务代码永远面对确定的数字 */
 interface StoredProposal {
-  // …原有字段
-  revision?: number;   // 新增，可选：旧文件没有
+  // …原有字段 + revision: number
 }
 ```
 
-- 读：`normalizeProposal(raw)` → `revision ?? 0`，其它字段原样（**不改旧 JSON，不写回**）
-- 写：统一 `revision = 当前 + 1`，写成数字字段
-- 状态机测试的 19 条不受影响（它们只断言 status/path/错误码）
+- 读：`normalizeProposal(raw: StoredProposalOnDisk): StoredProposal` → `revision ?? 0`，其它字段原样（**不改旧 JSON、不批量迁移**）
+- 写：`revision = 当前 + 1`，写成数字字段
+- 状态机 19 条不受影响（只断言 status/path/错误码）
 
 ### 4.2 唯一写入口（评审 §5 的收口要求）
 
@@ -132,6 +187,29 @@ updateProposal(
 
 `expectedRevision === undefined` 的行为：用锁内刚读到的 revision 作为期望值（等价于「基于最新版更新」，即当前语义）。**这样 19 条既有用例与所有老客户端行为不变**，只有显式传 revision 的调用方获得严格 CAS。
 
+### 4.2.1 updater 的副作用边界（v1.1，评审 §3.2）
+
+`updateProposal` 的 updater **必须是纯的**：只改传进来的对象、返回新对象或拒绝。副作用（写文件、调模型、发事件）不能塞进 updater。
+
+`apply.ts` 是例外：它要写规则库里的目标文件，属于**外部副作用**，不能当纯 updater 用。
+
+为什么不能「一锁到底」：写目标文件可能耗时（多文件事务），持着提案写锁做慢 IO 会阻塞所有其它提案写入。也不引入 `applying` 中间态（状态机冻结）。
+
+本批采用**两道锁内操作 + 中间副作用**：
+
+```
+① 锁内：读 current → canApply → 校验基座快照 → 算出 content（纯计算）
+   出锁
+② 出锁：applyRuleProposal 写目标文件（慢 IO，不持锁）
+   进锁
+③ 锁内：updateProposal(①读到的 revision, cur => 标记 applied/failed)
+```
+
+- ③ 若返回 `revision_conflict`：说明这期间有人改了提案 → 返回 conflict + 当前版本，不覆盖（目标文件已写的事实要人工核对，本批只如实报错）
+- ①→③ 之间的崩溃窗口（目标已写、提案未写回）**本批不修**，按任务书 v1.4 留给 Batch 4 的 Apply Intent
+
+业务层其余三个模块（create / approve / edit-body）都是纯 updater，可直接走 `updateProposal`。
+
 业务层改造点（每个都只是把「读 + 判断 + 写」换成一次 `updateProposal`）：
 
 | 模块 | 现在 | 改成 |
@@ -151,6 +229,8 @@ updateProposal(
 | `POST /api/proposals/:id/apply` | 接受可选 `expected_revision` | 同上 |
 
 规则：**不传 = 老行为**（不校验），传了 = 严格 CAS。既有前端不改也不会坏；改了才有「拿旧页面提交会被拒」的保护。
+
+**v1.1：3.5 纳入本批（仅后端）**。前端读取/回传 revision 放到 Batch 4 或对应 UI 批次。
 
 ## 5. 六组双进程测试
 
@@ -209,6 +289,21 @@ worker 只做「调 store API + 把结果 JSON 打到 stdout」，`exitCode` 表
 | **3.5**（可选） | HTTP 层可选 `expected_revision` + GET body 返回 revision + 前端回传 | 409 `revision_conflict` 用例；不传时行为不变 | `proposals-api.ts`、`intake/routes.ts`、步骤 3 页面脚本 |
 
 3.1 先不启用严格 CAS，是为了让「并发安全」和「契约变更」分开验收——本批最大风险是锁本身写错，不该和 HTTP 契约混在一起排查。
+
+**3.1 的异步化审查面（评审 §4）**：锁是异步的，Proposal 写入链全变 `Promise`：
+
+| 文件 | 变化 |
+| --- | --- |
+| `workspace-core/file-lock.ts` | 新增（`pidState` / `acquireFileLock` / `releaseFileLock`） |
+| `intake/status/store.ts` | 改用公共锁；空锁不再按宽限期接管（配套用例改写） |
+| `proposals/store.ts` | `createStoredProposal` / `updateProposal` / `sweepProposalTemps` 异步；唯一 tmp；revision 归一 |
+| `proposals/{create,approve,edit-body}.ts` | `async`（内部走 `updateProposal`） |
+| `proposals/apply.ts` | `async`（两道锁内操作 + 中间副作用） |
+| `proposals-api.ts` | `handleProposals` / 各 Http 适配 `async`；`app.ts` 里 `await` |
+| `intake/routes.ts` + `2-generate` | `intakeGenerate` / `generateProposals` `async` |
+| 测试 | 19 条状态机 + flow 测试补 `await` |
+
+编号上限（评审 §3.4）：扫描正则放宽为 `^PR-(\d+)\.json$`，输出仍 `padStart(3)`（`PR-001`…`PR-999`，之后 `PR-1000`）；**上限 9999，超出抛错**，不静默回绕。
 
 ## 8. 本批不做（评审 §5）
 

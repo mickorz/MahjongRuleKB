@@ -19,7 +19,7 @@ export interface GenerateResult {
  * 实际生成提案（写 .rule-studio/proposals/）。
  * 只生成「不需要正文」的 inherit 提案；modify/add 因缺正文一律阻塞。
  */
-export function generateProposals(kbRoot: string, variant: string): GenerateResult {
+export async function generateProposals(kbRoot: string, variant: string): Promise<GenerateResult> {
   const plan = buildProposalPlan(kbRoot, variant);
   const result: GenerateResult = { created: [], failed: [], blocked: [] };
 
@@ -91,7 +91,7 @@ export function generateProposals(kbRoot: string, variant: string): GenerateResu
             content: { meta, body: skeletonBody(item.rule_id, item.statement, op === "add" ? "add" : "modify") },
           } as unknown as RuleProposalInput);
 
-    const created = createProposalRecord(kbRoot, {
+    const created = await createProposalRecord(kbRoot, {
       proposal_type: "rule",
       input,
       ...(plan.change_id ? { change_id: plan.change_id } : {}),

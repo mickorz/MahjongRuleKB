@@ -280,9 +280,9 @@ export async function intakeAnswer(res: ServerResponse, kbRoot: string, body: Re
 }
 
 /** 5.2 生成提案 + 同步覆盖矩阵（not_applicable 也要有账） */
-export function intakeGenerate(res: ServerResponse, kbRoot: string, variant: string): void {
+export async function intakeGenerate(res: ServerResponse, kbRoot: string, variant: string): Promise<void> {
   try {
-    const result = generateProposals(kbRoot, variant);
+    const result = await generateProposals(kbRoot, variant);
     const coverage = syncCoverageFromAnswers(kbRoot, variant);
     json(res, 200, { ok: true, ...result, coverage });
   } catch (e) {
@@ -460,11 +460,16 @@ export function proposalBodyGet(res: ServerResponse, kbRoot: string, id: string)
 }
 
 /** POST /api/proposals/:id/body：写回正文 */
-export function proposalBodyUpdate(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
+export async function proposalBodyUpdate(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
   const text = typeof body.body === "string" ? body.body : "";
-  const result = updateProposalBody(kbRoot, id, text);
+  const expected = typeof body.expected_revision === "number" ? body.expected_revision : undefined;
+  const result = await updateProposalBody(kbRoot, id, text, expected);
   if (!result.ok) {
-    return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
+    return json(res, result.status, {
+      error: result.error,
+      ...(result.message ? { message: result.message } : {}),
+      ...(result.current ? { current_revision: result.current.revision, current_body: (result.current.input as { content?: { body?: string } }).content?.body } : {}),
+    });
   }
   json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
 }
