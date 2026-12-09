@@ -275,6 +275,8 @@ export async function setSub(
       throw error;
     }
     if (diskRevision(path) !== next.revision) throw new StatusConflictError("写入后 revision 不一致（被并发覆盖）");
+    // v2 已落盘 → 旧 intake.json 退休（只负责迁移；留着会让两套状态各自漂移）
+    removeLegacy(kbRoot);
     return next;
   } finally {
     releaseLock(lock);
@@ -293,6 +295,7 @@ export async function resetDraft(kbRoot: string): Promise<TaskStatusFile> {
       tasks: { ...current.tasks, draft: freshTask("draft") },
     };
     writeJsonAtomic(statusPath(kbRoot), next);
+    removeLegacy(kbRoot);
     return next;
   } finally {
     releaseLock(lock);

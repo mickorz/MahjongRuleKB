@@ -185,11 +185,11 @@ describe("判定对象来源：直接读 inbox，不依赖页面 DOM", () => {
 
   it("第 1 步页面留了判定对象容器", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const kb = join(tmpdir(), `kb-intake-doc-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
-      const html = intakeHtml({ step: "upload", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
+      const html = intakeHtml({ step: "upload", states: stepStates(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
       expect(html).toContain('id="baseline-doc"');
     } finally {
       rmSync(kb, { recursive: true, force: true });
@@ -212,11 +212,11 @@ describe("删除已上传原文（第 1 步列表垃圾桶）", () => {
 
   it("页面模板里有删除按钮与接口调用", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const tmp = join(tmpdir(), `kb-intake-del-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
-      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      const html = intakeHtml({ step: "upload", states: stepStates(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
       expect(html).toContain("doc-del");
       expect(html).toContain("/api/intake/inbox/delete");
       expect(html).toContain("删除这篇原文");
@@ -252,11 +252,11 @@ describe("工作区名清洗：只保留「xxx麻将」", () => {
 describe("删除原文用页面内对话框（与工作区页同款）", () => {
   it("页面里有 dialog#kb-dialog + confirmDialog，不再用 window.confirm", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const tmp = join(tmpdir(), `kb-intake-dlg-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
-      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      const html = intakeHtml({ step: "upload", states: stepStates(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
       expect(html).toContain('id="kb-dialog"');
       expect(html).toContain("dialog.kb-dialog {");
       expect(html).toContain("function confirmDialog(");
@@ -279,11 +279,11 @@ describe("进入第 1 步自动判定基线（不用手点）", () => {
     expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
     // 按钮仍在，文案改成「重新判定」
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const tmp = join(tmpdir(), `kb-intake-auto-${process.pid}-${Date.now()}`);
     mkdirSync(tmp, { recursive: true });
     try {
-      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      const html = intakeHtml({ step: "upload", states: stepStates(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
       expect(html).toContain("重新判定");
       expect(html).toContain("进入页面自动判定");
       expect(html).not.toContain("让模型判定");

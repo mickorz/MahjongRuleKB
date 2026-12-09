@@ -77,19 +77,32 @@ import {
   type WorkspacesEnv,
 } from "./workspaces-store.ts";
 import { workspacesHtml } from "./workspaces.ts";
-import { baselineAssetsReady, baselineOptions, recommendBaseline } from "./intake/step-1-upload/2-recommend-baseline/index.ts";
-import { listInbox, removeInboxDoc, saveInboxDoc } from "./intake/step-1-upload/1-upload-doc/index.ts";
-import { confirmBaseline } from "./intake/step-1-upload/4-confirm-baseline/index.ts";
-import { BASELINE_CLIENT_JS } from "./intake/step-1-upload/2-recommend-baseline/client.ts";
+// 响应助手：本地开发工具一律不缓存（避免改了 HTML/API 却看到旧页面）
+import { json, text } from "./http-response.ts";
+// Intake 业务细节全在 intake/routes.ts；这里只保留 URL 表与装配
+import {
+  intakeAnswer,
+  intakeBaselineJs,
+  intakeBaselineOptions,
+  intakeBaselineRedirect,
+  intakeConfirm,
+  intakeCreateVariant,
+  intakeGenerate,
+  intakeInbox,
+  intakeInboxDelete,
+  intakeInboxUpload,
+  intakeKnowledgeImport,
+  intakeNames,
+  intakePage,
+  intakePlan,
+  intakeRecommend,
+  intakeStatus,
+  intakeWorkspaceContext,
+} from "./intake/routes.ts";
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
-import { intakeHtml } from "./intake/index.ts";
-import { canVisit, computeSteps, defaultStep, isIntakeStep, writeProgressFile } from "./intake/registry.ts";
-import { buildProposalPlan } from "./intake/step-5-proposals/1-plan/index.ts";
-import { generateProposals } from "./intake/step-5-proposals/2-generate/index.ts";
-import { readAnswers, writeAnswer } from "./intake/step-3-confirm/1-answer/index.ts";
+import { readAnswers } from "./intake/step-3-confirm/1-answer/index.ts";
 import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
-import { syncCoverageFromAnswers } from "./intake/step-3-confirm/1-answer/coverage.ts";
 import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
@@ -203,11 +216,7 @@ import { defaultModelKey, listProviderModels, providersFileInputSchema } from ".
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { createSkillProvider } from "./skills/provider.ts";
 import { workspaceEntry } from "./workspace-entry.ts";
-import { makeExtractionStatusSink, recordConfirm, recordNames, recordRecommend, recordUpload } from "./intake/status/writers.ts";
-import { taskForVariant, touch } from "./intake/status/navigation.ts";
-const STEP_NO: Record<string, 1 | 2 | 3 | 4 | 5> = { upload: 1, analyze: 2, confirm: 3, requirements: 4, proposals: 5 };
-import { readStatus } from "./intake/status/store.ts";
-import { projectTask, readContext } from "./intake/status/projection.ts";
+import { makeExtractionStatusSink } from "./intake/status/writers.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
 import { WORKSPACE_META } from "../../../packages/compiler/src/paths.ts";
 import { createRunRecorder, isRunId, listRuns, newRunId, readRun, readRunEventsAfter } from "./skill-events.ts";
@@ -472,27 +481,6 @@ export function projectDocument(kbRoot: string, variant: string): { ruleset_id: 
   };
 }
 
-/** 本地开发工具：一律不缓存，避免改了 HTML/API 却看到旧页面 */
-const NO_STORE = { "cache-control": "no-store, must-revalidate" } as const;
-
-const json = (res: ServerResponse, status: number, payload: unknown) => {
-  const body = JSON.stringify(payload);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
-    ...NO_STORE,
-  });
-  res.end(body);
-};
-
-const text = (res: ServerResponse, status: number, body: string, contentType = "text/plain; charset=utf-8") => {
-  res.writeHead(status, {
-    "content-type": contentType,
-    "content-length": Buffer.byteLength(body),
-    ...NO_STORE,
-  });
-  res.end(body);
-};
 
 /** 主机白名单：拒绝 localhost.evil.com 这类后缀伪装 */
 export function hostAllowed(hostHeader: string | undefined, allowed: ReadonlyArray<string>): boolean {
@@ -632,81 +620,20 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       text(res, 200, snapshotsHtml({ localFonts }), "text/html; charset=utf-8");
       return;
     }
-    if (route.kind === "intake-baseline-redirect") {
-      // 判定基线是第 1 步的一部分，不再单独一个页面
-      res.writeHead(303, { location: "/intake/upload" });
-      res.end();
-      return;
-    }
-    if (route.kind === "intake-baseline-js") {
-      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
-      res.end(BASELINE_CLIENT_JS);
-      return;
-    }
-    if (route.kind === "intake-baseline-options") {
-      const candidates = baselineOptions(kbRoot);
-      return json(res, 200, {
-        ...candidates,
-        assets: baselineAssetsReady(kbRoot),
-      });
-    }
+    if (route.kind === "intake-baseline-redirect") return intakeBaselineRedirect(res);
+    if (route.kind === "intake-baseline-js") return intakeBaselineJs(res);
+    if (route.kind === "intake-baseline-options") return intakeBaselineOptions(res, kbRoot);
     // 任务状态（页面加载时读 1.2/1.3 已存结果，刷新不丢）
-    if (route.kind === "intake-status") {
-      const taskId = url.searchParams.get("task") ?? "draft";
-      const file = readStatus(kbRoot);
-      const task = file.tasks[taskId];
-      if (!task) return json(res, 200, { ok: true, task: null, revision: file.revision });
-      const projected = projectTask(task, readContext(kbRoot, task));
-      return json(res, 200, { ok: true, revision: file.revision, task: { taskId, subs: projected.subs, lastVisited: projected.lastVisited, resume: projected.resume, summary: projected.summary, activeRun: projected.task.activeRun } });
-    }    if (route.kind === "intake-inbox") {
-      return json(res, 200, { files: listInbox(kbRoot) });
-    }
+    if (route.kind === "intake-status") return intakeStatus(res, kbRoot, url);
+    if (route.kind === "intake-inbox") return intakeInbox(res, kbRoot);
     if (route.kind === "intake-page") {
       const localFonts = existsSync(join(fontsDir, "fonts.css"));
-      // 变体：工作区里全部非基座变体；?v= 指定时校验后用指定值
-      const currentWs = listWorkspaces(workspacesEnv(kbRoot)).find((w) => w.current);
-      const allVariants = currentWs?.variants ?? [];
-      const targets = allVariants.filter((v) => v !== "hangzhou");
-      const requested = url.searchParams.get("v") ?? "";
-      const variant =
-        requested && targets.includes(requested)
-          ? requested
-          : targets[0] ?? allVariants[0] ?? "xiaoshan";
-      const states = computeSteps(kbRoot, variant);
-
-      // 未指定步骤：落到最靠后的未完成步骤
-      const wanted = route.step && isIntakeStep(route.step) ? route.step : defaultStep(states);
-      // 手输 URL 绕过权限：重定向回允许的步骤并提示
-      const verdict = canVisit(states, wanted);
-      if (!verdict.ok) {
-        res.writeHead(303, { location: `/intake/${verdict.fallback}?blocked=${encodeURIComponent(wanted)}` });
-        res.end();
-        return;
-      }
-      writeProgressFile(kbRoot, variant, wanted);
-      // v2：记用户访问位置（lastVisited），不动 subs；失败不影响页面
-      void touch(kbRoot, taskForVariant(kbRoot, variant), STEP_NO[wanted]).catch(() => {});
-      text(
-        res,
-        200,
-        intakeHtml({
-          localFonts,
-          step: wanted,
-          states,
-          variant,
-          variants: targets.length > 0 ? targets : [variant],
-          ...(currentWs?.name ? { workspaceName: currentWs.name } : {}),
-        }),
-        "text/html; charset=utf-8",
-      );
-      return;
+      return intakePage(res, kbRoot, url, { localFonts, ...intakeWorkspaceContext(kbRoot, workspacesEnv(kbRoot)) });
     }
     if (route.kind === "variant-sources") {
       return json(res, 200, { variant: route.variant, files: listSourceFiles(kbRoot, route.variant) });
     }
-    if (route.kind === "intake-plan") {
-      return json(res, 200, buildProposalPlan(kbRoot, route.variant));
-    }
+    if (route.kind === "intake-plan") return intakePlan(res, kbRoot, route.variant);
     if (route.kind === "proposal-body") {
       const body = readProposalBody(kbRoot, route.id);
       return body === undefined ? json(res, 404, { error: "no_body" }) : json(res, 200, { id: route.id, body });
@@ -947,19 +874,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     }
   }
   // 第 1 步上传：只落到 _inbox，不绑定玩法（绑定在判定基线之后）
-  if (ctx.url.pathname === "/api/intake/inbox") {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const rawName = String(req.headers["x-file-name"] ?? "");
-    try {
-      const saved = saveInboxDoc(ctx.kbRoot, { fileName: rawName ? decodeURIComponent(rawName) : "需求文档.md", bytes: Buffer.concat(chunks) });
-      // 新上传重置 draft：旧 1.2/1.3 判的是上一篇，作废。写失败不拦上传，响应里告知
-      const status = await recordUpload(ctx.kbRoot);
-      return json(res, 200, { ok: true, file: saved, ...(status.warning ? { statusWarning: status.warning } : {}) });
-    } catch (e) {
-      return json(res, 400, { error: "inbox_failed", message: (e as Error).message });
-    }
-  }
+  if (ctx.url.pathname === "/api/intake/inbox") return intakeInboxUpload(req, res, ctx.kbRoot);
   // 工作区 zip 导入（用户分享的整包 .zip）
   if (ctx.url.pathname === "/api/workspaces/import-zip") {
     const chunks: Buffer[] = [];
@@ -1008,9 +923,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
 
   // 需求分析第 5 步：查看提案计划
   const planMatch = /^\/api\/variant\/([^/]+)\/intake\/plan$/.exec(ctx.url.pathname);
-  if (planMatch) {
-    return json(res, 200, buildProposalPlan(ctx.kbRoot, decodeURIComponent(planMatch[1]!)));
-  }
+  if (planMatch) return intakePlan(res, ctx.kbRoot, decodeURIComponent(planMatch[1]!));
 
   // 需求分析第 5 步：编辑 ready 提案的正文（补骨架槽位）
   const bodyMatch = /^\/api\/proposals\/([A-Z]{2}-\d{3})\/body$/.exec(ctx.url.pathname);
@@ -1031,48 +944,18 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
 
   // 需求分析第 5 步：按确认结论生成提案（并把 not_applicable 等结论同步进覆盖矩阵）
   const genMatch = /^\/api\/variant\/([^/]+)\/intake\/generate$/.exec(ctx.url.pathname);
-  if (genMatch) {
-    const variant = decodeURIComponent(genMatch[1]!);
-    try {
-      const result = generateProposals(ctx.kbRoot, variant);
-      // 覆盖矩阵：不生成提案的处置（尤其 not_applicable）也要有账
-      const coverage = syncCoverageFromAnswers(ctx.kbRoot, variant);
-      return json(res, 200, { ok: true, ...result, coverage });
-    } catch (e) {
-      return json(res, 500, { error: "generate_failed", message: (e as Error).message });
-    }
-  }
+  if (genMatch) return intakeGenerate(res, ctx.kbRoot, decodeURIComponent(genMatch[1]!));
 
   // 需求分析第 3 步：记录一条问题回答
   const answerMatch = /^\/api\/variant\/([^/]+)\/intake\/answer$/.exec(ctx.url.pathname);
   if (answerMatch) {
-    let body: Record<string, unknown> = {};
+    let answerBody: Record<string, unknown> = {};
     try {
-      body = (await readBody(req)) as Record<string, unknown>;
+      answerBody = (await readBody(req)) as Record<string, unknown>;
     } catch (e) {
       return json(res, 400, { error: "bad_body", message: (e as Error).message });
     }
-    // change_id：显式传入优先；否则从最新提取产物推断（前端不需要知道 Change 号）
-    const earliest = readExtraction(ctx.kbRoot);
-    const changeId =
-      typeof body.change_id === "string" && /^CHG-\d{3}$/.test(body.change_id)
-        ? body.change_id
-        : earliest?.change_id ?? "CHG-001";
-    // 答案键：优先用需求 ID（重新提取后问题重排也不会错位）；
-    // 兼容旧前端传来的 index（退化成 idx:N）。
-    const key =
-      typeof body.key === "string" && body.key.trim()
-        ? body.key.trim().slice(0, 64)
-        : typeof body.index === "number" && body.index >= 0
-          ? `idx:${Math.floor(body.index)}`
-          : "";
-    if (!key) return json(res, 400, { error: "bad_key", message: "缺少 key 或 index" });
-    const answers = writeAnswer(ctx.kbRoot, changeId, key, {
-      choice: typeof body.choice === "string" ? body.choice.slice(0, 200) : "",
-      skipped: body.skipped === true,
-      answered_at: new Date().toISOString(),
-    });
-    return json(res, 200, { ok: true, answers });
+    return intakeAnswer(res, ctx.kbRoot, answerBody);
   }
 
   // 原子需求提取（需要真实模型，耗时较长）
@@ -1114,102 +997,25 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
   }
 
   // 删除 _inbox 里的一篇原文（第 1 步列表右侧垃圾桶）
-  if (ctx.url.pathname === "/api/intake/inbox/delete") {
-    const file = typeof body.file === "string" ? body.file : "";
-    if (!file) return json(res, 400, { error: "bad_file", message: "缺少 file" });
-    try {
-      removeInboxDoc(ctx.kbRoot, file);
-      return json(res, 200, { ok: true, file });
-    } catch (e) {
-      return json(res, 400, { error: "delete_failed", message: (e as Error).message });
-    }
-  }
+  if (ctx.url.pathname === "/api/intake/inbox/delete") return intakeInboxDelete(res, ctx.kbRoot, body);
   // 判定基线：模型只从候选里挑一个
-  if (ctx.url.pathname === "/api/intake/baseline/recommend") {
-    const file = typeof body.file === "string" ? body.file : "";
-    if (!file) return json(res, 400, { error: "bad_file", message: "请选择一篇原文" });
-    try {
-      const result = await recommendBaseline(ctx.kbRoot, { fileName: file, ...(typeof body.model === "string" && modelKeyPattern.test(body.model) ? { modelKey: body.model } : {}) });
-      // 1.2 结果落盘：刷新不重调模型。写失败不拦判定，但要在响应里告知
-      const saved = await recordRecommend(ctx.kbRoot, result, { status: result.recommended ? "done" : "failed", ...(result.recommended ? {} : { error: { message: (result.problems ?? []).join("；") || "模型没有给出可用基线" } }) });
-      return json(res, 200, { ...result, ...(saved.warning ? { statusWarning: saved.warning } : {}) });
-    } catch (e) {
-      return json(res, 400, { error: "baseline_failed", message: (e as Error).message });
-    }
-  }
+  if (ctx.url.pathname === "/api/intake/baseline/recommend") return intakeRecommend(res, ctx.kbRoot, body);
 
   // 1.3 名称自动保存（防抖由页面做）
-  if (ctx.url.pathname === "/api/intake/baseline/names") {
-    const workspaceName = typeof body.workspaceName === "string" ? body.workspaceName.trim().slice(0, 60) : "";
-    const gameSlug = typeof body.gameSlug === "string" ? body.gameSlug.trim().toLowerCase().slice(0, 20) : "";
-    const taskId = typeof body.task === "string" && body.task ? body.task : "draft";
-    const saved = await recordNames(ctx.kbRoot, workspaceName, gameSlug, taskId);
-    return json(res, saved.ok ? 200 : 500, { ok: saved.ok, ...(saved.warning ? { message: saved.warning } : {}) });
-  }
+  if (ctx.url.pathname === "/api/intake/baseline/names") return intakeNames(res, ctx.kbRoot, body);
 
   // 确认基线：建玩法骨架 + 移文档
   if (ctx.url.pathname === "/api/intake/baseline/confirm") {
-    const file = typeof body.file === "string" ? body.file : "";
-    const game = typeof body.game === "string" ? body.game : "";
-    const baseline = typeof body.baseline === "string" ? body.baseline : "";
-    if (!file || !game || !baseline) return json(res, 400, { error: "bad_body", message: "需要 file / game / baseline" });
-    const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
-    let result: ReturnType<typeof confirmBaseline>;
-    try {
-      result = confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline, ...(displayName ? { displayName } : {}) });
-      // 工作区名由第 1 步给定：先占位的「未命名玩法」在这里改成用户填的名字
-      if (displayName) renameWorkspace(workspacesEnv(ctx.kbRoot), ctx.kbRoot, displayName);
-    } catch (e) {
-      return json(res, 400, { error: "confirm_failed", message: (e as Error).message });
-    }
-    // 1.4 落盘：draft → variant 与 sourcePath 同一次写入。
-    // 产物已建、状态没写成：明确告诉用户「再点一次就行」——confirmBaseline 幂等，不要求重传原文（评审 P1-1）
-    try {
-      await recordConfirm(ctx.kbRoot, {
-        variant: result.variant,
-        sourcePath: result.sourcePath,
-        baseline: result.baseline.path,
-        ...(displayName ? { workspaceName: displayName } : {}),
-        ...(game ? { gameSlug: game } : {}),
-      });
-    } catch (e) {
-      return json(res, 500, {
-        error: "status_not_saved",
-        message: `玩法 ${result.variant} 已建好，但任务状态未保存：${(e as Error).message}。再点一次「确认」即可补齐，不用重新上传原文。`,
-      });
-    }
-    return json(res, 200, { ok: true, ...result, ...(displayName ? { workspaceName: displayName } : {}) });
+    return intakeConfirm(res, ctx.kbRoot, body, {
+      renameWorkspaceName: (root, name) => renameWorkspace(workspacesEnv(root), root, name),
+    });
   }
 
   // 从 xc-spec-clarify 拷 knowledge/ 与 skills 进工作区（缺依据时界面上的一键按钮）
-  if (ctx.url.pathname === "/api/intake/knowledge-import") {
-    try {
-      const source = process.env.RULE_STUDIO_CLARIFY_ROOT ?? process.env.XSPEC_PROJECT_ROOT ?? DEFAULT_CLARIFY_ROOT;
-      const result = importXspecAssets({ from: source, to: ctx.kbRoot });
-      console.log(`[intake] 已拷入口径资产：${result.copied.join("、") || "(已存在跳过)"}（${result.files} 文件）`);
-      return json(res, 200, { ok: true, ...result });
-    } catch (e) {
-      return json(res, 400, { error: "import_failed", message: (e as Error).message });
-    }
-  }
+  if (ctx.url.pathname === "/api/intake/knowledge-import") return intakeKnowledgeImport(res, ctx.kbRoot);
+
   // 新建玩法变体（需求分析第一步的「＋新建玩法」）
-  if (ctx.url.pathname === "/api/workspaces/variant") {
-    const name = typeof body.variant === "string" ? body.variant : "";
-    if (!name) return json(res, 400, { error: "bad_variant", message: "请提供玩法名" });
-    try {
-      const result = createVariantSkeleton(ctx.kbRoot, name);
-      return json(res, 200, {
-        ok: true,
-        variant: result.variant,
-        dir: result.dir,
-        base_version: result.base.version,
-        created: result.created,
-        message: result.created ? "已创建玩法骨架" : "该玩法已存在，未做改动",
-      });
-    } catch (e) {
-      return json(res, 400, { error: "create_variant_failed", message: (e as Error).message });
-    }
-  }
+  if (ctx.url.pathname === "/api/workspaces/variant") return intakeCreateVariant(res, ctx.kbRoot, body);
 
   // provider 配置与 onboarding：无 variant 概念，分流在 variant 校验前
   if (ctx.url.pathname === "/api/providers") return providersSave(res, ctx.kbRoot, body);

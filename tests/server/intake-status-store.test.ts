@@ -206,6 +206,18 @@ describe("锁：owner token", () => {
   });
 });
 
+describe("旧 intake.json 退休（评审 Batch 5.2）", () => {
+  it("v2 写成功后删掉旧文件；再读不会从旧文件迁移回来", async () => {
+    write(".rule-studio/intake.json", JSON.stringify({ version: 1, variant: "legacy", current_step: "confirm", updated_at: "t" }));
+    await setSub(kb, "draft", "1.1", { status: "done" });
+    expect(existsSync(join(kb, ".rule-studio/intake.json"))).toBe(false);
+    // 旧文件的变体不会借迁移复活
+    const file = readStatus(kb);
+    expect(file.tasks.legacy).toBeUndefined();
+    expect(file.tasks.draft!.subs["1.1"]!.status).toBe("done");
+  });
+});
+
 describe("原子写与清理", () => {
   it("writeJsonAtomic：覆盖已存在文件、旧文件转 .bak", () => {
     const p = join(kb, "a.json");

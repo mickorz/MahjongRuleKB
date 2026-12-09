@@ -1,14 +1,13 @@
 # Intake 后续批次待办（Batch 5.2–5.4）
 
 来源：`dev-docs/design/2026-12-02-Intake节点级拆分与后续批次评审意见.md` §3
-状态：未启动（Batch 5.1 已完成，见 `dev-docs/progress-result/2026-12-02-Intake任务状态Batch5.1-状态一致性修复执行报告.md`）
+状态：Batch 5.2 已完成（见 `dev-docs/progress-result/2026-12-02-Intake任务状态Batch5.2-统一路由与状态入口执行报告.md`）；5.3 / 5.4 未启动
 
-## Batch 5.2 统一路由与状态入口
+## Batch 5.2 统一路由与状态入口（已完成 2026-12-02）
 
-- [ ] `app.ts` 里的 Intake 路由收口到 `intake/routes.ts`（评审 §4.1 的规划），`app.ts` 只装配。
-- [ ] **两套导航状态合并**：现在页面访问同时写旧 `intake.json`（`registry#writeProgressFile`）与新状态的 `lastVisited`。
-      约定：旧文件只负责 v1→v2 迁移，不再作为导航源；`computeSteps` 的调用点逐个换成 `projectTask`。
-- [ ] 删掉 `registry#computeSteps` 后，`stepFact` 的判据与 `status/projection` 合并（避免第二套完成判据，P1-3 的衍生项）。
+- [x] `app.ts` 里的 Intake 路由收口到 `intake/routes.ts`，`app.ts` 只留 URL 表与装配。
+- [x] 两套导航状态合并：旧 `intake.json` 退休（只负责迁移，v2 写成功后删除），`stepStates` 改由投影生成。
+- [x] 删掉 `registry#computeSteps` / `stepFact` / `countProposals`，判据只剩 `status/projection` 一处。
 
 ## Batch 5.3 Extraction 节点化
 

@@ -2,7 +2,7 @@
 // 覆盖：只收 .md、5MB 上限、UTF-8 校验、不原地覆盖、重复内容拒绝、路径安全
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Server } from "node:http";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -138,13 +138,13 @@ describe("变体资料上传", () => {
 describe("第一步只上传：玩法与基线挪到判定基线页", () => {
   it("第 1 步没有玩法输入，给「判定基线」入口；上传落 _inbox", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const kb = join(tmpdir(), `kb-intake-page-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
       const html = intakeHtml({
         step: "upload",
-        states: computeSteps(kb, "xiaoshan"),
+        states: stepStates(kb, "xiaoshan"),
         variant: "xiaoshan",
         variants: ["hangzhou", "xiaoshan"],
       });
@@ -166,11 +166,11 @@ describe("第一步只上传：玩法与基线挪到判定基线页", () => {
 describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整页失效）", () => {
   it("第 1 步页面里的 <script> 能通过语法检查", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const kb = join(tmpdir(), `kb-intake-js-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
-      const html = intakeHtml({ step: "upload", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      const html = intakeHtml({ step: "upload", states: stepStates(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
       const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
       expect(scripts.length).toBeGreaterThan(0);
       for (const code of scripts) {
@@ -186,11 +186,11 @@ describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整
 describe("第 2 步进入页面自动分析（不用手点）", () => {
   it("有 runAnalyze 具名函数 + autoRan 闸；已有结果不重跑；按钮文案「重新分析」", async () => {
     const { intakeHtml } = await import("../../apps/web/src/intake/index.ts");
-    const { computeSteps } = await import("../../apps/web/src/intake/registry.ts");
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
     const kb = join(tmpdir(), `kb-intake-auto2-${process.pid}-${Date.now()}`);
     mkdirSync(kb, { recursive: true });
     try {
-      const html = intakeHtml({ step: "analyze", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
+      const html = intakeHtml({ step: "analyze", states: stepStates(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
       expect(html).toContain("var runAnalyze = async function () {");
       expect(html).toContain('el("analyze").addEventListener("click", runAnalyze);');
       expect(html).toContain("var autoRan = false;");
@@ -201,5 +201,69 @@ describe("第 2 步进入页面自动分析（不用手点）", () => {
     } finally {
       rmSync(kb, { recursive: true, force: true });
     }
+  });
+});
+
+describe("五步状态：判据只有 status 投影一处（Batch 5.2）", () => {
+  let kb: string;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    kb = join(tmpdir(), `kb-steps-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    mkdirSync(join(kb, "documents/xiaoshan"), { recursive: true });
+    server = createWorkbenchServer({ kbRoot: kb });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    rmSync(kb, { recursive: true, force: true });
+  });
+
+  it("空工作区：第 1 步 current，其余 locked 且给原因", async () => {
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
+    const states = stepStates(kb, "xiaoshan");
+    expect(states.map((s) => s.kind)).toEqual(["current", "locked", "locked", "locked", "locked"]);
+    expect(states[1]!.visitable).toBe(false);
+    expect(states[1]!.reason).toBe("先完成「导入资料」");
+  });
+
+  it("1.4 确认 + extraction 落盘：1/2 步 done，第 3 步 current，后面仍锁", async () => {
+    const { stepStates } = await import("../../apps/web/src/intake/steps.ts");
+    const { setSub } = await import("../../apps/web/src/intake/status/store.ts");
+    const write = (rel: string, text: string): void => {
+      const file = join(kb, rel);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, text, "utf8");
+    };
+    write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
+    write("rulebook/sources/qujing/a.md", "# x\n");
+    write(
+      ".rule-studio/changes/active/CHG-001/extraction/extraction.json",
+      JSON.stringify({ batch: { target_variant: "qujing", requirements: [] }, questions: [{ requirement_ids: ["R0"] }, { requirement_ids: ["R1"] }] }),
+    );
+    await setSub(kb, "qujing", "1.4", { renameTo: "qujing", variant: "qujing", sourcePath: "rulebook/sources/qujing/a.md", changeId: "CHG-001" });
+    for (const k of ["1.2", "1.3"] as const) await setSub(kb, "qujing", k, { status: "done" });
+
+    const states = stepStates(kb, "qujing");
+    expect(states.map((s) => s.kind)).toEqual(["done", "done", "current", "locked", "locked"]);
+    expect(states[3]!.reason).toBe("先完成「确认问题」");
+  });
+
+  it("手输未解锁步骤 → 303 回最近可访问步骤并带 blocked", async () => {
+    const res = await fetch(`${base}/intake/proposals`, { redirect: "manual" });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/intake/upload?blocked=proposals");
+  });
+
+  it("打开页面不再写旧 intake.json（旧文件只留给迁移读）", async () => {
+    const res = await fetch(`${base}/intake/upload`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("导入资料");
+    expect(existsSync(join(kb, ".rule-studio/intake.json"))).toBe(false);
+    expect(existsSync(join(kb, ".rule-studio/task-status.json"))).toBe(true); // v2 记了 lastVisited
   });
 });

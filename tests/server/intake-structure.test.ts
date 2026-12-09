@@ -96,6 +96,26 @@ describe("intake/ 目录结构", () => {
     }
   });
 
+  it("intake 路由集中在 intake/routes.ts，app.ts 只留 URL 表与装配", () => {
+    const app = readFileSync(join(process.cwd(), "apps/web/src/app.ts"), "utf8");
+    expect(existsSync(join(ROOT, "routes.ts"))).toBe(true);
+    // 装配点：每条路由一行调用，不再把业务写在 app.ts
+    for (const fn of ["intakePage", "intakeStatus", "intakeInboxUpload", "intakeRecommend", "intakeConfirm", "intakeAnswer", "intakeGenerate"]) {
+      expect(app, fn).toContain(`${fn}(`);
+    }
+    // 业务实现不再出现在 app.ts
+    for (const gone of ["buildProposalPlan(", "generateProposals(", "recordConfirm(", "saveInboxDoc(", "confirmBaseline(", "writeAnswer(", "syncCoverageFromAnswers("]) {
+      expect(app, gone).not.toContain(gone);
+    }
+  });
+
+  it("旧 intake.json 不再被写：只有 migration 读它", () => {
+    const files = [join(ROOT, "registry.ts"), join(ROOT, "routes.ts"), join(process.cwd(), "apps/web/src/app.ts")];
+    for (const f of files) {
+      expect(readFileSync(f, "utf8"), f).not.toContain("writeProgressFile");
+    }
+  });
+
   it("status/ 六个模块齐全：schema / migration / store / projection / navigation / writers", () => {
     for (const m of ["schema", "migration", "store", "projection", "navigation", "writers", "index"]) {
       expect(existsSync(join(ROOT, "status", `${m}.ts`)), m).toBe(true);
