@@ -49,3 +49,6 @@ apps/desktop/dist-bun/
 
 # 桌面端打包产物（Bun 单文件 / Electron 安装包），统一出到仓库根 build/
 build/
+
+# 开发期参考用的软链（指向 E:\WorkProjects\pi-agentic-workflow）：两个仓库各自负责自己的源码
+packages/@pi-agentic-workflow/
