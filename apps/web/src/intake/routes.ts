@@ -31,6 +31,7 @@ import { confirmBaseline } from "./step-1-upload/4-confirm-baseline/index.ts";
 import { writeAnswer } from "./step-3-confirm/1-answer/index.ts";
 import { syncCoverageFromAnswers } from "./step-3-confirm/1-answer/coverage.ts";
 import { buildProposalPlan } from "./step-5-proposals/1-plan/index.ts";
+import { readProposalBody, updateProposalBody } from "./step-5-proposals/3-edit-body/index.ts";
 import { generateProposals } from "./step-5-proposals/2-generate/index.ts";
 
 /** 模型键 modelKey（provider/model）：与其它模型入口同一形状 */
@@ -447,4 +448,23 @@ export async function intakeExtract(res: ServerResponse, kbRoot: string, variant
     if (/模型不可用/.test(message)) return json(res, 503, { error: "assistant_unavailable", message });
     json(res, 500, { error: "extract_failed", message: message.slice(0, 300) });
   }
+}
+
+/* ---------------- 写：5.3 补槽位（HTTP 适配） ---------------- */
+
+/** GET /api/proposals/:id/body：给编辑器预填 */
+export function proposalBodyGet(res: ServerResponse, kbRoot: string, id: string): void {
+  const body = readProposalBody(kbRoot, id);
+  if (body === undefined) return json(res, 404, { error: "no_body" });
+  json(res, 200, { id, body });
+}
+
+/** POST /api/proposals/:id/body：写回正文 */
+export function proposalBodyUpdate(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
+  const text = typeof body.body === "string" ? body.body : "";
+  const result = updateProposalBody(kbRoot, id, text);
+  if (!result.ok) {
+    return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
+  }
+  json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
 }

@@ -29,8 +29,8 @@ import {
   writeProposalAtomic,
   type StoredProposal,
 } from "./proposals-store.ts";
-import { proposalApprove } from "./intake/step-5-proposals/4-approve/index.ts";
-import { proposalApply } from "./intake/step-5-proposals/5-apply/index.ts";
+import { approveProposal } from "./intake/step-5-proposals/4-approve/index.ts";
+import { applyProposal } from "./intake/step-5-proposals/5-apply/index.ts";
 
 export type { StoredProposal, ProposalSummary } from "./proposals-store.ts";
 export { readProposal, nextProposalId, readBaseBinding, proposalPath } from "./proposals-store.ts";
@@ -58,10 +58,39 @@ export function handleProposals(res: ServerResponse, ctx: ProposalRequestContext
     case "create":
       return createProposal(res, ctx.kbRoot, body);
     case "approve":
-      return proposalApprove(res, ctx.kbRoot, ctx.proposalId!, body);
+      return approveHttp(res, ctx.kbRoot, ctx.proposalId!, body);
     case "apply":
-      return proposalApply(res, ctx.kbRoot, ctx.proposalId!);
+      return applyHttp(res, ctx.kbRoot, ctx.proposalId!);
   }
+}
+
+/* ---------------- 5.4 / 5.5 的 HTTP 适配（业务在 intake 节点里，纯函数） ---------------- */
+
+function approveHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
+  const result = approveProposal(kbRoot, id, typeof body.approved_by === "string" ? body.approved_by : undefined);
+  if (!result.ok) {
+    return json(res, result.httpStatus, {
+      error: result.error,
+      proposal_id: result.proposalId,
+      ...(result.proposalStatus ? { status: result.proposalStatus } : {}),
+      ...(result.hint ? { hint: result.hint } : {}),
+    });
+  }
+  json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
+}
+
+function applyHttp(res: ServerResponse, kbRoot: string, id: string): void {
+  const result = applyProposal(kbRoot, id);
+  if (!result.ok) {
+    return json(res, result.httpStatus, {
+      error: result.error,
+      ...(result.error === "proposal_not_found" ? { proposal_id: result.proposalId } : {}),
+      ...(result.proposalStatus ? { status: result.proposalStatus } : {}),
+      ...(result.message ? { message: result.message } : {}),
+      ...(result.hint ? { hint: result.hint } : {}),
+    });
+  }
+  json(res, 200, { ok: true, result: result.result, proposal: { ...result.proposal, input: undefined } });
 }
 
 /**

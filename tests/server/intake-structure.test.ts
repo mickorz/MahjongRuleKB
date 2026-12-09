@@ -165,6 +165,21 @@ describe("intake/ 目录结构", () => {
     }
   });
 
+  it("第一阶段：节点不碰 HTTP（ServerResponse / node:http 只允许出现在 routes.ts）", () => {
+    const offenders: string[] = [];
+    for (const rel of tsFiles(ROOT)) {
+      if (rel === "routes.ts") continue;
+      const src = readFileSync(join(ROOT, rel), "utf8");
+      if (src.includes("ServerResponse") || src.includes('from "node:http"')) offenders.push(rel);
+    }
+    expect(offenders).toEqual([]);
+    // 5.3 / 5.4 / 5.5 导出的是纯业务函数，返回结果对象而不是写响应
+    const approve = readFileSync(join(ROOT, "step-5-proposals/4-approve/index.ts"), "utf8");
+    expect(approve).toContain("export function approveProposal(");
+    const apply = readFileSync(join(ROOT, "step-5-proposals/5-apply/index.ts"), "utf8");
+    expect(apply).toContain("export function applyProposal(");
+  });
+
   it("status/ 六个模块齐全：schema / migration / store / projection / navigation / writers", () => {
     for (const m of ["schema", "migration", "store", "projection", "navigation", "writers", "index"]) {
       expect(existsSync(join(ROOT, "status", `${m}.ts`)), m).toBe(true);

@@ -1,12 +1,11 @@
 // 5.3 补槽位：改 ready 提案的正文（骨架卡的人补内容）
 //
+// 纯业务函数：只收数据、只返结果，HTTP 适配在 intake/routes.ts（proposalBodyUpdate / proposalBodyGet）。
+//
 // 边界：
 // - 只允许 ready（approved/applied 的正文不能再改，否则与已批准内容不符）
 // - 只允许 rule 类型且有 content 的（inherit 没有正文）
 // - 目标文件还没写入，所以不动 target_sha256（那是「提案创建时目标文件的状态」）
-import type { ServerResponse } from "node:http";
-
-import { json } from "../../../http-response.ts";
 import { readProposal, writeProposalAtomic, type StoredProposal } from "../../../proposals-store.ts";
 
 export const STATUS_KEY = "5.3" as const;
@@ -45,21 +44,4 @@ export function readProposalBody(kbRoot: string, id: string): string | undefined
   if (!proposal || proposal.proposal_type !== "rule") return undefined;
   const input = proposal.input as { content?: { body?: string } };
   return input.content?.body;
-}
-
-/** POST /api/proposals/:id/body：写回正文 */
-export function proposalBodyUpdate(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): void {
-  const text = typeof body.body === "string" ? body.body : "";
-  const result = updateProposalBody(kbRoot, id, text);
-  if (!result.ok) {
-    return json(res, result.status, { error: result.error, ...(result.message ? { message: result.message } : {}) });
-  }
-  json(res, 200, { ok: true, proposal: { ...result.proposal, input: undefined } });
-}
-
-/** GET /api/proposals/:id/body：给编辑器预填 */
-export function proposalBodyGet(res: ServerResponse, kbRoot: string, id: string): void {
-  const body = readProposalBody(kbRoot, id);
-  if (body === undefined) return json(res, 404, { error: "no_body" });
-  json(res, 200, { id, body });
 }

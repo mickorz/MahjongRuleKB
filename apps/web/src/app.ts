@@ -104,7 +104,7 @@ import {
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
 import { readAnswers } from "./intake/step-3-confirm/1-answer/index.ts";
-import { proposalBodyGet, proposalBodyUpdate } from "./intake/step-5-proposals/3-edit-body/index.ts";
+import { proposalBodyGet, proposalBodyUpdate } from "./intake/routes.ts";
 import { createVariantSkeleton } from "./variant-create.ts";
 import { snapshotsHtml } from "./snapshots.ts";
 import { createSnapshot, diffAgainstCurrent, listSnapshots, readSnapshot, restoreSnapshot } from "../../cli/src/snapshot-store.ts";
