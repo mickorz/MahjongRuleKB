@@ -612,6 +612,21 @@ describe("工作区卡片：用 key 而不是绝对路径，点卡片直接进�
     expect(html).not.toContain("data-dir");
     expect(html).toContain("data-key");
     expect(html).toContain('role="link"');
-    expect(html).toContain('location.href = "/workbench"');
+    // 跳转目标由服务端 entry 决定（intake 没走完回 intake），页面不再硬编码 /workbench
+    expect(html).toContain("location.href = url;");
+  });
+});
+
+describe("工作区卡片入口：intake 没走完回 intake", () => {
+  it("接口给每个工作区带 entry；卡片按 entry 跳转并显示原因", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const html = workspacesHtml();
+    expect(html).toContain("w.entry && w.entry.url");
+    expect(html).toContain('location.href = url;');
+    expect(html).toContain("继续需求分析");
+    expect(html).toContain("intakeStatusLabel");
+    // 不再一律跳 /workbench（只在 entry 缺失时兜底）
+    expect(html).not.toContain('location.href = "/workbench"; return;');
+    expect(html).toContain('|| "/workbench";');
   });
 });

@@ -88,8 +88,8 @@ export function intakeHtml(options: IntakePageOptions): string {
         <div id="baseline-assets"></div>
         <div id="baseline-options"></div>
         <div class="row" style="margin-top:10px">
-          <button class="btn gold" id="baseline-run" type="button">让模型判定</button>
-          <span class="muted" id="baseline-hint">候选由代码从 knowledge/ 给出，模型只在候选里挑一个</span>
+          <button class="btn gold" id="baseline-run" type="button">重新判定</button>
+          <span class="muted" id="baseline-hint">进入页面自动判定；换原文后可点「重新判定」</span>
         </div>
         <div id="baseline-result"></div>
         <div class="row" style="margin-top:12px">

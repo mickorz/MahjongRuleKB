@@ -187,6 +187,26 @@ node apps/cli/src/import-xspec.ts --to <工作区> --from E:\WorkProjects\xc-spe
 同步：`.gitignore` 去掉 9 条 dev-examples 规则；`tsconfig.json` 不再 exclude；`vitest.config` 注释；`CLAUDE.md` 沙盒章节改为 dev-tools 包规范（含「不再接受一次性 patch 脚本」）；`AGENTS.md` 包表补 workspace-core / document-parser / skill-runtime / xspec-assets / dev-tools。
 测试：`tests/packages/dev-tools.test.ts`（8 条：migrate 真实重写与 dry、serve 防逃逸、detectType、isMain、包结构、守卫写法不回流）。
 
+## 三之十一、工作区卡片入口与第 1 步自动判定（2026-12-02 追加）
+
+**问题 1**：点工作区卡片一律跳 `/workbench`，但 intake 还没走完的工作区也被带进了工作台，跳过了剩余步骤。
+**根因**：卡片的「● 当前」只表示「被选中」，不表示「intake 完成」；跳转目标写死。
+**修法**：`apps/web/src/workspace-entry.ts` 新增 `workspaceEntry(kbRoot, variants)`，`/api/workspaces` 给每个工作区带 `entry`：
+
+| 判定（先命中） | 去哪 |
+| --- | --- |
+| `_inbox/` 有待判定原文 | `/intake/upload` |
+| 没有任何非基座玩法（没确认过基线） | `/intake/upload` |
+| 五步向导最后一步（提案）未完成 | `/intake/upload?v=<玩法>`（stepper 自己显示哪步可点） |
+| 全部完成 | `/workbench` |
+
+卡片按 `w.entry.url` 跳转，title 与正文显示原因（「需求分析：有原文待判定基线」等），点之前就知道会回到哪。磁盘异常一律按回 intake 处理。
+
+**问题 2**：第 1 步要手动点「让模型判定」。
+**修法**：`intake-baseline-client.ts` 在 `loadInbox()` 完成后，若 inbox 有原文且尚无结果就自动 `startRecommend()`；`autoRan` 闸保证只自动跑一次（避免重渲染/换原文时反复调模型烧钱），按钮改名「重新判定」留作手动入口。
+
+测试：`tests/server/workspace-entry.test.ts`（5 条）、`intake-baseline.test.ts` 自动判定闸、`workspaces.test.ts` 卡片按 entry 跳转。
+
 ## 四、测试索引
 
 | 范围 | 文件 |

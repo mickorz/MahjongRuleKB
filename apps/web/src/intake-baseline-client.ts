@@ -106,7 +106,14 @@ export const BASELINE_CLIENT_JS = `
     .then(renderOptions)
     .catch(function () { renderOptions(null); });
 
-  loadInbox();
+  // 进入页面自动判定：inbox 加载完、有原文、还没结果就跑一次。
+  // 只自动跑这一次：失败/换原文后由用户点「让模型判定」，不在后台反复调模型烧钱。
+  var autoRan = false;
+  loadInbox().then(function () {
+    if (autoRan || inbox.length === 0 || recommendedPath) return;
+    autoRan = true;
+    startRecommend();
+  });
 
   var runBtn = el('baseline-run');
   if (runBtn) runBtn.addEventListener('click', function () {

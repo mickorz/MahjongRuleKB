@@ -205,6 +205,7 @@ import { fallbackProviderConfig, loadProvidersConfig } from "../../../packages/s
 import { defaultModelKey, listProviderModels, providersFileInputSchema } from "../../../packages/studio-runtime/src/generate/providers.ts";
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { createSkillProvider } from "./skills/provider.ts";
+import { workspaceEntry } from "./workspace-entry.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
 import { WORKSPACE_META } from "../../../packages/compiler/src/paths.ts";
 import { createRunRecorder, isRunId, listRuns, newRunId, readRun, readRunEventsAfter } from "./skill-events.ts";
@@ -716,7 +717,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       // current 只在真有工作区时给路径：删光工作区后应为 null（避免显示成服务启动的 fallback 根）
       const list = listWorkspaces(workspacesEnv(kbRoot));
       const currentEntry = list.find((entry) => entry.current);
-      return json(res, 200, { current: currentEntry ? currentEntry.dir : null, workspaces: list });
+      // 每个工作区带上「点卡片该去哪」：intake 没走完的回 intake，走完的进工作台
+      const withEntry = list.map((entry) => ({ ...entry, entry: workspaceEntry(entry.dir, entry.variants) }));
+      return json(res, 200, { current: currentEntry ? currentEntry.dir : null, workspaces: withEntry });
     }
     if (route.kind === "workspaces-export") {
       const dir = url.searchParams.get("dir") ?? kbRoot;

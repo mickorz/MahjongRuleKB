@@ -249,3 +249,27 @@ describe("删除原文用页面内对话框（与工作区页同款）", () => {
     }
   });
 });
+
+describe("进入第 1 步自动判定基线（不用手点）", () => {
+  it("inbox 加载完有原文且没结果就自动跑一次；只跑一次", async () => {
+    const { BASELINE_CLIENT_JS } = await import("../../apps/web/src/intake-baseline-client.ts");
+    // 自动触发：loadInbox().then 里调 startRecommend
+    expect(BASELINE_CLIENT_JS).toContain("loadInbox().then(function () {");
+    expect(BASELINE_CLIENT_JS).toMatch(/autoRan = true;\s*startRecommend\(\);/);
+    // 三道闸：已跑过 / inbox 为空 / 已有结果 → 不重复调模型
+    expect(BASELINE_CLIENT_JS).toContain("if (autoRan || inbox.length === 0 || recommendedPath) return;");
+    // 按钮仍在，文案改成「重新判定」
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const tmp = join(tmpdir(), `kb-intake-auto-${process.pid}-${Date.now()}`);
+    mkdirSync(tmp, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "upload", states: computeSteps(tmp, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou"] });
+      expect(html).toContain("重新判定");
+      expect(html).toContain("进入页面自动判定");
+      expect(html).not.toContain("让模型判定");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

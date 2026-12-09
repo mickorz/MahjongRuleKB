@@ -240,6 +240,13 @@ ${fontLink}
     return (sameYear ? md : d.getFullYear() + "-" + md) + " " + hm;
   };
 
+  // intake 没走完的原因（与卡片一起显示，让人点之前就知道会回到哪）
+  var intakeStatusLabel = function (reason) {
+    if (reason === "inbox") return "需求分析：有原文待判定基线";
+    if (reason === "no-variant") return "需求分析：还没确认基线";
+    return "需求分析：尚未完成";
+  };
+
   var cardHtml = function (w, i) {
     var coverName = w.name || w.key;
     var managedBadge = w.managed ? "" : '<span class="badge">外部</span>';
@@ -249,7 +256,9 @@ ${fontLink}
     var actions = w.managed
       ? '<button data-act="delete" data-key="' + w.key + '"' + currentAttr + '>删除</button>'
       : '<button data-act="unregister" data-key="' + w.key + '"' + currentAttr + '>解除登记</button>';
-    return '<div class="ws-card" tabindex="0" role="link" data-key="' + w.key + '" title="进入这个工作区的工作台">' +
+    // 卡片标题说实话：intake 没走完显示「继续需求分析」，走完才是「进入工作台」
+    var inIntake = w.entry && w.entry.kind === "intake";
+    return '<div class="ws-card" tabindex="0" role="link" data-key="' + w.key + '" title="' + (inIntake ? "继续需求分析" : "进入工作台") + '">' +
       '<div class="ws-cover ' + tint(i) + '">' +
         (w.current ? '<span class="cover-current">● 当前</span>' : "") +
         '<span class="cover-name">' + coverName + "</span>" +
@@ -259,6 +268,7 @@ ${fontLink}
       '<div class="ws-card-body">' +
         (managedBadge ? '<div class="badges">' + managedBadge + "</div>" : "") +
         '<div class="dir">' + (w.updatedAt ? "最近更新 " + fmtTime(w.updatedAt) : "还没有内容") + "</div>" +
+        (inIntake ? '<div class="dir" style="color:#8C6C22;margin-top:2px">' + intakeStatusLabel(w.entry.reason) + "</div>" : "") +
       "</div>" +
     "</div>";
   };
@@ -364,12 +374,13 @@ document.getElementById("set-save").addEventListener("click", function () {
       sub.textContent = list.length + " 个工作区" + (current ? " · 当前：" + current.name : "");
       // 卡片事件
       var openWorkspace = function (key, name) {
-        // 点卡片 = 进这个工作区的工作台；已经是当前库就不用再切
+        // 点卡片 = 回到这个工作区该在的地方：intake 没走完回 intake，走完才进工作台
         var w = list.filter(function (x) { return x.key === key; })[0];
-        if (w && w.current) { location.href = "/workbench"; return; }
+        var url = (w && w.entry && w.entry.url) || "/workbench";
+        if (w && w.current) { location.href = url; return; }
         toast("正在进入「" + (name || "工作区") + "」…");
-        act("/api/workspaces/switch", { key: key }, "已切换到工作区").then(function (ok) {
-          if (ok) setTimeout(function () { location.href = "/workbench"; }, 400);
+        act("/api/workspaces/switch", { key: key }).then(function (ok) {
+          if (ok) setTimeout(function () { location.href = url; }, 400);
         });
       };
       // 按钮：导出 / 删除 / 解除登记（都用 key，不暴露绝对路径）
