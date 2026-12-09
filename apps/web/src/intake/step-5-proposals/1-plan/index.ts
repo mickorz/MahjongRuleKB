@@ -2,7 +2,7 @@
 //
 // 界面先展示计划让人过一眼，再点「生成提案」。
 // 决策映射在 shared/decision.ts：3.1 的覆盖矩阵同步要用同一张表。
-import { readExtraction } from "../../../extraction-runner.ts";
+import { readExtraction } from "../../shared/extraction.ts";
 import { answerKeyOf, readAnswers, type IntakeAnswers } from "../../shared/answers.ts";
 import { actionOfChoice, intentToAction, type DecisionAction } from "../../shared/decision.ts";
 import { matchScore } from "../../shared/match.ts";

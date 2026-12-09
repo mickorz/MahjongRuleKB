@@ -7,7 +7,7 @@
 //   projection  从业务产物推导 12 节点完成态并与记录合并；聚合五步、摘要
 //   navigation  lastVisited（用户看的）与 resume（系统建议的）分离
 //
-// 不动 intake.ts / app.ts / extraction-runner：本批只提供读取与写入能力，接线是 Batch 2。
+// 不动页面与路由：本批只提供读取与写入能力，接线是 Batch 2。
 export * from "./schema.ts";
 export * from "./migration.ts";
 export * from "./store.ts";

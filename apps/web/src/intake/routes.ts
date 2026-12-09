@@ -6,7 +6,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { json, text } from "../http-response.ts";
-import { readExtraction } from "../extraction-runner.ts";
+import { readExtraction } from "./shared/extraction.ts";
+import { idPrefixOf, runExtraction } from "./step-2-analyze/index.ts";
+import type { ExtractionProgressEvent } from "./step-2-analyze/events.ts";
+import { makeExtractionStatusSink } from "./status/writers.ts";
+import { listSourceFiles } from "./shared/source.ts";
 import { createVariantSkeleton } from "../variant-create.ts";
 import { listWorkspaces } from "../workspaces-store.ts";
 import { importXspecAssets } from "../../../cli/src/xspec-assets.ts";
@@ -289,4 +293,158 @@ export function intakeGenerate(res: ServerResponse, kbRoot: string, variant: str
 export function intakeWorkspaceContext(kbRoot: string, env: Parameters<typeof listWorkspaces>[0]): { variants: string[]; workspaceName?: string } {
   const current = listWorkspaces(env).find((w) => w.current);
   return { variants: current?.variants ?? [], ...(current?.name ? { workspaceName: current.name } : {}) };
+}
+
+/* ---------------- 写：2.2 提取（HTTP 传输，不含编排） ---------------- */
+
+/** 变体名：与 URL 表同一形状 */
+const VARIANT = /^[a-z][a-z0-9-]*$/;
+
+const CHANGE_ID = /^CHG-\d{3}$/;
+const SOURCE_RECORD = /^SRC-\d{6}$/;
+
+interface ExtractParams {
+  sourcePath: string;
+  changeId: string;
+  sourceRecordId: string;
+  model?: string;
+  maxChunks?: number;
+}
+
+function parseExtractParams(kbRoot: string, variant: string, body: Record<string, unknown>, maxChunkCap: number): ExtractParams | undefined {
+  const sources = listSourceFiles(kbRoot, variant);
+  if (sources.length === 0) return undefined;
+  return {
+    sourcePath: typeof body.source_path === "string" ? body.source_path : sources[0]!.path,
+    changeId: typeof body.change_id === "string" && CHANGE_ID.test(body.change_id) ? body.change_id : "CHG-001",
+    sourceRecordId:
+      typeof body.source_record_id === "string" && SOURCE_RECORD.test(body.source_record_id) ? body.source_record_id : "SRC-000001",
+    ...(typeof body.model === "string" && MODEL_KEY.test(body.model) ? { model: body.model } : {}),
+    ...(typeof body.max_chunks === "number" && body.max_chunks > 0 ? { maxChunks: Math.min(body.max_chunks, maxChunkCap) } : {}),
+  };
+}
+
+/**
+ * POST /api/variant/:variant/extract/stream：SSE 版提取
+ *
+ * 事件：start / chunk_start / chunk_done / chunk_error / assembling / done / error
+ * 为什么单独一个端点：提取要跑 20-60 秒，阻塞请求期间用户只能看到一句话，
+ * 不知道卡在哪一段、有没有报错。
+ */
+export async function intakeExtractStream(res: ServerResponse, kbRoot: string, variant: string, body: Record<string, unknown>): Promise<void> {
+  if (!VARIANT.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const send = (payload: unknown): void => {
+    res.write(`data: ${JSON.stringify(payload)}
+
+`);
+  };
+
+  const params = parseExtractParams(kbRoot, variant, body, 40);
+  if (!params) {
+    send({ type: "error", message: `变体 ${variant} 下没有已登记的源文件，请先导入` });
+    res.end();
+    return;
+  }
+
+  let sink: ReturnType<typeof makeExtractionStatusSink> | undefined;
+  try {
+    // 2.2 进度落盘：每个 chunk 事件写一次（约 22 次/篇，单次 1–2ms），刷新后能看到跑到第几段。
+    // 写失败只打日志：提取产物才是事实源，不能因状态写盘拖垮分析。
+    const runId = `run-${Date.now().toString(36)}`;
+    const statusSink = makeExtractionStatusSink(kbRoot, variant, runId);
+    sink = statusSink;
+    const result = await runExtraction({
+      kbRoot,
+      variant,
+      changeId: params.changeId,
+      sourceRecordId: params.sourceRecordId,
+      sourcePath: params.sourcePath,
+      idPrefix: idPrefixOf(variant),
+      ...(params.model ? { model: params.model } : {}),
+      ...(params.maxChunks ? { maxChunks: params.maxChunks } : {}),
+      onProgress: (event: ExtractionProgressEvent) => {
+        statusSink(event).catch((e: Error) => console.error(`[intake] 状态写盘失败（不影响分析）：${e.message}`));
+        send(event);
+      },
+    });
+    // done 事件已由 runExtraction 发出，这里补一个汇总方便前端收口
+    send({
+      type: "result",
+      ok: true,
+      model: result.model,
+      change_id: params.changeId,
+      requirements: result.batch.requirements.length,
+      questions: result.questions.length,
+      rejected: result.rejected.length,
+      chunks: { processed: result.chunksProcessed, total: result.chunksTotal },
+      saved_to: result.savedTo,
+    });
+  } catch (err) {
+    const message = (err as Error).message;
+    send({ type: "error", message: message.slice(0, 300) });
+    // 2.2 也要落成 failed 并清掉 activeRun，否则页面永远停在「运行中」（评审 P1-2）。
+    // 等队列写完再结束响应，不然进程一退出就丢这次写。
+    if (sink) {
+      try {
+        await sink({ type: "error", message });
+      } catch (e) {
+        console.error(`[intake] 失败状态未落盘（不影响已保存的产物）：${(e as Error).message}`);
+      }
+    }
+  } finally {
+    res.end();
+  }
+}
+
+/**
+ * POST /api/variant/:variant/extract
+ * body: { change_id?, source_record_id?, source_path?, model?, max_chunks? }
+ *
+ * 需要真实模型，可能耗时数十秒。失败原因分三类返回：
+ * - 无源文件 → 400
+ * - 模型不可用 → 503
+ * - 模型返回无法解析 → 200 但 batch.requirements 为空（附 rawLengths 便于排查）
+ */
+export async function intakeExtract(res: ServerResponse, kbRoot: string, variant: string, body: Record<string, unknown>): Promise<void> {
+  if (!VARIANT.test(variant)) return json(res, 400, { error: "bad_variant" });
+
+  const params = parseExtractParams(kbRoot, variant, body, 20);
+  if (!params) {
+    return json(res, 400, { error: "no_source", message: "变体 " + variant + " 下没有已登记的源文件，请先导入" });
+  }
+  try {
+    const result = await runExtraction({
+      kbRoot,
+      variant,
+      changeId: params.changeId,
+      sourceRecordId: params.sourceRecordId,
+      sourcePath: params.sourcePath,
+      idPrefix: idPrefixOf(variant),
+      ...(params.model ? { model: params.model } : {}),
+      ...(params.maxChunks ? { maxChunks: params.maxChunks } : {}),
+    });
+    json(res, 200, {
+      ok: true,
+      model: result.model,
+      change_id: params.changeId,
+      chunks: { processed: result.chunksProcessed, total: result.chunksTotal },
+      requirements: result.batch.requirements.length,
+      questions: result.questions.length,
+      rejected: result.rejected.length,
+      suspected_duplicates: result.suspectedDuplicates.length,
+      saved_to: result.savedTo,
+      raw_lengths: result.rawLengths,
+    });
+  } catch (err) {
+    const message = (err as Error).message;
+    if (/模型不可用/.test(message)) return json(res, 503, { error: "assistant_unavailable", message });
+    json(res, 500, { error: "extract_failed", message: message.slice(0, 300) });
+  }
 }

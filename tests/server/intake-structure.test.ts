@@ -116,6 +116,35 @@ describe("intake/ 目录结构", () => {
     }
   });
 
+  it("第 2 步三个节点独立：2.1 切块 / 2.2 调模型 / 2.3 装配落盘；旧 extraction-runner 已删", () => {
+    const nodes = ["1-chunk-source", "2-extract-chunks", "3-assemble-extraction"];
+    for (const n of nodes) expect(existsSync(join(ROOT, "step-2-analyze", n, "index.ts")), n).toBe(true);
+    expect(existsSync(join(ROOT, "step-2-analyze", "index.ts")), "编排").toBe(true);
+    expect(existsSync(join(ROOT, "step-2-analyze", "events.ts")), "事件契约").toBe(true);
+    expect(existsSync(join(process.cwd(), "apps/web/src/extraction-runner.ts"))).toBe(false);
+
+    // 传输不进节点：HTTP/SSE 只在 routes.ts
+    for (const n of nodes) {
+      const src = readFileSync(join(ROOT, "step-2-analyze", n, "index.ts"), "utf8");
+      expect(src, n).not.toContain("node:http");
+      expect(src, n).not.toContain("text/event-stream");
+      expect(src, n).not.toContain("res.write");
+    }
+    // 2.1 只管文件与切块，不调模型
+    const chunker = readFileSync(join(ROOT, "step-2-analyze", "1-chunk-source", "index.ts"), "utf8");
+    expect(chunker).not.toContain("llm-client");
+    expect(chunker).not.toContain("buildExtractionPrompt");
+  });
+
+  it("SSE 端点在 intake/routes.ts（编排只产事件）", () => {
+    const routes = readFileSync(join(ROOT, "routes.ts"), "utf8");
+    expect(routes).toContain("text/event-stream");
+    expect(routes).toContain("intakeExtractStream");
+    const orchestration = readFileSync(join(ROOT, "step-2-analyze", "index.ts"), "utf8");
+    expect(orchestration).not.toContain("ServerResponse");
+    expect(orchestration).toContain("makeExtractionStatusSink".replace("makeExtractionStatusSink", "assembleAndSave"));
+  });
+
   it("status/ 六个模块齐全：schema / migration / store / projection / navigation / writers", () => {
     for (const m of ["schema", "migration", "store", "projection", "navigation", "writers", "index"]) {
       expect(existsSync(join(ROOT, "status", `${m}.ts`)), m).toBe(true);

@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runExtraction, type ExtractionProgressEvent } from "../../apps/web/src/extraction-runner.ts";
+import { runExtraction } from "../../apps/web/src/intake/step-2-analyze/index.ts";
+import type { ExtractionProgressEvent } from "../../apps/web/src/intake/step-2-analyze/events.ts";
 import { makeExtractionStatusSink } from "../../apps/web/src/intake/status/writers.ts";
 import { readStatus, setSub } from "../../apps/web/src/intake/status/store.ts";
 import { projectTask, readContext } from "../../apps/web/src/intake/status/projection.ts";
@@ -18,7 +19,7 @@ const write = (rel: string, text = "{}"): void => {
 };
 
 /** 假模型：按脚本逐段返回；thrown 表示该段抛错（模拟网络/超时） */
-type FakeClient = ReturnType<typeof import("../../apps/web/src/extraction-runner.ts").runExtraction> extends never ? never : { model: string; chat: (input: { messages: unknown[] }) => Promise<{ content?: string }> };
+type FakeClient = ReturnType<typeof import("../../apps/web/src/intake/step-2-analyze/index.ts").runExtraction> extends never ? never : { model: string; chat: (input: { messages: unknown[] }) => Promise<{ content?: string }> };
 const scriptedClient = (script: Array<string | Error>): FakeClient => {
   let i = 0;
   return {

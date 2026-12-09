@@ -9,7 +9,7 @@ import {
   resetDraft,
   type SetSubPatch,
 } from "./store.ts";
-import type { ExtractionProgressEvent } from "../../extraction-runner.ts";
+import type { ExtractionProgressEvent } from "../step-2-analyze/events.ts";
 
 export interface StatusWriteOutcome {
   ok: boolean;
@@ -102,7 +102,7 @@ async function writeStatus(kbRoot: string, taskId: string, key: Parameters<typeo
 
 
 /**
- * 把 extraction-runner 的进度事件写成 2.2.progress。
+ * 把 2.2 的进度事件写成 2.2.progress。
  * 串行化：前一个 setSub 完成后才处理下一个（锁 + CAS 本来就串行，这里只是不堆积 Promise）。
  */
 export function makeExtractionStatusSink(kbRoot: string, taskId: string, runId: string) {

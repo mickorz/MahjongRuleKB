@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import type { CoverageEntry, CoverageStatus } from "../../../../../../packages/kb-domain/src/contracts/coverage.ts";
 import { buildCoverageSummary } from "../../../../../../packages/kb-domain/src/contracts/coverage.ts";
-import { readExtraction } from "../../../extraction-runner.ts";
+import { readExtraction } from "../../shared/extraction.ts";
 import { answerKeyOf, readAnswers } from "../../shared/answers.ts";
 import { actionOfChoice, intentToAction } from "../../shared/decision.ts";
 

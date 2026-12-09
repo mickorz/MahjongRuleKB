@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { idPrefixOf, runExtraction } from "../../../apps/web/src/extraction-runner.ts";
+import { idPrefixOf, runExtraction } from "../../../apps/web/src/intake/step-2-analyze/index.ts";
 
 const SAMPLE = [
   "# 桐庐麻将好友房规则",

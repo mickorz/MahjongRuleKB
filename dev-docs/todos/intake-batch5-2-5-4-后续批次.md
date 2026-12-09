@@ -1,7 +1,7 @@
 # Intake 后续批次待办（Batch 5.2–5.4）
 
 来源：`dev-docs/design/2026-12-02-Intake节点级拆分与后续批次评审意见.md` §3
-状态：Batch 5.2 已完成（见 `dev-docs/progress-result/2026-12-02-Intake任务状态Batch5.2-统一路由与状态入口执行报告.md`）；5.3 / 5.4 未启动
+状态：Batch 5.2、5.3 已完成（报告见 `dev-docs/progress-result/` 下同名 Batch 5.2 / 5.3 文件）；5.4 未启动
 
 ## Batch 5.2 统一路由与状态入口（已完成 2026-12-02）
 
@@ -9,11 +9,12 @@
 - [x] 两套导航状态合并：旧 `intake.json` 退休（只负责迁移，v2 写成功后删除），`stepStates` 改由投影生成。
 - [x] 删掉 `registry#computeSteps` / `stepFact` / `countProposals`，判据只剩 `status/projection` 一处。
 
-## Batch 5.3 Extraction 节点化
+## Batch 5.3 Extraction 节点化（已完成 2026-12-02）
 
-- [ ] `extraction-runner.ts` 的 2.1 分块 / 2.2 逐段调模型 / 2.3 装配拆进 `step-2-analyze/{1-chunk-source,2-extract-chunks,3-assemble-extraction}`。
-- [ ] SSE 端点与业务执行分离：HTTP 传输留在 `apps/web`，节点只产出事件流，不碰 `ServerResponse`。
-- [ ] 分块状态（`2.2.progress`）的写入仍在 `status/writers#makeExtractionStatusSink`，不进节点。
+- [x] `extraction-runner.ts` 的 2.1 / 2.2 / 2.3 拆进 `step-2-analyze/{1-chunk-source,2-extract-chunks,3-assemble-extraction}`，编排在 `step-2-analyze/index.ts`，事件契约在 `events.ts`。
+- [x] SSE 端点与业务执行分离：`intakeExtractStream` / `intakeExtract` 在 `intake/routes.ts`，节点不碰 `ServerResponse`。
+- [x] 分块状态（`2.2.progress`）的写入仍在 `status/writers#makeExtractionStatusSink`，不进节点。
+- [x] `readExtraction` 提到 `intake/shared/extraction.ts`（2.3 写、3.1/5.x 读）。
 
 ## Batch 5.4 提案节点化
 
