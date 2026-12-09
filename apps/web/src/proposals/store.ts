@@ -1,12 +1,12 @@
 // 提案存储：<kb>/.rule-studio/proposals/*.json 的读、写、编号、基座快照
 //
-// 为什么单独一层：提案是 Change 的通用产物（工作台的 /api/proposals 与需求分析第 5 步
-// 都写它），不是 intake 专属。这里只有文件操作，HTTP 与业务操作都在上层。
+// 提案是 Change 的通用产物（工作台、需求分析第 5 步、将来的 CLI / Agent 都写它），
+// 所以归在 proposals/ 而不是 intake/。这里只有文件操作：没有 HTTP，也没有业务判定。
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { BaseBinding, ConfigProposalInput, RuleProposalInput } from "../../../packages/kb-domain/src/contracts/rule-proposal.ts";
+import type { BaseBinding, ConfigProposalInput, RuleProposalInput } from "../../../../packages/kb-domain/src/contracts/rule-proposal.ts";
 
 export const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 

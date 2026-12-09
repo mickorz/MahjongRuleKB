@@ -13,6 +13,7 @@
 | v1.0 | 2026-12-02 | 初稿：三问 + 三项已知缺口 + 四步顺序 |
 | v1.1 | 2026-12-02 | 按评审意见修订三条技术判据：①恢复改四态、禁止「见 interrupted 就重跑」；②CLI 实验拆成 Node Smoke 与 Workflow E2E；③并发安全补「更新覆盖」与双进程测试。新增 §2 目标（Workflow 独立执行单元）与 §3 持久化三分（Status / Journal / Artifacts） |
 | v1.2 | 2026-12-02 | 补 5.5 应用节点的恢复语义（产物 + 应用记录确定性判断，不确定即 `needs_review`）；E2E 增加「5.5 中途强杀」用例；明确第一阶段（Node 去 HTTP 化）范围与唯一验收判据 |
+| v1.4 | 2026-12-02 | 澄清 B2 反例 3 与判定表冲突：`beforeSha256 === null`（新建文件）时删除/缺失无法区分「尚未写入」与「写后被删」，**接受 `retryable`**；反例 3 改用原本存在的目标文件（`beforeSha256 != null`）。新增 §九 进度：Batch 2 已完成 |
 | v1.3 | 2026-12-02 | 按第一阶段验收评审修 5.5 崩溃窗口：现实现「先写目标文件、后落 `applied_sha256`」导致 SIGKILL 后拿不到期望 hash，v1.2 的 B2 无法达成 `completed`。新增 **Apply Intent**（写目标文件前先持久化意图）作为 Execution Journal 最小实现，恢复三态判定改用「磁盘 hash vs before/expected」；明确 B2 目前只是场景，第四阶段必须落成自动化用例 |
 
 ## 一、目标（不是「让节点脱离 HTTP」）
@@ -187,7 +188,8 @@ grep -rn "ServerResponse" apps/web/src/intake
 - 重启后断言：磁盘 hash == Intent.expectedAfterSha256 → 判定 `completed`，补状态且**不重复写文件**
 - 反例 1：目标文件在写入前被杀（hash == beforeSha256）→ 判定 `retryable`，重跑一次成功
 - 反例 2：目标文件被第三方改成别的 sha256 → 判定 `needs_review`，不自动重试
-- 反例 3：Intent 存在但目标文件被删 → `needs_review`（不能当没写过）
+- 反例 3：**原本存在的目标文件**（`beforeSha256 != null`）被第三方删除 → `needs_review`
+- 边界（v1.4 澄清）：新建文件（`beforeSha256 === null`）写后被删，与「尚未写入」在磁盘上不可区分 → **接受 `retryable`**（重放一次，结果幂等）；要区分就得另存证据（如目标目录的写入标记），不做
 - 注意：B2 目前只在任务书里，**不是已落地的回归测试**；第四阶段必须先把它写成用例再谈 Runtime 完成
 
 ## 八、不在本轮范围
@@ -195,3 +197,15 @@ grep -rn "ServerResponse" apps/web/src/intake
 - 继续拆 Intake 目录（3.2 / 4.1 保持无独立目录，它们确实没有逻辑）。
 - URL 路由表搬离 `app.ts`（评审 §4 结论：保持 app.ts 唯一真源，其他模块只提供处理器）。
 - 引入 SQLite / Worker / Durable Execution 框架：先由 §7 实验暴露卡点，再据此决策。
+
+## 九、进度
+
+| 阶段 | 状态 | 说明 |
+| --- | --- | --- |
+| Batch 2.1 存储上移 | 完成 | `apps/web/src/proposals/store.ts` |
+| Batch 2.2 创建上移 | 完成 | `proposals/create.ts`；5.2 不再 import `proposals-api` |
+| Batch 2.3 批准/应用上移 | 完成 | `proposals/{approve,apply}.ts`；节点只留 STATUS_KEY + re-export |
+| Batch 2.4 正文编辑上移 | 完成 | `proposals/edit-body.ts`；HTTP 适配留在 `intake/routes.ts` 与 `proposals-api.ts` |
+| Batch 2.5 结构契约 | 完成 | `tests/server/proposals-boundary.test.ts` 四条契约 + 5.2/5.3 回归用例 |
+| Batch 3 并发写入安全 | 未启动 | 编号锁 + 唯一 tmp + revision CAS + 双进程测试 |
+| Batch 4 Runtime 解耦验证 | 未启动 | 含 Apply Intent 与 B2 自动化用例 |

@@ -31,7 +31,7 @@ import { confirmBaseline } from "./step-1-upload/4-confirm-baseline/index.ts";
 import { writeAnswer } from "./step-3-confirm/1-answer/index.ts";
 import { syncCoverageFromAnswers } from "./step-3-confirm/1-answer/coverage.ts";
 import { buildProposalPlan } from "./step-5-proposals/1-plan/index.ts";
-import { readProposalBody, updateProposalBody } from "./step-5-proposals/3-edit-body/index.ts";
+import { readProposalBody, updateProposalBody } from "../proposals/edit-body.ts";
 import { generateProposals } from "./step-5-proposals/2-generate/index.ts";
 
 /** 模型键 modelKey（provider/model）：与其它模型入口同一形状 */

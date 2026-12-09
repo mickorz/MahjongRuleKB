@@ -149,11 +149,10 @@ describe("intake/ 目录结构", () => {
     for (const n of ["1-plan", "2-generate", "3-edit-body", "4-approve", "5-apply"]) {
       expect(existsSync(join(ROOT, "step-5-proposals", n, "index.ts")), n).toBe(true);
     }
-    // 提案存储原语在 proposals-store.ts：提案是 Change 的通用产物，不属于 intake
-    expect(existsSync(join(process.cwd(), "apps/web/src/proposals-store.ts"))).toBe(true);
-    const store = readFileSync(join(process.cwd(), "apps/web/src/proposals-store.ts"), "utf8");
-    expect(store).not.toContain("node:http");
-    expect(store).not.toContain("ServerResponse");
+    // 提案能力在 proposals/：提案是 Change 的通用产物，不属于 intake（Batch 2 上移）
+    for (const m of ["store", "create", "approve", "apply", "edit-body"]) {
+      expect(existsSync(join(process.cwd(), "apps/web/src/proposals", `${m}.ts`)), m).toBe(true);
+    }
     // 业务动作只有一份实现：批准/应用/补槽位不在 proposals-api 里重复
     const api = readFileSync(join(process.cwd(), "apps/web/src/proposals-api.ts"), "utf8");
     for (const gone of ["function approveProposal", "function applyStoredProposal", "function updateProposalBody"]) {
@@ -173,11 +172,14 @@ describe("intake/ 目录结构", () => {
       if (src.includes("ServerResponse") || src.includes('from "node:http"')) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
-    // 5.3 / 5.4 / 5.5 导出的是纯业务函数，返回结果对象而不是写响应
-    const approve = readFileSync(join(ROOT, "step-5-proposals/4-approve/index.ts"), "utf8");
-    expect(approve).toContain("export function approveProposal(");
-    const apply = readFileSync(join(ROOT, "step-5-proposals/5-apply/index.ts"), "utf8");
-    expect(apply).toContain("export function applyProposal(");
+    // 5.3 / 5.4 / 5.5 的业务函数在 proposals/（节点只做入口，不复制逻辑）
+    const proposals = join(process.cwd(), "apps/web/src/proposals");
+    expect(readFileSync(join(proposals, "approve.ts"), "utf8")).toContain("export function approveProposal(");
+    expect(readFileSync(join(proposals, "apply.ts"), "utf8")).toContain("export function applyProposal(");
+    for (const [node, mod] of [["4-approve", "approve"], ["5-apply", "apply"], ["3-edit-body", "edit-body"]] as const) {
+      const src = readFileSync(join(ROOT, "step-5-proposals", node, "index.ts"), "utf8");
+      expect(src, node).toContain(`from "../../../proposals/${mod}.ts"`); // 节点调用 proposals/，不反向
+    }
   });
 
   it("status/ 六个模块齐全：schema / migration / store / projection / navigation / writers", () => {

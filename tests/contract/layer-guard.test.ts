@@ -115,7 +115,9 @@ describe("tsconfig 检查范围", () => {
         if (entry.isDirectory()) walk(child);
         else if (/\.(ts|tsx|mts|cts)$/.test(entry.name)) {
           const src = readFileSync(join(ROOT, child), "utf8");
-          if (/from\s+["'][^"']*@pi-agentic-workflow/.test(src)) offenders.push(child);
+          // from / side-effect import / 动态 import() / require 都要挡：只查 from 会漏
+          const SOFTLINK_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)["'][^"']*@pi-agentic-workflow/;
+          if (SOFTLINK_IMPORT.test(src)) offenders.push(child);
         }
       }
     };

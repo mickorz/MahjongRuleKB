@@ -2,7 +2,7 @@
 //
 // 只生成「不需要正文」的 inherit 提案；modify/add 因缺正文一律阻塞——正文必须是
 // 对规则的准确重述，交给模型自由发挥等于让 AI 补全未决规则（AGENTS.md 约束 5）。
-import { createProposalRecord } from "../../../proposals-api.ts";
+import { createProposalRecord } from "../../../proposals/create.ts";
 import { LETTER_TO_TYPE, skeletonBody } from "../../shared/skeleton.ts";
 import type { RuleProposalInput } from "../../../../../../packages/kb-domain/src/contracts/rule-proposal.ts";
 import { buildProposalPlan } from "../1-plan/index.ts";
