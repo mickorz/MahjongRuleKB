@@ -88,7 +88,7 @@ import {
 import { BASELINE_CLIENT_JS } from "./intake-baseline-client.ts";
 import { importXspecAssets } from "../../cli/src/xspec-assets.ts";
 import { DEFAULT_CLARIFY_ROOT } from "./xspec-intake/clarify.ts";
-import { intakeHtml } from "./intake.ts";
+import { intakeHtml } from "./intake/index.ts";
 import { canVisit, computeSteps, defaultStep, isIntakeStep, readAnswers, writeAnswer, writeProgressFile } from "./intake-progress.ts";
 import { buildProposalPlan, generateProposals } from "./intake-proposals.ts";
 import { readProposalBody, updateProposalBody } from "./proposals-api.ts";
