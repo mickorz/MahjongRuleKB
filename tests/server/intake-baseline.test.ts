@@ -258,7 +258,7 @@ describe("进入第 1 步自动判定基线（不用手点）", () => {
     expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
     expect(BASELINE_CLIENT_JS).toMatch(/autoRan = true;\s*startRecommend\(\);/);
     // 三道闸：已跑过 / inbox 为空 / 已有结果 → 不重复调模型
-    expect(BASELINE_CLIENT_JS).toContain("if (autoRan || inbox.length === 0 || recommendedPath) return;");
+    expect(BASELINE_CLIENT_JS).toContain("if (autoRan || restored || inbox.length === 0 || recommendedPath) return;");
     // 按钮仍在，文案改成「重新判定」
     const { intakeHtml } = await import("../../apps/web/src/intake.ts");
     const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
