@@ -106,7 +106,7 @@ export function intakeHtml(options: IntakePageOptions): string {
       <script src="/intake-baseline.js" defer></script>`,
     analyze: `
       <div class="row">
-        <button class="btn gold" id="analyze">开始分析</button>
+        <button class="btn gold" id="analyze">重新分析</button>
         <span class="muted" id="analyze-hint">会逐段调用模型，耗时约数十秒</span>
       </div>
       <div id="analysis" style="margin-top:16px"></div>
@@ -661,7 +661,10 @@ ${fontLink}
       if (log) log.scrollTop = log.scrollHeight;
     };
 
-    el("analyze").addEventListener("click", async function () {
+    // 进入页面自动分析：已有有效结果就不重跑（模型调用要花钱），否则自动开始一次。
+    // 与第 1 步自动判定同一套闸：autoRan 保证只自动跑一次，失败后用「重新分析」手动来。
+    var autoRan = false;
+    var runAnalyze = async function () {
       var btn = el("analyze");
       btn.disabled = true;
       el("analysis").innerHTML = "";
@@ -766,6 +769,15 @@ ${fontLink}
         pushLog("分析失败：" + e.message, "err");
         toast("分析失败：" + e.message);
       }
+    };
+    el("analyze").addEventListener("click", runAnalyze);
+
+    // 先看有没有现成结果：有就只展示，没有（且第 1 步已确认玩法）就自动跑
+    api("/api/variant/" + encodeURIComponent(VARIANT) + "/extraction").then(function (res) {
+      if (res.ok && res.data && res.data.batch && res.data.batch.requirements) return; // 已有结果
+      if (autoRan) return;
+      autoRan = true;
+      runAnalyze();
     });
     loadExisting();
   }

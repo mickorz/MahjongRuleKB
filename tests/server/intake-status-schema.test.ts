@@ -93,9 +93,9 @@ describe("迁移：intake.json → task-status.json", () => {
     expect(draft.variant).toBeUndefined();
     expect(draft.navigation.lastVisited).toEqual({ step: 1, at: "2026-12-09T02:28:56Z" });
     // _inbox 有原文 → 1.1 done；其它不猜
-    expect(draft.subs["1.1"].status).toBe("done");
-    expect(draft.subs["1.2"].status).toBe("pending");
-    expect(draft.subs["5.5"].status).toBe("pending");
+    expect(draft.subs["1.1"]!.status).toBe("done");
+    expect(draft.subs["1.2"]!.status).toBe("pending");
+    expect(draft.subs["5.5"]!.status).toBe("pending");
   });
 
   it("v1 的 variant 有 baseline 产物 → 正式任务，带 variant", () => {
@@ -106,7 +106,7 @@ describe("迁移：intake.json → task-status.json", () => {
     expect(Object.keys(migrated.tasks)).toEqual(["qujing"]);
     expect(migrated.tasks.qujing!.variant).toBe("qujing");
     expect(migrated.tasks.qujing!.navigation.lastVisited?.step).toBe(3);
-    expect(migrated.tasks.qujing!.subs["1.1"].status).toBe("pending"); // 正式任务 1.1 由 sourcePath 推导，不在这猜
+    expect(migrated.tasks.qujing!.subs["1.1"]!.status).toBe("pending"); // 正式任务 1.1 由 sourcePath 推导，不在这猜
   });
 
   it("只有 manifest 没有 baseline.json → 不算确认过（模板自带 xiaoshan/manifest.yaml 的坑，真实工作区实测）", () => {

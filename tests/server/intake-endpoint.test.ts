@@ -182,3 +182,24 @@ describe("intake 页面内联脚本必须是合法 JS（转义漏一层就会整
     }
   });
 });
+
+describe("第 2 步进入页面自动分析（不用手点）", () => {
+  it("有 runAnalyze 具名函数 + autoRan 闸；已有结果不重跑；按钮文案「重新分析」", async () => {
+    const { intakeHtml } = await import("../../apps/web/src/intake.ts");
+    const { computeSteps } = await import("../../apps/web/src/intake-progress.ts");
+    const kb = join(tmpdir(), `kb-intake-auto2-${process.pid}-${Date.now()}`);
+    mkdirSync(kb, { recursive: true });
+    try {
+      const html = intakeHtml({ step: "analyze", states: computeSteps(kb, "xiaoshan"), variant: "xiaoshan", variants: ["hangzhou", "xiaoshan"] });
+      expect(html).toContain("var runAnalyze = async function () {");
+      expect(html).toContain('el("analyze").addEventListener("click", runAnalyze);');
+      expect(html).toContain("var autoRan = false;");
+      // 已有结果 → 不自动跑
+      expect(html).toContain("if (res.ok && res.data && res.data.batch && res.data.batch.requirements) return;");
+      expect(html).toContain("重新分析");
+      expect(html).not.toContain(">开始分析<");
+    } finally {
+      rmSync(kb, { recursive: true, force: true });
+    }
+  });
+});
