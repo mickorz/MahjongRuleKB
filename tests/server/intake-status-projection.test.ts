@@ -16,7 +16,8 @@ import {
   type StepContext,
 } from "../../apps/web/src/intake/status/projection.ts";
 import { freshTask, SUB_STEP_KEYS, type IntakeTaskStatus, type SubStepKey } from "../../apps/web/src/intake/status/schema.ts";
-import { navigate, navigateAll, touch } from "../../apps/web/src/intake/status/navigation.ts";
+import { touch } from "../../apps/web/src/intake/status/navigation.ts";
+import { workspaceEntry } from "../../apps/web/src/workspace-entry.ts";
 import { readStatus, setSub } from "../../apps/web/src/intake/status/store.ts";
 
 let kb: string;
@@ -221,38 +222,38 @@ describe("readContext：从磁盘读事实", () => {
 });
 
 describe("navigate：lastVisited 与 resume 分离", () => {
-  it("做完第 3 步回头看第 1 步，再点卡片仍回第 4 步", async () => {
-    // 产物：玩法已建、extraction 2 题、答案 2 条
+  it("做完第 3 步回头看第 1 步，再点卡片仍回该做的步", async () => {
     write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
     writeExtraction("CHG-001", "qujing", 2);
     writeAnswers("CHG-001", ["a", "b"]);
-    write("rulebook/sources/qujing/a.md", "# x");
+    write("rulebook/sources/qujing/a.md", "# x\n");
     await setSub(kb, "qujing", "1.4", { renameTo: "qujing", variant: "qujing", changeId: "CHG-001", sourcePath: "rulebook/sources/qujing/a.md" });
     for (const k of ["1.2", "1.3"] as SubStepKey[]) await setSub(kb, "qujing", k, { status: "done" });
     // 用户最后看的是第 1 步
     await touch(kb, "qujing", 1);
-    const nav = navigate(kb, "qujing");
-    expect(nav.lastVisited?.step).toBe(1);
-    expect(nav.resume).toEqual({ step: 5 }); // 第 4 步只读，有 extraction 即算完成；下一步该做的是第 5 步
+    expect(readStatus(kb).tasks.qujing!.navigation.lastVisited?.step).toBe(1);
+    const nav = workspaceEntry(kb, [], "qujing");
+    // 第 4 步只读，有 extraction 即算完成；下一步该做的是第 5 步
     expect(nav.url).toBe("/intake/proposals?v=qujing");
+    expect(nav.summary).toBe("第 5 步 · 规则卡提案");
   });
 
   it("draft 的 URL 不带 ?v=；全完成去 /workbench", async () => {
     await setSub(kb, "draft", "1.1", { status: "done" });
-    expect(navigate(kb, "draft").url).toBe("/intake/upload");
-    expect(navigateAll(kb).draft?.url).toBe("/intake/upload");
+    expect(workspaceEntry(kb, []).url).toBe("/intake/upload");
+    expect(workspaceEntry(kb, [], "draft").taskId).toBe("draft");
 
+    // 真实流程：确认时 draft → qujing（rename），draft 不再存在
     write("rulebook/specs/variants/qujing/manifest.yaml", "ruleset_id: qujing\n");
     writeExtraction("CHG-001", "qujing", 0);
     writeProposal("PR-001", "qujing", "applied", 0);
-    write("rulebook/sources/qujing/a.md", "# x");
-    await setSub(kb, "qujing", "1.4", { renameTo: "qujing", variant: "qujing", sourcePath: "rulebook/sources/qujing/a.md" });
+    write("rulebook/sources/qujing/a.md", "# x\n");
+    await setSub(kb, "draft", "1.4", { renameTo: "qujing", variant: "qujing", sourcePath: "rulebook/sources/qujing/a.md", changeId: "CHG-001" });
     for (const k of ["1.2", "1.3"] as SubStepKey[]) await setSub(kb, "qujing", k, { status: "done" });
-    const nav = navigate(kb, "qujing");
-    expect(nav.completed).toBe(true);
+    const nav = workspaceEntry(kb, [], "qujing");
+    expect(nav.kind).toBe("workbench");
     expect(nav.url).toBe("/workbench");
   });
-
   it("多变体隔离：两个任务各算各的", async () => {
     write("rulebook/specs/variants/a/manifest.yaml", "x");
     write("rulebook/specs/variants/b/manifest.yaml", "x");

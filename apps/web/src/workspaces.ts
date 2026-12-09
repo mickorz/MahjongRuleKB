@@ -78,6 +78,13 @@ ${fontLink}
   .badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(34,29,22,.18); color: #5E5447; }
   .badge.gold { border-color: #A8842E; color: #8C6C22; }
   .ws-card-body .dir { font-size: 12px; color: #7B7160; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  /* 五段进度条 */
+  .ws-steps { display: flex; gap: 3px; margin-top: 4px; }
+  .ws-steps .seg { flex: 1; height: 5px; border-radius: 3px; background: rgba(34,29,22,.10); cursor: pointer; }
+  .ws-steps .seg.done { background: #4F7A54; }
+  .ws-steps .seg.cur { background: #A8842E; box-shadow: 0 0 0 2px rgba(168,132,46,.22); }
+  .ws-steps .seg.locked { background: rgba(34,29,22,.08); cursor: not-allowed; }
+  .ws-steps .seg:hover:not(.locked) { filter: brightness(1.15); }
   .ws-card-new {
     border: 1.5px dashed rgba(34,29,22,.25); border-radius: 9px; min-height: 260px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
@@ -240,11 +247,15 @@ ${fontLink}
     return (sameYear ? md : d.getFullYear() + "-" + md) + " " + hm;
   };
 
-  // intake 没走完的原因（与卡片一起显示，让人点之前就知道会回到哪）
-  var intakeStatusLabel = function (reason) {
-    if (reason === "inbox") return "需求分析：有原文待判定基线";
-    if (reason === "no-variant") return "需求分析：还没确认基线";
-    return "需求分析：尚未完成";
+  // 五段进度条：done 绿 / 当前金 / locked 灰；每段可点直接去那一步（受 canVisit 约束）
+  var stepBar = function (entry, w) {
+    if (!entry || !entry.steps || !entry.steps.length || entry.kind !== "intake") return "";
+    var segs = entry.steps.map(function (s) {
+      var cls = s.status === "done" ? "seg done" : s.status === "locked" ? "seg locked" : "seg cur";
+      var label = "第 " + s.n + " 步 " + s.label + "（" + s.done + "/" + s.total + "）";
+      return '<span class="' + cls + '" title="' + label + '" data-step="' + s.n + '" data-key="' + w.key + '"></span>';
+    }).join("");
+    return '<div class="ws-steps" role="img" aria-label="需求分析进度">' + segs + "</div>";
   };
 
   var cardHtml = function (w, i) {
@@ -268,7 +279,8 @@ ${fontLink}
       '<div class="ws-card-body">' +
         (managedBadge ? '<div class="badges">' + managedBadge + "</div>" : "") +
         '<div class="dir">' + (w.updatedAt ? "最近更新 " + fmtTime(w.updatedAt) : "还没有内容") + "</div>" +
-        (inIntake ? '<div class="dir" style="color:#8C6C22;margin-top:2px">' + intakeStatusLabel(w.entry.reason) + "</div>" : "") +
+        (inIntake && w.entry.steps && w.entry.steps.length ? stepBar(w.entry, w) : "") +
+        (inIntake ? '<div class="dir" style="color:#8C6C22;margin-top:4px">' + (w.entry.summary || "需求分析：尚未完成") + "</div>" : "") +
       "</div>" +
     "</div>";
   };
@@ -406,13 +418,32 @@ document.getElementById("set-save").addEventListener("click", function () {
           }
         });
       });
-      // 点整张卡片（或在卡片上按回车）= 进工作台
+      // 点整张卡片（或在卡片上按回车）= 回到 resume 位置
       grid.querySelectorAll(".ws-card:not(.ws-card-new)").forEach(function (card) {
         var key = card.getAttribute("data-key");
         var w = list.filter(function (x) { return x.key === key; })[0];
         card.addEventListener("click", function () { openWorkspace(key, w ? w.name : ""); });
         card.addEventListener("keydown", function (event) {
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openWorkspace(key, w ? w.name : ""); }
+        });
+        // 点进度条某一段 = 直接去那一步（locked 段不可点；点击不冒泡到卡片）
+        card.querySelectorAll(".ws-steps .seg:not(.locked)").forEach(function (seg) {
+          seg.addEventListener("click", function (event) {
+            event.stopPropagation();
+            var n = seg.getAttribute("data-step");
+            var stepId = ["", "upload", "analyze", "confirm", "requirements", "proposals"][Number(n)];
+            // 从 entry.url 推基础路径与 query：不用正则（模板字符串会把转义吃掉）
+            var entryUrl = (w && w.entry && w.entry.url) || "";
+            var qIdx = entryUrl.indexOf("?");
+            var path = qIdx >= 0 ? entryUrl.slice(0, qIdx) : entryUrl;
+            var query = qIdx >= 0 ? entryUrl.slice(qIdx) : "";
+            var slash = path.lastIndexOf("/");
+            var base = slash > 0 ? path.slice(0, slash) : "/intake";
+            var go = function () { location.href = base + "/" + stepId + query; };
+            // 不是当前库：先切再进
+            if (w && !w.current) act("/api/workspaces/switch", { key: key }).then(function (ok) { if (ok) go(); });
+            else go();
+          });
         });
       });
       var dropCard = document.getElementById("card-drop-doc");

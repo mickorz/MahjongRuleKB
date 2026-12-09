@@ -207,6 +207,8 @@ import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../
 import { createSkillProvider } from "./skills/provider.ts";
 import { workspaceEntry } from "./workspace-entry.ts";
 import { makeExtractionStatusSink, recordConfirm, recordNames, recordRecommend, recordUpload } from "./intake/status/writers.ts";
+import { taskForVariant, touch } from "./intake/status/navigation.ts";
+const STEP_NO: Record<string, 1 | 2 | 3 | 4 | 5> = { upload: 1, analyze: 2, confirm: 3, requirements: 4, proposals: 5 };
 import { readStatus } from "./intake/status/store.ts";
 import { projectTask, readContext } from "./intake/status/projection.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
@@ -685,6 +687,8 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
         return;
       }
       writeProgressFile(kbRoot, variant, wanted);
+      // v2：记用户访问位置（lastVisited），不动 subs；失败不影响页面
+      void touch(kbRoot, taskForVariant(kbRoot, variant), STEP_NO[wanted]).catch(() => {});
       text(
         res,
         200,
@@ -734,7 +738,9 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
       const list = listWorkspaces(workspacesEnv(kbRoot));
       const currentEntry = list.find((entry) => entry.current);
       // 每个工作区带上「点卡片该去哪」：intake 没走完的回 intake，走完的进工作台
-      const withEntry = list.map((entry) => ({ ...entry, entry: workspaceEntry(entry.dir, entry.variants) }));
+      // 卡片入口与摘要：draft 优先（确认前），否则当前变体
+      const preferred = (url.searchParams.get("v") ?? currentEntry?.variants?.find((v) => v !== "hangzhou"));
+      const withEntry = list.map((entry) => ({ ...entry, entry: workspaceEntry(entry.dir, entry.variants, entry.current ? preferred : undefined) }));
       return json(res, 200, { current: currentEntry ? currentEntry.dir : null, workspaces: withEntry });
     }
     if (route.kind === "workspaces-export") {

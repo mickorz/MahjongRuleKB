@@ -624,9 +624,22 @@ describe("工作区卡片入口：intake 没走完回 intake", () => {
     expect(html).toContain("w.entry && w.entry.url");
     expect(html).toContain('location.href = url;');
     expect(html).toContain("继续需求分析");
-    expect(html).toContain("intakeStatusLabel");
+    // 五段进度条 + 服务端摘要（不再在前端拼原因文案）
+    expect(html).toContain("ws-steps");
+    expect(html).toContain("w.entry.summary");
+    expect(html).toContain("data-step=");
     // 不再一律跳 /workbench（只在 entry 缺失时兜底）
     expect(html).not.toContain('location.href = "/workbench"; return;');
     expect(html).toContain('|| "/workbench";');
+  });
+});
+
+describe("工作区页内联脚本必须是合法 JS", () => {
+  it("渲染后的 <script> 能通过语法检查（模板字符串里的 \/ 与 \\\" 转义漏一层就会整页失效）", async () => {
+    const { workspacesHtml } = await import("../../apps/web/src/workspaces.ts");
+    const html = workspacesHtml();
+    const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const code of scripts) expect(() => new Function(code)).not.toThrow();
   });
 });
