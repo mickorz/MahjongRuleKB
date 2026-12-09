@@ -206,6 +206,9 @@ import { defaultModelKey, listProviderModels, providersFileInputSchema } from ".
 import { ChatModelUnavailable, createChatClient, resolveChatModel } from "../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { createSkillProvider } from "./skills/provider.ts";
 import { workspaceEntry } from "./workspace-entry.ts";
+import { recordConfirm, recordNames, recordRecommend, recordUpload } from "./intake/status/writers.ts";
+import { readStatus } from "./intake/status/store.ts";
+import { projectTask, readContext } from "./intake/status/projection.ts";
 import { createWorkspaceTools, WORKSPACE_WRITE_ROOT } from "./workspace-tools.ts";
 import { WORKSPACE_META } from "../../../packages/compiler/src/paths.ts";
 import { createRunRecorder, isRunId, listRuns, newRunId, readRun, readRunEventsAfter } from "./skill-events.ts";
@@ -272,6 +275,8 @@ export type ApiRoute =
   | { kind: "intake-inbox" }
   | { kind: "intake-inbox-delete" }
   | { kind: "intake-baseline-recommend" }
+  | { kind: "intake-baseline-names" }
+  | { kind: "intake-status" }
   | { kind: "intake-baseline-confirm" }
   | { kind: "intake-knowledge-import" }
   | { kind: "variant-sources"; variant: string }
@@ -346,6 +351,8 @@ export function resolveRoute(pathname: string): ApiRoute {
   if (pathname === "/api/intake/inbox") return { kind: "intake-inbox" };
   if (pathname === "/api/intake/inbox/delete") return { kind: "intake-inbox-delete" };
   if (pathname === "/api/intake/baseline/recommend") return { kind: "intake-baseline-recommend" };
+  if (pathname === "/api/intake/baseline/names") return { kind: "intake-baseline-names" };
+  if (pathname === "/api/intake/status") return { kind: "intake-status" };
   if (pathname === "/api/intake/baseline/confirm") return { kind: "intake-baseline-confirm" };
   if (pathname === "/api/intake/knowledge-import") return { kind: "intake-knowledge-import" };
   if (/^\/intake\/[a-z]+$/.test(pathname)) return { kind: "intake-page", step: pathname.split("/")[2]! };
@@ -643,6 +650,15 @@ export function createWorkbenchServer(options: WorkbenchOptions = {}): Server {
         ...candidates,
         assets: baselineAssetsReady(kbRoot),
       });
+    }
+    // 任务状态（页面加载时读 1.2/1.3 已存结果，刷新不丢）
+    if (route.kind === "intake-status") {
+      const taskId = url.searchParams.get("task") ?? "draft";
+      const file = readStatus(kbRoot);
+      const task = file.tasks[taskId];
+      if (!task) return json(res, 200, { ok: true, task: null, revision: file.revision });
+      const projected = projectTask(task, readContext(kbRoot, task));
+      return json(res, 200, { ok: true, revision: file.revision, task: { taskId, subs: projected.subs, lastVisited: projected.lastVisited, resume: projected.resume, summary: projected.summary, activeRun: projected.task.activeRun } });
     }    if (route.kind === "intake-inbox") {
       return json(res, 200, { files: listInbox(kbRoot) });
     }
@@ -934,7 +950,9 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     const rawName = String(req.headers["x-file-name"] ?? "");
     try {
       const saved = saveInboxDoc(ctx.kbRoot, { fileName: rawName ? decodeURIComponent(rawName) : "需求文档.md", bytes: Buffer.concat(chunks) });
-      return json(res, 200, { ok: true, file: saved });
+      // 新上传重置 draft：旧 1.2/1.3 判的是上一篇，作废。写失败不拦上传，响应里告知
+      const status = await recordUpload(ctx.kbRoot);
+      return json(res, 200, { ok: true, file: saved, ...(status.warning ? { statusWarning: status.warning } : {}) });
     } catch (e) {
       return json(res, 400, { error: "inbox_failed", message: (e as Error).message });
     }
@@ -1109,10 +1127,21 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
     if (!file) return json(res, 400, { error: "bad_file", message: "请选择一篇原文" });
     try {
       const result = await recommendBaseline(ctx.kbRoot, { fileName: file, ...(typeof body.model === "string" && modelKeyPattern.test(body.model) ? { modelKey: body.model } : {}) });
-      return json(res, 200, result);
+      // 1.2 结果落盘：刷新不重调模型。写失败不拦判定，但要在响应里告知
+      const saved = await recordRecommend(ctx.kbRoot, result, { status: result.recommended ? "done" : "failed", ...(result.recommended ? {} : { error: { message: (result.problems ?? []).join("；") || "模型没有给出可用基线" } }) });
+      return json(res, 200, { ...result, ...(saved.warning ? { statusWarning: saved.warning } : {}) });
     } catch (e) {
       return json(res, 400, { error: "baseline_failed", message: (e as Error).message });
     }
+  }
+
+  // 1.3 名称自动保存（防抖由页面做）
+  if (ctx.url.pathname === "/api/intake/baseline/names") {
+    const workspaceName = typeof body.workspaceName === "string" ? body.workspaceName.trim().slice(0, 60) : "";
+    const gameSlug = typeof body.gameSlug === "string" ? body.gameSlug.trim().toLowerCase().slice(0, 20) : "";
+    const taskId = typeof body.task === "string" && body.task ? body.task : "draft";
+    const saved = await recordNames(ctx.kbRoot, workspaceName, gameSlug, taskId);
+    return json(res, saved.ok ? 200 : 500, { ok: saved.ok, ...(saved.warning ? { message: saved.warning } : {}) });
   }
 
   // 确认基线：建玩法骨架 + 移文档
@@ -1126,6 +1155,14 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: Write
       const result = confirmBaseline(ctx.kbRoot, { fileName: file, game, baseline, ...(displayName ? { displayName } : {}) });
       // 工作区名由第 1 步给定：先占位的「未命名玩法」在这里改成用户填的名字
       if (displayName) renameWorkspace(workspacesEnv(ctx.kbRoot), ctx.kbRoot, displayName);
+      // 1.4 落盘：draft → variant 与 sourcePath 同一次写入；失败则 draft 还在，报错让人重试
+      await recordConfirm(ctx.kbRoot, {
+        variant: result.variant,
+        sourcePath: result.sourcePath,
+        baseline: result.baseline.path,
+        ...(displayName ? { workspaceName: displayName } : {}),
+        ...(game ? { gameSlug: game } : {}),
+      });
       return json(res, 200, { ok: true, ...result, ...(displayName ? { workspaceName: displayName } : {}) });
     } catch (e) {
       return json(res, 400, { error: "confirm_failed", message: (e as Error).message });

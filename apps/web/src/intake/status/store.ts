@@ -212,6 +212,10 @@ export async function setSub(
 
     // 事务：rename draft → variant 必须和 subs 更新同一次落盘
     const targetId = "renameTo" in patch && patch.renameTo ? patch.renameTo : taskId;
+    // 改名的源任务必须存在：否则会静默造一个 draft 再改名，等于凭空建任务（评审警告的串扰）
+    if (targetId !== taskId && !current.tasks[taskId]) {
+      throw new StatusConflictError(`任务「${taskId}」不存在，无法改名为「${targetId}」（原文可能已被确认或上传记录已丢失）`);
+    }
     const task = current.tasks[taskId] ?? freshTask(taskId);
     const next: TaskStatusFile = { ...current, revision: current.revision + 1, writer: { pid: process.pid, at: new Date().toISOString() }, tasks: { ...current.tasks } };
     const nextTask: IntakeTaskStatus = { ...task, taskId: targetId, subs: { ...task.subs }, navigation: { ...task.navigation }, updatedAt: new Date().toISOString() };
