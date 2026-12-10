@@ -153,6 +153,41 @@ describe("提案 API", () => {
     expect(existsSync(join(kb, data.proposal.target_path))).toBe(false);
   });
 
+  it("正文编辑契约：GET 带 revision；POST 传 expected_revision 冲突 409；类型错 400", async () => {
+    const created = (await (await post("/api/proposals", ruleInput())).json()) as { proposal: { id: string } };
+    const id = created.proposal.id;
+
+    const got = (await (await fetch(`${base}/api/proposals/${id}/body`)).json()) as { revision: number; body: string };
+    expect(got.revision).toBe(1);
+    expect(typeof got.body).toBe("string");
+
+    const ok = await post(`/api/proposals/${id}/body`, { body: "- **触发**：改过一次\n", expected_revision: 1 });
+    expect(ok.status).toBe(200);
+
+    // 拿旧 revision 再提交 → 409 revision_conflict，并带最新版本
+    const conflict = await post(`/api/proposals/${id}/body`, { body: "- **触发**：旧页面\n", expected_revision: 1 });
+    expect(conflict.status).toBe(409);
+    const conflictBody = (await conflict.json()) as { error: string; current_revision: number };
+    expect(conflictBody.error).toBe("revision_conflict");
+    expect(conflictBody.current_revision).toBe(2);
+
+    // 类型错不能静默降级成「不校验」
+    const bad = await post(`/api/proposals/${id}/body`, { body: "x", expected_revision: "2" });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe("bad_request");
+  });
+
+  it("approve 传 expected_revision 同样严格；不传保持旧行为", async () => {
+    const a = (await (await post("/api/proposals", ruleInput())).json()) as { proposal: { id: string } };
+    // 不传 → 老行为
+    expect((await post(`/api/proposals/${a.proposal.id}/approve`, {})).status).toBe(200);
+
+    const b = (await (await post("/api/proposals", ruleInput())).json()) as { proposal: { id: string } };
+    const stale = await post(`/api/proposals/${b.proposal.id}/approve`, { expected_revision: 99 });
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { error: string }).error).toBe("revision_conflict");
+  });
+
   it("change_id 正则收 \d（以前写成 d，Change 号永远存不进去）", async () => {
     // 信封形：change_id 与提案正文分开，createProposalRecord 只校验 body.input
     const res = await post("/api/proposals", { proposal_type: "rule", change_id: "CHG-042", input: ruleInput() });

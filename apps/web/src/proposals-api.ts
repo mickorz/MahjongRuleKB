@@ -53,15 +53,29 @@ export async function handleProposals(res: ServerResponse, ctx: ProposalRequestC
   }
 }
 
-/** 可选 expected_revision：不传 = 老行为（不校验），传了 = 严格 CAS */
-function expectedRevisionOf(body: Record<string, unknown>): number | undefined {
-  return typeof body.expected_revision === "number" ? body.expected_revision : undefined;
+/**
+ * 可选 expected_revision：不传 = 老行为（不校验），合法非负整数 = 严格 CAS，
+ * 传了但类型错 = 400（不能静默降级成「不校验」，否则客户端的并发保护形同虚设）。
+ */
+type ExpectedRevision = { ok: true; value: number | undefined } | { ok: false };
+
+function expectedRevisionOf(body: Record<string, unknown>): ExpectedRevision {
+  if (!("expected_revision" in body) || body.expected_revision === undefined) return { ok: true, value: undefined };
+  const raw = body.expected_revision;
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return { ok: true, value: raw };
+  return { ok: false };
+}
+
+function badExpectedRevision(res: ServerResponse): void {
+  json(res, 400, { error: "bad_request", message: "expected_revision 必须是非负整数（不传表示不校验）" });
 }
 
 /* ---------------- 5.4 / 5.5 的 HTTP 适配（业务在 intake 节点里，纯函数） ---------------- */
 
 async function approveHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
-  const result = await approveProposal(kbRoot, id, typeof body.approved_by === "string" ? body.approved_by : undefined, expectedRevisionOf(body));
+  const expected = expectedRevisionOf(body);
+  if (!expected.ok) return badExpectedRevision(res);
+  const result = await approveProposal(kbRoot, id, typeof body.approved_by === "string" ? body.approved_by : undefined, expected.value);
   if (!result.ok) {
     return json(res, result.httpStatus, {
       error: result.error,
@@ -75,7 +89,9 @@ async function approveHttp(res: ServerResponse, kbRoot: string, id: string, body
 }
 
 async function applyHttp(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
-  const result = await applyProposal(kbRoot, id, expectedRevisionOf(body));
+  const expected = expectedRevisionOf(body);
+  if (!expected.ok) return badExpectedRevision(res);
+  const result = await applyProposal(kbRoot, id, expected.value);
   if (!result.ok) {
     return json(res, result.httpStatus, {
       error: result.error,

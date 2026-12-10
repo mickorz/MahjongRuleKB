@@ -208,5 +208,6 @@ grep -rn "ServerResponse" apps/web/src/intake
 | Batch 2.4 正文编辑上移 | 完成 | `proposals/edit-body.ts`；HTTP 适配留在 `intake/routes.ts` 与 `proposals-api.ts` |
 | Batch 2.5 结构契约 | 完成 | `tests/server/proposals-boundary.test.ts` 四条契约 + 5.2/5.3 回归用例 |
 | Batch 3.1 公共锁 + 唯一 tmp + 写入口 | 完成 | `workspace-core/file-lock.ts`（锁协议 v1.1）；`proposals/store.ts` 统一写入口 |
-| Batch 3.2–3.5 | 未启动 | 编号并发 / CAS 双进程 / 六组测试 / HTTP revision 契约 |
+| Batch 3.1.1 | 完成 | Takeover 仲裁修复 + Apply 跨进程互斥 + 目标文件唯一 tmp + HTTP `expected_revision` 校验 |
+| Batch 3.2–3.5 | 未启动 | 编号并发 / CAS 双进程 / 六组测试 / HTTP revision 契约（3.5 的校验与 GET revision 已随 3.1.1 提前做掉） |
 | Batch 4 Runtime 解耦验证 | 未启动 | 含 Apply Intent 与 B2 自动化用例 |

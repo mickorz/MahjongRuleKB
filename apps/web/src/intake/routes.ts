@@ -32,6 +32,7 @@ import { writeAnswer } from "./step-3-confirm/1-answer/index.ts";
 import { syncCoverageFromAnswers } from "./step-3-confirm/1-answer/coverage.ts";
 import { buildProposalPlan } from "./step-5-proposals/1-plan/index.ts";
 import { readProposalBody, updateProposalBody } from "../proposals/edit-body.ts";
+import { readProposal } from "../proposals/store.ts";
 import { generateProposals } from "./step-5-proposals/2-generate/index.ts";
 
 /** 模型键 modelKey（provider/model）：与其它模型入口同一形状 */
@@ -452,16 +453,24 @@ export async function intakeExtract(res: ServerResponse, kbRoot: string, variant
 
 /* ---------------- 写：5.3 补槽位（HTTP 适配） ---------------- */
 
-/** GET /api/proposals/:id/body：给编辑器预填 */
+/** GET /api/proposals/:id/body：给编辑器预填（带 revision，前端提交时回传做乐观并发） */
 export function proposalBodyGet(res: ServerResponse, kbRoot: string, id: string): void {
+  const proposal = readProposal(kbRoot, id);
   const body = readProposalBody(kbRoot, id);
-  if (body === undefined) return json(res, 404, { error: "no_body" });
-  json(res, 200, { id, body });
+  if (!proposal || body === undefined) return json(res, 404, { error: "no_body" });
+  json(res, 200, { id, body, revision: proposal.revision });
 }
 
 /** POST /api/proposals/:id/body：写回正文 */
 export async function proposalBodyUpdate(res: ServerResponse, kbRoot: string, id: string, body: Record<string, unknown>): Promise<void> {
   const text = typeof body.body === "string" ? body.body : "";
+  // 传了但类型错 → 400，不能静默降级成「不校验」
+  if ("expected_revision" in body && body.expected_revision !== undefined) {
+    const raw = body.expected_revision;
+    if (!(typeof raw === "number" && Number.isInteger(raw) && raw >= 0)) {
+      return json(res, 400, { error: "bad_request", message: "expected_revision 必须是非负整数（不传表示不校验）" });
+    }
+  }
   const expected = typeof body.expected_revision === "number" ? body.expected_revision : undefined;
   const result = await updateProposalBody(kbRoot, id, text, expected);
   if (!result.ok) {

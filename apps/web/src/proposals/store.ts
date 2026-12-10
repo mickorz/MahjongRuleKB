@@ -166,6 +166,35 @@ export async function inspectProposal(kbRoot: string, id: string): Promise<Store
   return withLock(kbRoot, () => readProposal(kbRoot, id));
 }
 
+/** 锁内 IO：给「必须一锁到底」的操作（apply 要写目标文件 + 提交状态）用 */
+export interface ProposalWriteIo {
+  read(id: string): StoredProposal | undefined;
+  /** 写盘并把 revision+1 后返回落盘对象；不做状态校验，调用方负责 */
+  commit(next: StoredProposal): StoredProposal;
+}
+
+/**
+ * 在提案库全局写锁内执行一段操作。
+ *
+ * 用途：Apply 需要「读 → 校验 → 写目标文件 → 写回状态」全程互斥，
+ * 中途不能放锁（放锁就有第二个进程拿着同一个 approved 提案进来重复应用）。
+ *
+ * 注意：回调里**不能**再调 updateProposal / createStoredProposal（会再次请求同一把锁 → 自锁），
+ * 只能用 io.read / io.commit。
+ */
+export async function withProposalWriteLock<T>(kbRoot: string, fn: (io: ProposalWriteIo) => T | Promise<T>): Promise<T> {
+  return withLock(kbRoot, () =>
+    fn({
+      read: (id) => readProposal(kbRoot, id),
+      commit: (next) => {
+        const committed: StoredProposal = { ...next, revision: next.revision + 1, updated_at: new Date().toISOString() };
+        writeProposalFile(kbRoot, committed);
+        return committed;
+      },
+    }),
+  );
+}
+
 export type UpdateOutcome =
   | { ok: true; proposal: StoredProposal }
   | { ok: false; reason: "not_found" }

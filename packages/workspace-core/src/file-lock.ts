@@ -79,8 +79,6 @@ export class FileLockTimeoutError extends Error {
 
 const DEFAULT_WAIT_MS = 3000;
 const DEFAULT_POLL_MS = 25;
-/** 接管仲裁文件：临界区只有几毫秒，超过这个时间的仲裁视为崩溃残留 */
-const TAKEOVER_GRACE_MS = 5000;
 
 function readLock(file: string): FileLockContent | undefined {
   try {
@@ -132,29 +130,46 @@ function publishLockFile(file: string, content: FileLockContent): "created" | "e
   }
 }
 
-/** 拿仲裁：唯一接管者才允许删旧锁 */
-function tryTakeoverClaim(file: string): boolean {
+export interface TakeoverClaim {
+  file: string;
+  owner: string;
+}
+
+/**
+ * 拿仲裁：唯一接管者才允许删旧锁。
+ *
+ * 仲裁文件本身也必须安全（评审 P0-1「不要让锁的锁再出现一个不安全的锁」）：
+ * - 与锁文件同一套原子发布（tmp + hard link），出现即内容完整
+ * - 残留仲裁**只在持有进程明确已死（ESRCH）时**清理，绝不按 mtime 抢活进程
+ * - 返回带 owner 的句柄，释放时核对 owner
+ */
+function claimTakeover(file: string): TakeoverClaim | undefined {
   const claim = `${file}.takeover`;
+  const owner = randomUUID();
+  if (publishLockFile(claim, { owner, pid: process.pid, at: Date.now() }) === "created") return { file: claim, owner };
+
+  // 已有仲裁：只有 pid 明确已死才清（清完等下一轮重试）
+  const stale = readLock(claim);
+  if (stale && pidState(stale.pid) === "dead") removeFileIfOwner(claim, stale.owner);
+  return undefined;
+}
+
+/** 放仲裁：核对 owner 再删（自己的仲裁可能已被判死者清理，不能删新的） */
+function releaseClaim(claim: TakeoverClaim): void {
+  removeFileIfOwner(claim.file, claim.owner);
+}
+
+/**
+ * 按 owner 删文件。
+ * 残留的「读 → 删」窗口由两件事兜底：删除幂等 + 删旧锁前都重核旧锁身份；
+ * 即便误删了别人的仲裁，最终也只有一个人能发布新锁（wx / hard link 的 EEXIST 保证）。
+ */
+function removeFileIfOwner(file: string, owner: string): void {
+  if (readLock(file)?.owner !== owner) return;
   try {
-    const fd = openSync(claim, "wx");
-    try {
-      writeFileSync(fd, JSON.stringify({ owner: randomUUID(), pid: process.pid, at: Date.now() }), "utf8");
-    } finally {
-      closeSync(fd);
-    }
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    // 仲裁残留（接管者崩溃）：过期就清掉，下一轮重试
-    const age = mtimeMs(claim);
-    if (age !== undefined && Date.now() - age > TAKEOVER_GRACE_MS) {
-      try {
-        unlinkSync(claim);
-      } catch {
-        /* 刚被别人清掉 */
-      }
-    }
-    return false;
+    unlinkSync(file);
+  } catch {
+    /* 已被别人删掉 */
   }
 }
 
@@ -193,11 +208,12 @@ export async function acquireFileLock(file: string, options: FileLockOptions = {
       // 读不出内容 → 安全失败：不接管（可能是回退发布路径的空窗，也可能是坏文件）
       sawUnreadable = true;
     } else if (pidState(holder.pid) === "dead") {
-      if (tryTakeoverClaim(file)) {
+      const claim = claimTakeover(file);
+      if (claim) {
         try {
           takeoverIfStillDead(file, holder);
         } finally {
-          rmSync(`${file}.takeover`, { force: true });
+          releaseClaim(claim);
         }
       }
     }

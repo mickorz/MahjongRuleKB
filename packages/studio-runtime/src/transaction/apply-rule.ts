@@ -13,6 +13,7 @@
 // 5. 原子写：temp + rename；失败恢复原内容或删除新文件
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 
 import { rejectReasonForTargetPath } from "../../../kb-domain/src/contracts/rule-proposal.ts";
@@ -40,7 +41,28 @@ const sha256 = (data: string | Buffer) => createHash("sha256").update(data).dige
 const now = () => new Date().toISOString();
 
 /** 进程内写锁（与文档提案共享同一语义：同库同时只允许一个事务） */
+/**
+ * 进程内事务互斥（fast-path）。跨进程互斥由调用方持有提案库写锁保证
+ * （proposals/apply.ts 用 withProposalWriteLock 一锁到底）。
+ */
 const busyRoots = new Set<string>();
+
+/** Windows：目标被别的句柄占用时 rename 会 EPERM/EBUSY，短重试足够 */
+function renameWithRetry(from: string, to: string, attempts = 3): void {
+  for (let i = 0; ; i += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (i + 1 < attempts && (code === "EPERM" || code === "EBUSY")) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
 function withWriteLock<T>(root: string, fn: () => T): T {
   if (busyRoots.has(root)) throw new RuleApplyError(`同一知识库已有事务在写入：${root}`, "lock_busy");
   busyRoots.add(root);
@@ -128,9 +150,15 @@ export function applyRuleProposal(input: ApplyRuleProposalInput): ApplyRulePropo
     let createdDirs: string[] = [];
     try {
       mkdirSyncTracked(dirname(targetAbs), createdDirs);
-      const tmp = `${targetAbs}.tmp`;
-      writeFileSync(tmp, input.content, "utf8");
-      renameSync(tmp, targetAbs);
+      // 唯一 tmp（Batch 3.1.1-C）：固定名 `.tmp` 会在两个进程同时应用时互相踩
+      const tmp = `${targetAbs}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+      writeFileSync(tmp, input.content, { encoding: "utf8", flag: "wx" });
+      try {
+        renameWithRetry(tmp, targetAbs);
+      } catch (renameError) {
+        rmSync(tmp, { force: true });
+        throw renameError;
+      }
     } catch (err) {
       // 回滚：恢复原内容或删除新文件
       try {

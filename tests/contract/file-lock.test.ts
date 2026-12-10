@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const writeLock = (content: unknown): void => writeFileSync(lock, JSON.stringify(content), "utf8");
-const readLock = (): { owner: string; pid: number; at: number } => JSON.parse(readFileSync(lock, "utf8"));
+const readLock = (file: string = lock): { owner: string; pid: number; at: number } => JSON.parse(readFileSync(file, "utf8"));
 
 describe("pidState", () => {
   it("自己活着 → alive；不存在的 pid → dead", () => {
@@ -93,16 +93,30 @@ describe("acquireFileLock", () => {
     expect((error as FileLockTimeoutError).reason).toBe("unreadable");
   });
 
-  it("接管仲裁残留会过期清理（不永久卡住）", async () => {
+  it("仲裁持有者已死（ESRCH）→ 清仲裁后接管", async () => {
     writeLock({ owner: "dead-owner", pid: 999_999, at: Date.now() });
-    // 伪造一个过期的仲裁残留
-    const claim = `${lock}.takeover`;
-    writeFileSync(claim, "{}", "utf8");
-    const past = new Date(Date.now() - 60_000);
-    utimesSync(claim, past, past);
+    writeFileSync(`${lock}.takeover`, JSON.stringify({ owner: "dead-claim", pid: 999_999, at: Date.now() }), "utf8");
     const lockHandle = await acquireFileLock(lock, { waitMs: 1000 });
     expect(readLock().owner).toBe(lockHandle.owner);
     releaseFileLock(lockHandle);
+  });
+
+  it("仲裁被活进程持有 → 不按 mtime 抢（评审 P0-1），超时 busy", async () => {
+    writeLock({ owner: "dead-owner", pid: 999_999, at: Date.now() });
+    const claim = `${lock}.takeover`;
+    writeFileSync(claim, JSON.stringify({ owner: "alive-claim", pid: process.pid, at: Date.now() - 600_000 }), "utf8");
+    const past = new Date(Date.now() - 600_000);
+    utimesSync(claim, past, past); // 文件很旧，但持有进程活着 → 不抢
+
+    let error: unknown;
+    try {
+      await acquireFileLock(lock, { waitMs: 150, pollMs: 15 });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(FileLockTimeoutError);
+    expect(readLock(claim).owner).toBe("alive-claim"); // 仲裁没被误删
+    expect(readLock().owner).toBe("dead-owner"); // 旧锁也没被抢走
   });
 });
 
