@@ -20,7 +20,7 @@ find <游戏目录> -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn
 ### 第 2 步：提取内联 JS + 符号索引
 
 ```bash
-node .claude/skills/game-template-analysis/scripts/extract-inline-js.mjs \
+node .pi/game-spec/game-template-analysis/scripts/extract-inline-js.mjs \
   --html <游戏目录>/index.html \
   --out dev-examples/game-template-analysis/<slug>/out
 ```

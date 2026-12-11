@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn, execSync } from 'node:child_process'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SKILL = path.dirname(HERE)               // .claude/skills/game-template-analysis
+const SKILL = path.dirname(HERE)               // .pi/game-spec/game-template-analysis
 const REPO = path.resolve(SKILL, '..', '..', '..')
 const SERVE = path.join(REPO, '.claude', 'skills', 'game-clone', 'scripts', 'common', 'serve-game.mjs')
 

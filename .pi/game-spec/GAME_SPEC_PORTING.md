@@ -1,6 +1,7 @@
 # GAME_SPEC Skills 移植说明（PORTING）
 
 > 移植自 webbuild-kb（Game Template Factory v0.5）：`game-template-analysis`（阶段一：源码→需求基座策划案）与 `game-variant-requirements`（阶段二：基座+brief→变体需求规格）。
+> 位置：本仓库 `.pi/game-spec/`（专放游戏 spec 相关 skill，与麻将规则侧 `skills/rule-copilot`、`skills/variant-intake-interview` 分离）。
 > 本轮为**原样移植**，以下清单标注「可直接使用」与「待适配」项——适配知识库与变体流程时按此推进。
 
 ## 1. 可直接使用（零适配）

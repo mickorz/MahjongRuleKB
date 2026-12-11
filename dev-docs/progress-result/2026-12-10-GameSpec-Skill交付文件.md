@@ -3,6 +3,8 @@
 > 交付日期：2026-12-10 · 交付 commit：0b16c1b（本仓库 main）
 > 来源工程：webbuild-kb（Game Template Factory v0.5，commit 7484b3e）
 > 交付性质：Skill 原样移植 + 待适配清单（知识库/变体流程适配为后续工作）
+>
+> 位置变更（2026-12-11）：三个 Skill 已从 `skills/` 移至 `.pi/game-spec/`（专放游戏 spec 相关 skill），本文 `skills/` 路径为交付时点快照。
 
 ## 一、交付概述
 
