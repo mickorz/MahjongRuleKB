@@ -272,9 +272,16 @@ export async function intakeAnswer(res: ServerResponse, kbRoot: string, body: Re
         ? `idx:${Math.floor(body.index)}`
         : "";
   if (!key) return json(res, 400, { error: "bad_key", message: "缺少 key 或 index" });
+  const INTENT_ACTIONS = ["inherit", "modify", "add", "not_applicable", "rewrite", "pending"] as const;
+  const rawAction = typeof body.action === "string" ? body.action : "";
+  const action = (INTENT_ACTIONS as readonly string[]).includes(rawAction)
+    ? (rawAction as (typeof INTENT_ACTIONS)[number])
+    : undefined;
   const answers = writeAnswer(kbRoot, changeId, key, {
+    ...(action ? { action } : {}),
     choice: typeof body.choice === "string" ? body.choice.slice(0, 200) : "",
-    skipped: body.skipped === true,
+    ...(typeof body.note === "string" && body.note.trim() ? { note: body.note.trim().slice(0, 500) } : {}),
+    skipped: body.skipped === true || action === "pending",
     answered_at: new Date().toISOString(),
   });
   json(res, 200, { ok: true, answers });

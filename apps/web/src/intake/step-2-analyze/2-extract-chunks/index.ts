@@ -6,7 +6,7 @@ import { buildExtractionPrompt, parseModelJson, type SourceChunk } from "../../.
 import { buildSnapshot } from "../../../../../../packages/studio-runtime/src/query/rules.ts";
 import { createChatClient, resolveChatModel, ChatModelUnavailable } from "../../../../../../packages/studio-runtime/src/assistant/llm-client.ts";
 import { requireProvidersConfig } from "../../../providers-store.ts";
-import { matchScore } from "../../shared/match.ts";
+import { configMatchScore, matchScore } from "../../shared/match.ts";
 import type { ChunkTally, ExtractedItem, ExtractionProgressEvent } from "../events.ts";
 
 export const STATUS_KEY = "2.2" as const;
@@ -26,6 +26,25 @@ export function candidatesForChunk(kbRoot: string, content: string, limit = 8): 
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map(({ id, name }) => ({ id, name }));
+}
+
+/**
+ * 本段的候选基座配置（config.yaml 里的参数项）。
+ *
+ * 必须单独给模型：只给规则卡时，模型会把「8 局」这种参数塞给名字里
+ * 带「局」的规则卡（实际发生过：8 局 → 吃 HJ-R-CHI）。
+ * 配置项数量有限，命中即全给，不做截断。
+ */
+export function candidatesConfigsForChunk(
+  kbRoot: string,
+  content: string,
+): Array<{ id: string; name: string; value?: unknown }> {
+  const snap = buildSnapshot("hangzhou", { root: kbRoot });
+  if (!snap.ok) return [];
+  const all = [...snap.data.configs.values()].map((c) => ({ id: c.id, name: c.name, value: c.value }));
+  const hits = all.filter((c) => configMatchScore(content, c.name, c.value) > 0);
+  // 一段里没提到任何配置词时也给全量：模型靠「杭州取值」判断沿用还是修改
+  return (hits.length > 0 ? hits : all).slice(0, 30);
 }
 
 /** 解析模型客户端：与设置页同一顺序找 providers.json，找不到就报「模型不可用」 */
@@ -68,8 +87,9 @@ export async function extractChunks(input: ExtractChunksInput): Promise<ChunksRe
   const tally: ChunkTally = { total: input.limited.length, succeeded: 0, partial: 0, failed: 0 };
 
   for (const [chunkIndex, chunk] of input.limited.entries()) {
-    // 候选基座卡：显式传入优先，否则按本段内容现匹配
+    // 候选基座卡：显式传入优先，否则按本段内容现匹配；候选配置同理（两类不得混用）
     const candidates = input.candidateBaseRules ?? candidatesForChunk(input.kbRoot, chunk.content);
+    const configCandidates = candidatesConfigsForChunk(input.kbRoot, chunk.content);
     usedCandidates.push({ chunk: usedCandidates.length, ids: candidates.map((c) => c.id) });
     input.emit({
       type: "chunk_start",
@@ -88,6 +108,7 @@ export async function extractChunks(input: ExtractChunksInput): Promise<ChunksRe
       sourceRecordId: input.sourceRecordId,
       chunk,
       ...(candidates.length > 0 ? { candidateBaseRules: candidates } : {}),
+      ...(configCandidates.length > 0 ? { candidateConfigs: configCandidates } : {}),
     });
 
     // 直接走 client.chat：这里不需要工具调用，也不需要流式

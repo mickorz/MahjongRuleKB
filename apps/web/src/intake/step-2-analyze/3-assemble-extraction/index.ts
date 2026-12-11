@@ -12,6 +12,7 @@ import {
   type RawExtractedItem,
 } from "../../../../../../packages/studio-runtime/src/pipeline/extraction.ts";
 import type { ExtractionBatch } from "../../../../../../packages/kb-domain/src/contracts/requirement.ts";
+import { buildSnapshot } from "../../../../../../packages/studio-runtime/src/query/rules.ts";
 
 export const STATUS_KEY = "2.3" as const;
 
@@ -56,7 +57,17 @@ export function assembleAndSave(input: AssembleInput): AssembleResult {
     idPrefix: input.idPrefix,
     sourceText: input.sourceText,
   });
-  const questions = buildInterviewQuestions(batch);
+  const configValues = new Map<string, { name: string; value: unknown }>();
+  {
+    // 问题带杭州配置当前取值：AI 建议（recommendation）判断「沿用还是修改」要用它
+    const snap = buildSnapshot("hangzhou", { root: input.kbRoot });
+    if (snap.ok) {
+      for (const cfg of snap.data.configs.values()) {
+        configValues.set(cfg.id, { name: cfg.name, value: cfg.value });
+      }
+    }
+  }
+  const questions = buildInterviewQuestions(batch, { configValues });
 
   const dir = extractionDir(input.kbRoot, input.changeId);
   mkdirSync(dir, { recursive: true });

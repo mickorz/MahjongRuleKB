@@ -211,6 +211,10 @@ ${fontLink}
     color: inherit; background: #FEFCF8; border: 1px solid rgba(34,29,22,.18); border-radius: 7px; }
   .q-custom input:focus { outline: none; border-color: #A8842E; }
   .q-custom button { padding: 6px 12px; font-size: 12px; }
+  /* AI 建议（只展示不预选；confidence < 0.5 标「把握不大」转灰） */
+  .q-rec { font-size: 11px; color: #4F6E8C; margin-top: 6px; padding: 4px 8px;
+    background: #F2F6FA; border-left: 2px solid #8FAEC9; border-radius: 0 4px 4px 0; }
+  .q-rec.weak { color: #8C8272; background: #F7F5F0; border-left-color: #C9BFA8; }
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #F1E9DA; color: #8C6C22; }
   .pill.ok { background: #E8F0E8; color: #4F7A54; }
 

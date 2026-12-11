@@ -1,7 +1,8 @@
 // 第 3 步的回答 → 处置动作（沿用/覆盖/新增/不适用/重写/未答）。
 //
 // 3.1 的覆盖矩阵同步与 5.1 的提案计划共用这张映射表，放 shared/ 免得跨步 import。
-export type DecisionAction = "inherit" | "modify" | "add" | "not_applicable" | "rewrite" | "unanswered";
+export type DecisionAction = "inherit" | "modify" | "add" | "not_applicable" | "rewrite" | "pending" | "unanswered";
+
 /** 提取阶段判定的 change_intent → 决策动作（没有人工问题时用） */
 export function intentToAction(intent: string): DecisionAction {
   if (intent === "inherit") return "inherit";
@@ -47,4 +48,22 @@ export function actionOfChoice(choice: string | undefined, skipped?: boolean): D
   if (text.includes("不适用") || text.includes("不纳入") || text.includes("有误")) return "not_applicable";
   if (text.includes("重写")) return "rewrite";
   return "unanswered";
+}
+
+/**
+ * 从结构化答案取动作。
+ *
+ * 优先读 action 字段：动作由界面的按钮决定，不进自然语言里猜。
+ * 只有旧数据（没有 action）才退回按 choice 文案推断。
+ */
+export function actionOfAnswer(
+  answer: { action?: string; choice?: string; note?: string; skipped?: boolean } | undefined,
+): DecisionAction {
+  if (!answer) return "unanswered";
+  const action = answer.action;
+  if (action === "inherit" || action === "modify" || action === "add" || action === "not_applicable" || action === "rewrite" || action === "pending") {
+    return action;
+  }
+  if (answer.skipped) return "pending";
+  return actionOfChoice(answer.choice, answer.skipped);
 }

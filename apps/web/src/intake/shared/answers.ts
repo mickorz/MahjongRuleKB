@@ -10,8 +10,13 @@ import { writeJsonAtomic } from "../../../../../packages/workspace-core/src/atom
 // ── 确认问题的回答（第 3 步的落盘） ──
 
 export interface IntakeAnswer {
-  /** 选中的选项标签；空串表示跳过 */
+  /** 决策动作；旧数据没有这个字段，读取时按 choice 兜底推断（见 step-5-proposals/1-plan 的 actionOfAnswer） */
+  action?: "inherit" | "modify" | "add" | "not_applicable" | "rewrite" | "pending";
+  /** 选中的选项标签；空串表示跳过；只用于界面回显，不参与判定 */
   choice: string;
+  /** 补充说明：用户按所选操作填的具体内容（修改了什么 / 新增什么 / 为何不采用） */
+  note?: string;
+  /** 兼容旧数据：等价于 action=pending */
   skipped?: boolean;
   answered_at: string;
 }

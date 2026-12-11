@@ -4,12 +4,12 @@
 // 决策映射在 shared/decision.ts：3.1 的覆盖矩阵同步要用同一张表。
 import { readExtraction } from "../../shared/extraction.ts";
 import { answerKeyOf, readAnswers, type IntakeAnswers } from "../../shared/answers.ts";
-import { actionOfChoice, intentToAction, type DecisionAction } from "../../shared/decision.ts";
-import { matchScore } from "../../shared/match.ts";
+import { actionOfAnswer, actionOfChoice, intentToAction, type DecisionAction } from "../../shared/decision.ts";
+import { configMatchScore, matchScore } from "../../shared/match.ts";
 import { skeletonBody } from "../../shared/skeleton.ts";
 import { buildSnapshot } from "../../../../../../packages/studio-runtime/src/query/rules.ts";
 
-export { actionOfChoice, intentToAction, type DecisionAction } from "../../shared/decision.ts";
+export { actionOfChoice, actionOfAnswer, intentToAction, type DecisionAction } from "../../shared/decision.ts";
 export const STATUS_KEY = "5.1" as const;
 
 export interface ProposalPlanItem {
@@ -49,6 +49,7 @@ const ACTION_STRENGTH: Record<DecisionAction, number> = {
   inherit: 1,
   not_applicable: 0,
   rewrite: 0,
+  pending: 0,
   unanswered: 0,
 };
 
@@ -113,9 +114,27 @@ function ruleIdFor(variant: string, baseRef: string | undefined, index: number, 
  * 导致「沿用杭州」无处落地。这里按需求陈述去匹配杭州基座卡。
  * 匹配分数低于阈值就当没匹配到（宁可让人补，也不猜）。
  */
-function resolveBaseRef(kbRoot: string, statement: string): string | undefined {
+/**
+ * 给需求找杭州基座：配置类只找配置，其余只找规则卡。
+ *
+ * 两类严格分开是硬约束——混着找会出真错：配置「8 局」曾被匹配到
+ * 规则卡「吃」（HJ-R-CHI），因为规则卡的名称/正文打分对短配置名毫无意义。
+ * 宁可返回 undefined（界面显示「基座未定义」），也不拿相似名称凑数。
+ */
+function resolveBaseRef(kbRoot: string, statement: string, category: string): string | undefined {
   const snap = buildSnapshot("hangzhou", { root: kbRoot });
   if (!snap.ok) return undefined;
+
+  if (category === "config") {
+    let bestConfig: { id: string; score: number } | undefined;
+    for (const record of snap.data.configs.values()) {
+      const score = configMatchScore(statement, record.name, record.value);
+      if (!bestConfig || score > bestConfig.score) bestConfig = { id: record.id, score };
+    }
+    // 阈值 0.6：至少名称命中两个字，或名称+取值同时命中
+    return bestConfig && bestConfig.score >= 0.6 ? bestConfig.id : undefined;
+  }
+
   let best: { id: string; score: number } | undefined;
   for (const record of snap.data.rules.values()) {
     const score = matchScore(statement, record);
@@ -149,12 +168,14 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
     // 没有对应问题（提取时置信度足够）→ 按提取阶段判定的意图直接走
     const action: DecisionAction = questionIndex < 0
       ? intentToAction(req.change_intent)
-      : actionOfChoice(answer?.choice, answer?.skipped);
+      : actionOfAnswer(answer);
 
     // 提取阶段没匹配到基座卡时，这里按陈述补一次（只对需要基座的操作）
     const needsBase = action === "inherit" || action === "modify";
-    let baseRef: string | undefined = req.base_rule_refs[0];
-    if (!baseRef && needsBase) baseRef = resolveBaseRef(kbRoot, req.statement);
+    // 配置类需求忽略模型给的 base_rule_refs：模型手上只有规则卡清单，
+    // 硬挑出来的多半是错的（8 局 → 吃）。改用配置匹配重算。
+    let baseRef: string | undefined = req.category === "config" ? undefined : req.base_rule_refs[0];
+    if (!baseRef && needsBase) baseRef = resolveBaseRef(kbRoot, req.statement, req.category);
     const anchor = req.evidence_anchor;
     const evidence = {
       requirement_id: req.requirement_id,
@@ -167,8 +188,8 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       statement: req.statement,
       ...(baseRef ? { base_rule_ref: baseRef } : {}),
       action,
-      basis: answer?.choice
-        ? `第 3 步回答：「${answer.choice}」`
+      basis: answer?.choice || answer?.note
+        ? `第 3 步：${answer.action ? `动作 ${answer.action}` : `「${answer.choice}」`}${answer.note ? `；说明「${answer.note}」` : ""}`
         : questionIndex < 0
           ? `提取阶段判定意图：${req.change_intent}（无需人工确认）`
           : "第 3 步未回答",
@@ -181,11 +202,29 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
       return;
     }
     if (action === "rewrite") {
-      skipped.push({ ...item, blocked: "标记为原文有误，需重写原文后重新提取" });
+      skipped.push({ ...item, blocked: "原文有误，需修正资料后重新提取；本次不生成提案" });
+      return;
+    }
+    if (action === "pending") {
+      skipped.push({ ...item, blocked: "暂不判断（未决），本次不生成提案" });
       return;
     }
     if (action === "not_applicable") {
       skipped.push({ ...item, blocked: "本玩法不适用，记入覆盖矩阵而非提案" });
+      return;
+    }
+
+    // 配置类不生成规则卡提案：底分、局数这些要改的是 config.yaml，
+    // 走规则卡通道会产出 XS-C-JUSHU.md 这种不存在的卡。
+    // ponytail: 配置提案通道未做，先如实报告而不是生成错产物；
+    // 要支持时在 proposals-api 增加 config 目标类型。
+    if (req.category === "config") {
+      skipped.push({
+        ...item,
+        blocked: action === "inherit"
+          ? "配置沿用杭州，无需生成提案"
+          : "配置项变更需修改 config.yaml，当前提案通道只支持规则卡（后续版本支持）",
+      });
       return;
     }
 
@@ -206,25 +245,23 @@ export function buildProposalPlan(kbRoot: string, variant: string): ProposalPlan
 
     // inherit / modify 都需要基座卡
     if (!baseRef) {
-      // 「沿用杭州」的配置项本来就没有规则卡可继承（底分、局数、封顶这类
-      // 参数在杭州的 config.yaml 里，不是规则卡）。这种情况不是错误，
-      // 天然就不该生成提案——不能报成「找不到规则卡」吓人。
-      const isInheritedConfig = action === "inherit" && req.category === "config";
+      // 没有明显对应基座卡不是错误：沿用的可能本来就在 config.yaml 里（上面已拦），
+      // 规则类沿用可能是本玩法独有——让人回确认步骤改选「新增规则」。
       skipped.push({
         ...item,
-        blocked: isInheritedConfig
-          ? "配置参数沿用杭州（在 config.yaml 里，没有对应规则卡），无需生成提案"
-          : action === "inherit"
-            ? "杭州基座里没有明显对应的规则卡。如果这是本玩法独有，请回到确认步骤改选「新增规则」"
-            : "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
+        blocked: action === "inherit"
+          ? "杭州基座里没有明显对应的规则卡。如果这是本玩法独有，请回到确认步骤改选「新增规则」"
+          : "杭州基座里没有明显对应的规则卡，无法定位要修改哪条",
       });
       return;
     }
     const ruleId = ruleIdFor(variant, baseRef, index, req.category);
+    // inherit 也生成提案记录：显式留痕「这条沿用杭州」，审计链上才有账；正文不可编（no_body）
     const operation = action === "inherit" ? "inherit" : "modify";
     items.push({ ...item, proposal_operation: operation, rule_id: ruleId });
 
     if (action === "modify") {
+      // 修改必须带正文骨架：正文只有规则方知道，这里只给槽位框架
       const last = items[items.length - 1]!;
       const body = skeletonBody(last.rule_id!, req.statement, "modify");
       last.skeleton = true;

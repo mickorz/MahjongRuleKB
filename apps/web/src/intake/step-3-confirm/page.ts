@@ -124,6 +124,17 @@ export const JS_3 = `  // ── 第 3 步：确认问题 ──
         var idsLine = ids.length
           ? '<div class="muted" style="margin-top:4px;font-size:12px">涉及 ' + ids.length + " 条需求：" + ids.join("、") + "</div>"
           : "";
+        // AI 建议：只展示，不预选。判断不了就没有这一行。
+        var rec = q.recommendation;
+        var recRow = "";
+        if (rec) {
+          var recLabel = { inherit: "沿用", modify: "修改", add: "新增", not_applicable: "不采用" }[rec.action] || rec.action;
+          var weak = rec.confidence < 0.5;
+          recRow = '<div class="q-rec' + (weak ? " weak" : "") + '">' +
+            "AI 建议：<b>" + recLabel + "</b> · " + rec.reason +
+            (weak ? ' <span class="pill">把握不大</span>' : "") +
+            "</div>";
+        }
         // 自定义答案：已答内容不在预设选项里 → 回填输入框并标记选中
         var isCustom = pickedLabel && !(q.options || []).some(function (o) { return o.label === pickedLabel; });
         var customVal = isCustom ? pickedLabel : "";
@@ -135,7 +146,7 @@ export const JS_3 = `  // ── 第 3 步：确认问题 ──
           "</div>";
         return '<div class="' + cls + '" data-key="' + encodeURIComponent(key) + '">' +
           (q.header ? '<div class="muted" style="margin-bottom:4px">' + q.header + "</div>" : "") +
-          '<div class="q-title">' + q.question + "</div>" + idsLine +
+          '<div class="q-title">' + q.question + "</div>" + idsLine + recRow +
           '<div class="q-opts">' + opts + "</div>" + customRow +
           '<div class="q-actions"><button class="btn" data-skip="' + encodeURIComponent(key) + '" style="padding:4px 10px;font-size:12px">跳过</button>' + badge + "</div>" +
         "</div>";

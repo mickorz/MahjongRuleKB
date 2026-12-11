@@ -107,13 +107,14 @@ describe("行级覆盖分析", () => {
     { id: "A001", quote: "允许碰、杠、自摸、点炮。", statement: "允许碰、杠、自摸、点炮。", heading: "曲靖麻将", baseRefs: [] },
     { id: "A002", quote: "杠成后需要补牌。", statement: "杠成后需要补牌。", heading: "曲靖麻将", baseRefs: [] },
     { id: "A003", quote: "断线回来可以查看战绩。", statement: "断线回来可以查看战绩。", heading: "一、玩法范围", baseRefs: [] },
+    { id: "A004", quote: "开局翻杠牌定财神。", statement: "开局翻杠牌定财神。", heading: "一、玩法范围", baseRefs: [] },
   ];
 
   it("逐字原句 → 全部内容行覆盖", () => {
     const report = analyzeCoverage(SOURCE, headingOf, atoms);
     expect(report.profile.totalLines).toBe(4); // 两个表格行 + 两句正文（表头/分隔行/标题/空行跳过）
     expect(report.profile.coveredLines).toBe(4);
-    expect(report.profile.verbatim).toBe(3);
+    expect(report.profile.verbatim).toBe(4);
     expect(report.rewriteSuspects).toEqual([]);
     // 第 5 行被 A001 触及
     const line5 = report.lines.find((l) => l.n === 5)!;
