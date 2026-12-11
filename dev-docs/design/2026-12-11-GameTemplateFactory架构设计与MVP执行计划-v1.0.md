@@ -235,8 +235,8 @@ P0 完成标志：Agent 从 `catalog`（暂为 template.json + variant.json 两�
 > - P0-1c：template-requirements-template.md —— 重写为多文档生产规范（目录骨架/MODULE_SPEC 状态标记与章节约定/双 traceability 目录引用规则），文末保留 12 章历史对照
 > - P0-1d：README/SPEC_INDEX/模块文档错引修正 —— README 三处 11-/10- 错引与旧命名（functional-modules/FM 文档）、SPEC_INDEX 补 11-traceability 行、10 个 MODULE_SPEC 的 ATOMICITY_AUDIT 错引（10→11）、TRACEABILITY 标题残留编号、SDD/LEVEL_CONFIGURATION 两处旧目录名
 > - 路径策略：Skill 与修正均引用当前真实路径 `workspace/game-template/antpixelpuzzle/GAME_SPEC/`（P0-5 迁移时统一更新）
-> - 四项验收：1/2/4 通过；3 的遍历机制已定义并实测——实测发现 GAME_SPEC 自身缺口：REQUIREMENT_TRACEABILITY 的 050~053 与 080~085 段只有标题无表行、040-043 为一行汇总、归属列仍用 FM-0xx 旧编号，属基座文档内容问题（本轮边界内不补），变体推导首轮会将其暴露为待确认问题；另实测显式 REQ-BASE 编号 45 个（ATOMICITY_AUDIT 自称 46，差 1，待独立复核）
-> - 遗留项：TRACEABILITY 归属列与模块内关联的 FM-0xx → MOD-0xx 语义映射（已升级为 P0-1.5 处理）；ATOMICITY_AUDIT 条数口径差 1（同上）
+> - 四项验收（含评审后新增的动态验证 3/4）：1/2 通过（grep 语境过滤 + 样本路径实测）；**验收 3 通过（21/21）**：语义索引 15 路径全存在、MOD-* 通配展开 10 模块、ATOMICITY_AUDIT 语义查找在历史样本正确命中 11-traceability（兼容规则生效）、双向核对两源可提取（TRACEABILITY 44 编号 = 显式口径）、不可变约束可定位、variant-brief 存在；**验收 4 通过**：最小推导样本（`_audit/ACCEPTANCE-4-derivation-sample.md`）以 MOD-005 为例产出 10 条继承需求全部落到 REQ-BASE 原子编号（非章节引用），并产出 3 条待确认问题（brief 第 7 条 070/071 是否一并删除、033.4 挂靠、004 三模块联动）
+> - 遗留项：TRACEABILITY 归属列与模块内关联的 FM-0xx → MOD-0xx 语义映射（已升级为 P0-1.5 处理）；ATOMICITY_AUDIT 条数口径差 1（同上）（同上）
 >
 > **P0-1 修正项执行记录（2026-12-11，评审意见问题 1/2）**：
 > - 双目录统一标准：四个追踪文件（TRACEABILITY / SOURCE_EVIDENCE / UNRESOLVED_ISSUES / ATOMICITY_AUDIT）新基座一律放 `10-traceability/`；历史样本蚂蚁搬画保留 `11-traceability/` 不迁移；三个文件（analysis SKILL / variant SKILL / 生产规范）改为按文件名语义查找，先查 10 再兼容 11，禁止硬编码目录号
