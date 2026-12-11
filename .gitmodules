@@ -53,3 +53,7 @@
 	path = thirdparties/opengame
 	url = https://github.com/nexu-io/opengame.git
 	branch = main
+[submodule "thirdparties/game-creator"]
+	path = thirdparties/game-creator
+	url = https://github.com/PlayableIntelligence/game-creator.git
+	branch = main
