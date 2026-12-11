@@ -3,7 +3,13 @@
 > 调研日期：2026-12-11
 > 分析对象：`thirdparties/opengame`（nexu-io/opengame，submodule 锁定 `0394c78`，Apache 2.0）
 > 目标：为 `workspace/game-template/`（蚂蚁搬画基座策划案 + Ocean Puzzle 变体）引入类似的模板管理方式
-> 结论先行：opengame 的核心是「**目录即目录册 + 双元数据（展示/溯源）+ 基线差异覆盖变体 + 独立解析器回归**」。本仓库的 game-template 已有其中一半的雏形（variant.json ≈ remix 声明、build-meta.json ≈ edits 元数据、solution.json + replay ≈ resolve.mjs + replays.json），最大断点是**基座源码不自包含**。建议先补「模板卡 + 目录册 + 文件级溯源」三件事，机制抽象包（mechanics）缓做。
+> 结论先行：opengame 的核心是「**目录即目录册 + 双元数据（展示/溯源）+ 基线差异覆盖变体 + 独立解析器回归**」。本仓库的 game-template 已有其中一半的雏形（variant.json ≈ remix 声明、build-meta.json ≈ edits 元数据、solution.json + replay ≈ resolve.mjs + replays.json），最大断点是**基座源码不自包含**。
+
+> **修订记录（2026-12-11，第 2 版）**：按《2026-12-11-opengame模板管理分析与game-template管理借鉴评审意见》修订：
+> 1. 修正 provenance 字段设计：origin 枚举与逆向标注不一致问题，拆分为 origin / rights / evidence / sha256 四字段（§1.2）。
+> 2. 实施方案重排：原三阶段改为 P0~P3 四阶段；源码物理迁入降级为可选项（改为 sourceRef + 可配置 baseDir 的逻辑自包含）；game-edits 重定位为「实现产物管理」而非需求模型；build-meta 不再承载需求语义（只记构建事实）；mechanics 明确暂缓（两款游戏复用同一机制后再抽）（§四）。
+> 3. 风险条目措辞与四字段模型对齐（§五.1）。
+> 4. 事实核对：评审指出的六项事实引用全部实测属实（GAME_SPEC/README.md:37 单文件重定位说明、game-template-analysis/SKILL.md:173,183 与 game-variant-requirements/SKILL.md:8,30,79 仍以单文件为产物/输入、样本路径 dev-docs/research/game-template/ 在本仓库不存在——位于 webbuild-kb 侧）。事实源统一与架构设计转入新文档《Game Template Factory 架构设计与 MVP 执行计划 v1.0》（dev-docs/design/）。
 
 ## 一、OpenGame 模板管理体系全景
 
@@ -59,6 +65,8 @@ templates/
 ```
 
 `origin` 枚举区分三类出处：`original-authored`（人写）/ `original-generated-ai`（AI 生成）/ `open-source-licensed`（第三方开源），每文件带 sha256——既满足版权合规审计，又能检测模板被意外篡改。
+
+> 评审修正：origin 单字段混装「文件来源 / 版权状态 / 证据可信度」三个概念，且逆向产物无法归类。借鉴时拆为四字段：`origin`（original-authored / ai-generated / third-party / reverse-extracted）、`rights`（license 枚举或 unknown）、`evidence`（源码位置、代码版本、运行时验证证据）、`sha256`（完整性指纹）。
 
 ### 1.3 Remix 声明：可变点抽成配置（gold-miner 样本）
 
@@ -166,27 +174,41 @@ workspace/game-template/
 | 基线契约/分发清单 | game-sdk-baseline / game-downloads | 无 | 低 |
 | Agent 工作流门禁 | 意图三分 + 自测钩子 + 验证顺序 | .pi/game-spec 两个 skill，无验证门禁层 | 中 |
 
-## 四、借鉴方案（分三阶段）
+## 四、借鉴方案（P0~P3 四阶段，按评审意见重排）
 
-### 阶段一：补自包含与元数据（对齐 opengame 的「目录即目录册」）
+> 评审核心修正：本项目的核心验证目标不是「模板管理平台」，而是**变体生产链闭环**（源码 → 需求基座 → 变体需求 → 新程序）。模板管理是配套基础设施，优先级后置；自包含指**逻辑可复现**（sourceRef + 指纹），不要求物理复制源码。
 
-1. **基座源码迁入**：把蚂蚁搬画游戏源码从 webbuild-kb（`workspace/game-clone/standalone/antpixelpuzzle`）迁到本仓库，落位建议 `workspace/game-template/bases/antpixelpuzzle/`（源码 + GAME_SPEC 文档包同级，目录自包含）。
-2. **模板卡 `template.json`**（仿 game.json，裁剪游戏发布字段）：`id / title / description / genre / status / entry / specDir（GAME_SPEC 路径）/ baseDir（源码路径）/ createdAt / updatedAt`。
-3. **`provenance.json`**（可直接复用 opengame 的 schemaVersion 1 格式）：对基座源码做一次文件级 origin/license/sha256 盘点——`extract-inline-js.mjs` 已经能产出符号索引，加一个哈希盘点模式即可。
-4. **`catalog.json`**（顶层一张表，仿 game-sdk-baseline + game-downloads 合并的最小版）：登记全部基座与变体的 `id / kind（base|variant）/ baseRef / status / paths / sha256`。静态 JSON 起步，不做服务。
+### P0：统一模板需求模型（最高优先级）
 
-完成后：变体链条在本仓库闭环（variant.json → 本地基座源码 → build → validate → builds/），`.pi/game-spec` 三个脚本的 BASE_DIR/SERVE 适配有了落点。
+1. **确立 GAME_SPEC 多文档为唯一事实源**：`.pi/game-spec` 两个 skill 中单文件 `GAME_TEMPLATE_REQUIREMENTS.md` 的产物/输入定位改为「由 GAME_SPEC 编译生成的视图（如仍需要）」，消除双事实源。
+2. **定义 template.json 数据结构**：requirements 为一等公民（path + version + fingerprint），含 engineProfile 与可变边界声明（详见《架构设计与 MVP 执行计划 v1.0》§P0）。
+3. **定义变体需求文档与基座的版本关联**：`baseTemplateId / baseRequirementsVersion / variantRequirementsVersion`，基座需求升级时能定位受影响变体。
+4. **统一变化类型语义**：保留/配置化/替换/扩展/修改/删除 六类，需求层描述语义变化，与 game-edits 的文件级差异区分开。
 
-### 阶段二：变体模型对齐（基线差异覆盖）
+### P1：打通源码访问（逻辑自包含，不强制迁移）
 
-5. **variant.json 增加参数钳制**：`mechSwitches` 与每日池参数补 `min/max/default`（仿 remix.params / settings.json），validate-variant 验收时钳制校验。
-6. **build-meta.json 补 removed 清单**（仿 edits.json）：compose 统计已有，补上「删除了哪些文件/段落」，变体差异完整可审计。
-7. **validate-variant 接入「自检用例」**（仿 simulated-regression）：加一个「故意改坏结算必须验出失败」的自检断言，防止验收器静默失效。
+1. 三个脚本（build-variant / validate-variant / replay-solved）的硬编码路径改为 CLI 参数（`--base-dir` / `--variant` / `--output`）。
+2. 支持通过模板 ID 从 template.json 解析 sourceRef（源码可在 webbuild-kb、独立仓库或本地目录）。
+3. template.json 记录源码 revision + sha256，保证「无论源码在哪里，同一套 Skill 可复现」。
+4. 仅在需要独立交付/归档/离线构建时，再把源码打包进模板目录（source/ 子目录）。
 
-### 阶段三（可选）：机制抽象包
+### P2：验证完整变体生产链（核心验证目标）
 
-8. 若后续要沉淀「拼画消除类玩法」的可复用机制（多游戏复用同一玩法骨架），按 mechanics/ 结构抽包：rules.json（带源码锚点）+ settings.json + replays.json + resolve.mjs。
-9. **暂不借鉴**：catalog 服务化（catalog-service/web 快照，静态 JSON 够用）、10 语言 i18n 内嵌（本仓库变体 i18n 走替换表）、发布/广告网络集成（publish 相关全链路）、themeAi 重绘槽（无 AI 生图管线）。
+1. game-template-analysis：源码 → 需求基座（GAME_SPEC）。
+2. game-variant-requirements：基座 + 原始需求（variant-brief）→ 完整变体需求（VARIANT_REQUIREMENTS + TRACEABILITY）。
+3. **补齐第三个 Skill：game-variant-implementation**（变体需求 + 原始源码 → 新程序），当前缺失——这是评审指出的最大能力缺口。
+4. 自动生成需求追踪与实现报告；文件级 diff 作为实现结果审计，不反向决定需求。
+5. 两轮实验：实验 A（Ocean Puzzle，验证继承与替换）→ 实验 B（增加一项玩法逻辑变化，验证需求推导与代码修改，mechSwitches 非空的真变体）。
+
+### P3：完善模板管理（闭环验证通过后再做）
+
+1. provenance.json（四字段：origin / rights / evidence / sha256）。
+2. catalog.json（静态目录册）。
+3. 文件级差异记录（实现层变更清单，区别于需求层语义变化）。
+4. mechanics 机制抽象包：**暂缓**——等至少两款游戏真正复用同一机制再抽取。
+5. 目录服务化：**暂缓**——静态 JSON 够用。
+
+> 不借鉴清单不变：catalog 服务化、10 语言 i18n 内嵌、发布/广告网络集成、themeAi 重绘槽。
 
 ### 同构映射速查（本仓库 ↔ opengame）
 
@@ -202,7 +224,7 @@ workspace/game-template/
 
 ## 五、风险与约束
 
-1. **License 边界**：opengame 为 Apache 2.0（thirdparties/REFERENCES.md REF-017 已登记），**只读参考**；借鉴 schema 字段设计与目录结构属于方法论提炼，不复制其代码文件。蚂蚁搬画基座自身的素材版权状态需在 provenance.json 里如实标注 origin（逆向分析产物标 `reverse-engineered` 或沿用 GAME_SPEC 的证据分级）。
+1. **License 边界**：opengame 为 Apache 2.0（thirdparties/REFERENCES.md REF-017 已登记），**只读参考**；借鉴 schema 字段设计与目录结构属于方法论提炼，不复制其代码文件。蚂蚁搬画基座自身的素材版权状态需在 provenance.json 里如实标注（按四字段模型：origin 标逆向提取、rights 按实际判定、evidence 记源码位置与代码版本，沿用 GAME_SPEC 的证据分级）。
 2. **只读第三方**：`thirdparties/opengame` 不做任何修改；所有借鉴实现落在 `workspace/game-template/` 与 `.pi/game-spec/`。
 3. **不与麻将知识库流程耦合**：game-template 是游戏域实验场；杭州/萧山规则域的对应物仍是编译器（packages/compiler），本方案不改动 rulebook 侧任何内容。
 4. **规模控制**：本仓库 game-template 当前 1 基座 + 1 变体，阶段一的 catalog.json 一张扁平表足够；等变体数 >5 再考虑分层索引或服务化（对应 ponytail 原则：不为未来需求提前增加复杂度）。
