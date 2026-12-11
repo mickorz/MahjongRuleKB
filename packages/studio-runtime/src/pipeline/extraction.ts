@@ -101,14 +101,16 @@ export function buildExtractionPrompt(input: {
     "任务：把给定原文段落拆成「原子需求」——一条需求只表达一件事。",
     "硬性要求：",
     "1. 只输出 JSON 数组，不要任何解释文字；每条字段见下。",
-    "2. 每条必须带证据：heading_path（标题路径）、line_range（行号闭区间）、excerpt（≤200 字原文片段）。",
-    "3. base_rule_refs 只能从候选清单里选；没有候选就留空数组，禁止编造 ID。",
-    "4. 原文没写的不要补；不确定的 change_intent 填 unknown，confidence 如实给低分。",
-    "5. category 取值：rule / config / formula / settlement / timing / ui。",
-    "6. change_intent 取值：inherit / modify / add / not_applicable / unknown。",
-    "7. confidence < 0.5 的条目必须把 change_intent 标为 unknown（后续会转成拷问问题）。",
+    "2. statement 必须逐字引用原文的一句（一行表格 cell 或一句完整的话），不得改写、概括、合并、补充；标点与用词保持原文。",
+    "3. quote_line 给出该句在「原文」里出现的行号（原文首行 = 1）。同一句重复出现时取第一次。",
+    "4. 每条必须带 excerpt（≤200 字原文片段，含该句所在的表格行或上下文）。",
+    "5. base_rule_refs 只能从候选清单里选；没有候选就留空数组，禁止编造 ID。",
+    "6. 原文没写的不要补；不确定的 change_intent 填 unknown，confidence 如实给低分。",
+    "7. category 取值：rule / config / formula / settlement / timing / ui。",
+    "8. change_intent 取值：inherit / modify / add / not_applicable / unknown。",
+    "9. confidence < 0.5 的条目必须把 change_intent 标为 unknown（后续会转成拷问问题）。",
     "",
-    "字段：requirement_id（自定义唯一串）、statement、category、change_intent、base_rule_refs、slots_hint、confidence、evidence。",
+    "字段：requirement_id（自定义唯一串）、statement（原文原句）、quote_line（原句行号）、category、change_intent、base_rule_refs、slots_hint、confidence、evidence。",
   ].join("\n");
 
   const candidates = candidateBaseRules.length > 0
@@ -144,6 +146,8 @@ export interface RawExtractedItem {
   base_config_refs?: string[];
   slots_hint?: string[];
   confidence?: number;
+  /** 原句在原文中的行号（模型给的，服务端会用归一化匹配复核） */
+  quote_line?: number;
   evidence?: { heading_path?: string[]; line_range?: [number, number]; excerpt?: string };
 }
 
@@ -183,6 +187,8 @@ export function assembleBatch(input: {
   items: RawExtractedItem[];
   /** requirement_id 前缀��如 TL → TL-F-001） */
   idPrefix: string;
+  /** 源文本（原文）。给了就做两件事：quote_line 复核定位真实行号、heading_path 拼成完整路径 */
+  sourceText?: string;
   nowIso?: string;
 }): {
   batch: ExtractionBatch;
@@ -231,6 +237,10 @@ export function assembleBatch(input: {
       merged_from: [] as string[],
       target_variant: variant,
     };
+
+    // 服务端证据校准：模型给的行号/标题路径不可信（实测 145/917 行号是 [1,1]、路径只有单层）。
+    // 用「statement 归一化后在源文本中定位」复核；定位到就用真实值，否则保留模型值。
+    if (input.sourceText) calibrateEvidence(candidate, input.sourceText, item.quote_line);
 
     const parsed = extractedRequirementSchema.safeParse(candidate);
     if (!parsed.success) {
@@ -392,4 +402,59 @@ export function toAskUserQuestionArgs(drafts: readonly InterviewQuestionDraft[])
       ...(d.multiSelect ? { multiSelect: true } : {}),
     })),
   };
+}
+
+/** 归一化：剥掉 markdown 转义与全部非中文/字母数字字符（与 apps/web 的 normalize 同口径） */
+function normZh(text: string): string {
+  return String(text ?? "")
+    .replace(/\\([\\`*_{}[\\]()#+\\-.!|>~])/g, "$1")
+    .replace(/[^A-Za-z0-9\u4e00-\u9fff]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * 证据校准（纯函数）：
+ * - 行号：statement（原句）在源文本里的首次出现位置；quote_line 给了且对得上就用它，否则用归一化定位
+ * - 标题路径：模型只给单层标题时，拼上该行所属的完整标题栈
+ */
+function calibrateEvidence(
+  candidate: { statement: string; evidence_anchor: { heading_path: string[]; line_range: [number, number]; excerpt: string } },
+  sourceText: string,
+  quoteLine: number | undefined,
+): void {
+  const lines = sourceText.split(/\r?\n/);
+  const needle = normZh(candidate.statement);
+  if (needle.length < 6) return; // 「杠成后需要补牌」是 7 字；阈值不能高于最短原子句
+
+  // 1) 行号：优先信 quote_line（归一化后能对上），否则全文归一化定位
+  let lineNo = 0;
+  if (typeof quoteLine === "number" && quoteLine >= 1 && quoteLine <= lines.length && normZh(lines[quoteLine - 1] ?? "").includes(needle)) {
+    lineNo = quoteLine;
+  } else {
+    for (let i = 0; i < lines.length; i += 1) {
+      if (normZh(lines[i] ?? "").includes(needle)) {
+        lineNo = i + 1;
+        break;
+      }
+    }
+  }
+
+  // 2) 标题栈：模型常只给最内层标题；按定位到的行重建完整路径
+  if (lineNo > 0) {
+    const stack: string[] = [];
+    for (let i = 0; i < lineNo - 1; i += 1) {
+      const m = /^(#{1,6})\s+(.+?)\s*$/.exec(lines[i] ?? "");
+      if (m) {
+        const level = m[1]!.length;
+        while (stack.length > 0 && stack.length >= level) stack.pop();
+        stack.push(m[2]!);
+      }
+    }
+    const leaf = candidate.evidence_anchor.heading_path.at(-1);
+    if (leaf && !stack.includes(leaf)) stack.push(leaf);
+    if (stack.length > 0) candidate.evidence_anchor.heading_path = stack;
+
+    // 找到行号且和模型给的不一致 → 用真实行号（单句按单行区间）
+    candidate.evidence_anchor.line_range = [lineNo, lineNo];
+  }
 }

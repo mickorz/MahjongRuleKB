@@ -83,10 +83,11 @@ describe("提取 prompt", () => {
     expect(user).toContain("必须为空数组");
   });
 
-  it("system 要求只输出 JSON 且必须带证据", () => {
+  it("system 要求只输出 JSON 且 statement 必须逐字原句", () => {
     const { system } = buildExtractionPrompt({ variant: "x", changeId: "CHG-001", sourceRecordId: "SRC-000001", chunk });
     expect(system).toContain("只输出 JSON");
-    expect(system).toContain("证据");
+    expect(system).toContain("不得改写");
+    expect(system).toContain("quote_line");
   });
 });
 

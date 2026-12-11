@@ -26,6 +26,10 @@ export interface AssembleInput {
   model: string;
   rawLengths: number[];
   candidateChunks: Array<{ chunk: number; ids: string[] }>;
+  /** 原文全文：服务端证据校准（行号定位、标题路径补全）与行级覆盖分析都要它 */
+  sourceText: string;
+  /** 切块结果（行号 → 标题路径映射用）；1-chunk-source 传进来 */
+  chunks?: Array<{ lineRange: [number, number]; headingPath: string[] }>;
 }
 
 export interface AssembleResult {
@@ -50,6 +54,7 @@ export function assembleAndSave(input: AssembleInput): AssembleResult {
     fileSha256: input.fileSha256,
     items: input.items,
     idPrefix: input.idPrefix,
+    sourceText: input.sourceText,
   });
   const questions = buildInterviewQuestions(batch);
 

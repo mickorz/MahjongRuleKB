@@ -61,6 +61,8 @@ export async function runExtraction(input: ExtractionRunInput): Promise<Extracti
     model: client.model,
     rawLengths,
     candidateChunks,
+    sourceText: source.text,
+    chunks: source.chunks,
   });
 
   emit({
