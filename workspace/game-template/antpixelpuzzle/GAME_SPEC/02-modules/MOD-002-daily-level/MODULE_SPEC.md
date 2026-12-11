@@ -1,6 +1,6 @@
 # MOD-002 关卡选择与每日一关
 
-> 状态：Base（基座全量继承）· 来源：REQ-BASE-010、REQ-BASE-006 · 源码：DAILY 节 10281-10315、dailyCard/menuPlace 12934
+> 状态：Base（基座全量继承）· 来源：REQ-BASE-010、REQ-BASE-043 · 依赖：REQ-BASE-006（主责 MOD-001，本模块负责 ?daily 分流）· 源码：DAILY 节 10281-10315、dailyCard/menuPlace 12934
 
 ## 1. 功能目标与职责
 
@@ -34,7 +34,7 @@
 
 ## 6. 源码证据
 
-DAILY_EPOCH/FROM/GAP/HARD_DAYS 10284、池表 10290-10291、dailyLevel 10294-10309、levelMechs 10325、introNext 10360。
+DAILY_EPOCH/FROM/GAP/HARD_DAYS 10284、池表 10290-10291、dailyLevel 10294-10309、levelMechs 10924、introNext 10360。
 
 
 ---

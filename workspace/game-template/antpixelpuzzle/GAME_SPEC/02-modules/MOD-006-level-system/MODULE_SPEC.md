@@ -1,6 +1,6 @@
 # MOD-006 关卡系统（定义 / 生成 / 指纹 / 解资产）
 
-> 状态：Base（基座全量继承，含可解性自验纪律）· 来源：REQ-BASE-030/031/032/033/040/041/043/082 · 源码：FOODS 673-9083、buildLevel 10022、tryBuild 10106、levelPrint 10031、SOLVED 消费 10422
+> 状态：Base（基座全量继承，含可解性自验纪律）· 来源：REQ-BASE-030、REQ-BASE-031、REQ-BASE-032、REQ-BASE-082、REQ-BASE-084（§9）、REQ-BASE-087（§10）· 依赖：REQ-BASE-033（主责 MOD-005）、REQ-BASE-040、REQ-BASE-041（主责 全局，03-system-design/SDD_DATA_MODEL.md）、REQ-BASE-043（主责 MOD-002）· 源码：FOODS 673-9084、buildLevel 10022、tryBuild 10106、levelPrint 10031、SOLVED 11024
 
 ## 1. 功能目标与职责
 
@@ -42,6 +42,50 @@
 - 60 关（变体）全部解生成 + turbo 回放通过（GTA-5 实测）。
 - 同 seed 重建指纹一致（GTA-1 A 级）。
 
+## 8. 不可变约束（REQ-BASE-082 可解性自验纪律）
+
+**纪律内容**：生成的每一关必须在收货前通过可解性自验——`deal` 内以 `fastSim(E,d.cols,baseSlots-1,POLICY.ideal,r)` 留一槽验证通过才收（80 次尝试）；tuned tier 改用 sensible 胜率匹配 target（200 次 × 16 模拟，§3 第 4 步）。
+
+**边界与配套**：
+
+- fastSim 偏乐观（rules-only，不含真实渲染/输入时序），自验通过不等于可上线：候选解必须真实引擎回放（playOutG）通过后才允许注入 SOLVED（§6 边界，GTA-2 19/840 分歧实测）。
+- 082 与 032 配套：082 管生成期自验，032 管上线门禁（指纹无已验证胜局的关卡拒绝上线）。两者不可互相替代。
+
+**验证方法**：tryBuild 任意 seed 产出关均能给出 fastSim 留一槽通过记录；最终以 SOLVED 真实回放 100% 胜为准。
+
+## 9. 不可变约束（REQ-BASE-084 pal 字符集约束）
+
+**约束内容**：关卡定义的 `pal:{字符→hex}` 字符集必须 ⊆ build() 输出字符集——`artOf(F)` 执行 build() 后以 `keys=Object.keys(F.pal)` 逐格 `keys.indexOf(...)` 查色，build 输出字符不在 pal 中即成画洞（§3 第 1 步）。
+
+**边界**：
+
+- 该约束同时落在 030.3（六要素定义）与 050.2（程序化像素画）两处，属同一约束的两次落地，主责均为 MOD-006。
+- 变体生产侧：换 pal 主题色系时必须同步校验 build() 输出字符集不变，否则成画破损且指纹变化。
+
+**验证方法**：build() 输出网格逐格 keys.indexOf 无 -1（无洞）；levelPrint 指纹与 pal 集合绑定比对。
+
+## 10. 难度曲线 ARCS 模型（REQ-BASE-087.1）
+
+**五种曲线模型**（`source/index.html:9137-9143`，`T.arc` 选键，f 为进度 p∈[0,1] → 难度系数函数）：
+
+| 键 | 名称 | 曲线形态 |
+|----|------|---------|
+| open | 开局难 | p<0.35 高难（1.7），其余 0.45 |
+| mid | 中盘难 | 前段平缓，中段峰值后回落（exp 峰形） |
+| end | 收尾难 | p>0.62 高难（1.7），其余 0.45 |
+| wave | 起伏 | 紧松交替（exp 双峰组合） |
+| all | 全程 | 恒定 1.2 |
+
+**对关卡生成的影响**（`source/index.html:10258-10263`，deal 消费）：
+
+- 盒子顺序扰动：deal 洗牌排序键 `k = i + r()*chaos*arc(i/(nB-1))`——难度系数高的进度段被更大概率提前/打乱。
+- hidden 分布：铺设时 `r() < F.hidden * arc(k/(nB-1))`——难度系数放大对应进度段的隐藏概率，实际改变关卡难度而不只是视觉。
+- 因此 087 主责在 MOD-006（生成语义），而非仅 UI 展示。
+
+**展示契约归属（不在本节定义）**：087.2（#arcCv 曲线绘制、进度指示、显示与隐藏契约）定义见 04-ui-design/UI_PAGE_INVENTORY.md §3；HUD 初始化/更新时点由 MOD-001（006.5）与 MOD-007（007.1）负责；MOD-004 不承担 087 主责。
+
+**源码证据**：ARCS 定义 9137-9143；生成消费 10258-10263；drawArcCurve/drawArcHud 11052-11060。
+
 
 ---
 
@@ -79,4 +123,5 @@
 - **REQ-BASE-050.1** build() 原语组合生成（mkGrid/paint/outline/inE/inTri/hash）（追溯：REQ-BASE-050）
 - **REQ-BASE-050.2** pal 字符集约束（追溯：REQ-BASE-050）
 - **REQ-BASE-050.3** 菜单缩略图运行时绘制（drawArt）（追溯：REQ-BASE-050）
+- **REQ-BASE-087.1** ARCS 五种曲线模型及对关卡生成的影响（deal 盒子顺序扰动 + hidden 分布，见 §10）（追溯：REQ-BASE-087）
 

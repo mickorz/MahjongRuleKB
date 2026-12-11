@@ -1,6 +1,6 @@
 # MOD-005 核心游戏逻辑（推进 / 寻路 / 啃食 / 胜负）
 
-> 状态：Base（基座全量继承，**不可变约束**）· 来源：REQ-BASE-021、REQ-BASE-022、REQ-BASE-023、REQ-BASE-080 · 源码：advance 10920、step 10925、getBFS 10852、findTarget 10876、bite 11081
+> 状态：Base（基座全量继承，**不可变约束**）· 来源：REQ-BASE-021、REQ-BASE-022、REQ-BASE-023、REQ-BASE-080 · 源码：advance 11522、step 11527、getBFS 11454、findTarget 11478、bite 11683
 
 ## 1. 功能目标与职责
 
@@ -36,7 +36,32 @@
 
 ## 7. 源码证据
 
-advance 10920、step 10925-11080、bite 11081-11129、findTarget 10876-10919、PathMap.climb 10840、胜负 10974/10978。
+advance 11522、step 11527-11594、bite 11683-11700、findTarget 11478、PathMap 11437、胜负判定 11576-11592。
+
+## 8. 不可变约束（REQ-BASE-081 主链不可随意重构）
+
+**主链函数链**（行为等价基准，任何重构不得改变链路语义与顺序）：
+
+```
+takeBox 11291（取盒入槽）→ step 11527（固定步长推进）→ findTarget 11478（BFS/Dijkstra 寻路）
+→ bite 11683（到态哈食）→ 胜负判定 11576-11592（step 内联）（left===0 且全静）
+```
+
+**重构边界**：
+
+- 不得改变主链函数的调用顺序、输入输出语义与确定性保证（TICK=1/120、u 按棋盘格数累加，与像素/帧时/随机无关）。
+- 依赖消费方受此约束保护：MOD-008 RESCUE（rewindG 依赖 simState 快照链与 fastSim/playOutG 语义）、MOD-006 求解管线（fastSim/smartPlay 消费同一 step 语义）。改动主链必须同步回归这两处。
+- 与 REQ-BASE-080 的关系：080 约束确定性引擎（§4），081 约束主链函数链本身，两者共同构成核心循环不可变面。
+
+**验证方法**：SOLVED 序列回放 100% 胜（原作 840/840）+ speed=3 与 speed=30 逐位一致（GTA-2/5）。
+
+## 9. 不可变约束（REQ-BASE-085 机制钩子串改动需全回归）
+
+**钩子锚点清单**：机制钩子（frost/web/mold/gate/scale/tide/snow）在 step/takeBox 各锚点串行触发；任一锚点的触发顺序、守卫条件或副作用语义发生变化，即视为钩子串改动。
+
+**回归要求**：钩子串改动必须全量机制回归——40 机制开关矩阵（05-game-rules/GAME_RULES.md §4）+ 全关卡 SOLVED 回放；不允许只回归单个被改机制的用例。
+
+**验证方法**：全关卡 SOLVED 序列回放通过 + 逐位指纹比对（levelPrint 前后一致，机制集合不变时）。
 
 
 ---
@@ -73,5 +98,6 @@ advance 10920、step 10925-11080、bite 11081-11129、findTarget 10876-10919、P
 - **REQ-BASE-033.1** fastSim rules-only 快进模拟（预筛）（追溯：REQ-BASE-033）
 - **REQ-BASE-033.2** smartPlay/fogPlay look-ahead 玩家（追溯：REQ-BASE-033）
 - **REQ-BASE-033.3** playOutG 真实引擎回放校验（原作 verify 纪律）（追溯：REQ-BASE-033）
-- **REQ-BASE-033.4** RESCUE 局内时间回溯（fastSim 粗筛+真实校验着陆）（追溯：REQ-BASE-033）
+
+> 原 REQ-BASE-033.4（RESCUE 局内时间回溯）已并入 REQ-BASE-011.3（Owner 裁决 H3，2026-12-11），033 仅保留 033.1~033.3；011.3 见 MOD-008 §4A。
 

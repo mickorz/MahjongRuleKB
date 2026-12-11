@@ -17,21 +17,15 @@
     "path": "GAME_SPEC/",
     "version": "0.5",
     "algorithm": "game-spec-fingerprint-v1",
-    "fingerprint": "8f0ae5e4e94c53f429c6661a31cd53a0a65a5c05deb75030fae04e15e20cb0f4",
+    "fingerprint": "445e7bf08950da10bed0597e16a21a89d3e62c2dc98c5aee30c0686b5833abf0",
+    "previousFingerprint": "8f0ae5e4e94c53f429c6661a31cd53a0a65a5c05deb75030fae04e15e20cb0f4",
     "manifest": "GAME_SPEC/_audit/fingerprint-manifest.json",
     "provisionalReasons": [
-      "H1：REQ-BASE-086 撤销并入 011.1（编号收缩）待裁决",
-      "H2：REQ-BASE-087 难度弧 HUD 归属主责三选一待裁决",
-      "H3：REQ-BASE-033.4 并入 011.3 待裁决",
-      "H4：012/013 幽灵编号正式废弃登记（含 DOCUMENT_AUDIT 同步）",
-      "H5：SDD_DATA_MODEL 等 13 存根扩写（040-042 死锚根治）",
-      "H6：060/061/062 与 004 定义行回填",
-      "H7：081/082/083/084/085 独立定义行补齐（原漏 084，本轮修正）",
-      "H8：073 与 MOD-010 标题虚位处置",
-      "H9：FOODS 行号三源不一致权威重测",
-      "H12：模块头部缩写来源行格式规范化"
+      "全部阻塞裁决（H1~H9、H12、S1~S4）已落地并经 Batch C 独立复核确认",
+      "待 Owner 宣布 frozen（技术条件已满足：重算一致、口径 45 母需求/117 原子、阻塞项清零）",
+      "H10（DOCUMENT_AUDIT 重写）与 H11（原子需求测试绑定）非阻塞，分别后续修订/纳入 Batch 3"
     ],
-    "frozenNote": "以上裁决完成并重算指纹一致后，status 升 frozen；指纹排除 _audit/** 与 DOCUMENT_AUDIT.md（game-spec-fingerprint-v1 长期规范）"
+    "frozenNote": "指纹排除 _audit/** 与 DOCUMENT_AUDIT.md（game-spec-fingerprint-v1 长期规范）；45 母需求/117 原子子需求经 Batch C 独立复核确认"
   },
   "variability": {
     "model": "variation-model-v0.5",

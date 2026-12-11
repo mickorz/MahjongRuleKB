@@ -34,4 +34,11 @@
 
 - **REQ-BASE-002（B）** 原生 Canvas 2D + 原生 JavaScript，无游戏引擎；单 HTML 文件（index.html，主脚本 604-13887 行）。
 - **REQ-BASE-003（A）** 静态 HTTP 运行；统计/广告离线静默失败不影响游玩。
-- 详见 04-sdd/SDD-OVERVIEW.md。
+- 详见 03-system-design/SDD_OVERVIEW.md。
+
+## 1.6 品牌身份（REQ-BASE-004）
+
+**REQ-BASE-004（B）** 玩家可见品牌身份：中文名「蚂蚁搬画」，英文名 Crumb Colony（微信分享名 WX_NAME 同值，source/index.html:13587）。
+
+- 常量落点：MOD-001 菜单品牌区（英文像素字 + 中文标题 + 描述）、MOD-010 WX_NAME/WX_IMG 微信入口常量。
+- 与 REQ-BASE-083（存档键隔离）的区分：004 只约束玩家看到的品牌身份（显示名、品牌区文案）；变体改显示名不自动推导存档键修改，存档键（crumb-colony-v2 主键 + 附属键族）仍由 083 独立约束（H6 裁决，2026-12-11）。

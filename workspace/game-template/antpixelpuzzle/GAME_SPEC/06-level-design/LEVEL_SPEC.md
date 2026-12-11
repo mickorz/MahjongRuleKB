@@ -34,7 +34,7 @@
 | expert | 16 | 4 | 0.15 | 超难 |
 
 - chaos：盒序漂移强度；links：连体盒对数；target：sensible 玩家 16 局胜率目标。
-- 难度曲线（ARCS）：open/mid/end/wave/all 五型——hot 区间集中 hidden/连体。
+- **REQ-BASE-087.1 定义处（H2 裁决，与 02-modules/MOD-006-level-system/MODULE_SPEC.md §10 互引）**：难度曲线 ARCS 模型——`T.arc` 选键，f(p) 五型：open（开局难，p<0.35 高难 1.7，余 0.45）/ mid（中盘难，exp 峰形）/ end（收尾难，p>0.62 高难 1.7，余 0.45）/ wave（起伏，双峰）/ all（全程恒 1.2）。对关卡生成的影响：deal 盒序扰动（排序键 `k=i+r()*chaos*arc(i/(nB-1))`）与 hidden 概率放大（`r()<F.hidden*arc(k/(nB-1))`）——ARCS 参与实际难度而不只是展示（源码 ARCS 9137-9143、生成消费 10258-10263）。
 
 ## 4. 数值参数
 

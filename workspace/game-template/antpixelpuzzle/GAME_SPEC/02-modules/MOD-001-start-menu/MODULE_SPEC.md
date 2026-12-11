@@ -1,6 +1,6 @@
 # MOD-001 启动与菜单系统
 
-> 状态：Base（基座全量继承）· 来源：REQ-BASE-005、REQ-BASE-062 · 源码：boot 13871、renderMenu 12851、menuPlace 12920 附近、CHAPTERS 12852
+> 状态：Base（基座全量继承）· 来源：REQ-BASE-005 · 依赖：REQ-BASE-062（主责 全局 UI，04-ui-design/UI_GLOBAL_STANDARDS.md；实现落点 MOD-004 layout）· 源码：boot 13871、renderMenu 13467、menuPlace 13503 附近、CHAPTERS 13454
 
 ## 1. 功能目标与职责
 
@@ -28,7 +28,7 @@
 
 ## 5. 与其他模块的交互
 
-- FM-002（每日卡内容）、FM-007（totalStars 读 save.stars）、FM-003（进关后输入切换）。
+- MOD-002（每日卡内容）、MOD-007（totalStars 读 save.stars）、MOD-003（进关后输入切换）。
 
 ## 6. 验收条件
 
@@ -37,7 +37,7 @@
 
 ## 7. 源码证据
 
-renderMenu 12851、CHAPTERS 12852、lazyArt/paintArt 12864-12879、hereLevel 12893、boot 13871-13884。
+renderMenu 13467、CHAPTERS 13454、lazyArt/paintArt 12864-12879、hereLevel 13495、boot 13871-13884。
 
 
 ---

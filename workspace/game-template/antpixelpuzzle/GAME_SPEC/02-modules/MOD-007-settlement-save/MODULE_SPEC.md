@@ -1,6 +1,6 @@
 # MOD-007 结算与存档
 
-> 状态：Base（基座全量继承，键名须变体隔离）· 来源：REQ-BASE-007、REQ-BASE-008、REQ-BASE-083 · 源码：showWin 12733、showLose 12748、STATE 10348-10390
+> 状态：Base（基座全量继承，键名须变体隔离）· 来源：REQ-BASE-007、REQ-BASE-008、REQ-BASE-073（§4A 073.1）、REQ-BASE-083（§6）· 源码：showWin 13335、showLose 13349、KEY 10375 及存档键族
 
 ## 1. 结算规则
 
@@ -20,7 +20,7 @@
 | invCut | 削减标记 | 一次性 |
 
 - 附属键：cc-att（尝试数）、cc-pid（统计 id）、cc-music、crumb-colony-lang、cc-imported（迁移标记）。
-- 旧域迁移：`#import=<base64url>` 一次性合并（stars/inv 取大、seen/daily 并集、lang/music/pid 仅空缺时）。
+- 旧域迁移：`#import=<base64url>` 一次性合并（stars/inv 取大、seen/daily 并集、lang/music/pid 仅空缺时）。迁移与合并语义主责本模块 073.1（H8 裁决）；MOD-010 §4 仅保留 #import 入口职责。
 
 ## 3. 边界情况
 
@@ -34,7 +34,15 @@
 
 ## 5. 源码证据
 
-STATE 10348-10390（KEY/importMoved/persist）、showWin 12733-12746、showLose 12748、updateHud 10500。
+KEY 10375 及存档键族（KEY/importMoved/persist）、showWin 13335-12746、showLose 13349、updateHud 11061。
+
+## 6. 不可变约束（REQ-BASE-083 存档键隔离）
+
+**键族清单**：主键 `crumb-colony-v2` + 5 个附属键 cc-att、cc-pid、cc-music、crumb-colony-lang、cc-imported（§2）。
+
+**变体隔离规则**：变体必须整体换键族（主键 + 全部附属键），防与原作互染；不允许只换主键保留附属键（GTA-5 实测键族替换 21 处）。与 004 品牌身份的区分：改玩家可见显示名不自动推导存档键修改，存档键仍由 083 独立约束（H6 裁决）。
+
+**验证方法**：变体环境下读写存档后，原作键族零残留（localStorage 全键扫描，GTA-5 A 级）。
 
 
 ---
@@ -64,7 +72,7 @@ STATE 10348-10390（KEY/importMoved/persist）、showWin 12733-12746、showLose 
 - **REQ-BASE-008.1** 主存档键 crumb-colony-v2（stars/inv/seen/daily/invCut）（追溯：REQ-BASE-008）
 - **REQ-BASE-008.2** 附属键族（cc-att/cc-pid/cc-music/crumb-colony-lang）（追溯：REQ-BASE-008）
 - **REQ-BASE-008.3** persist 全程 try/catch（隐私模式静默）（追溯：REQ-BASE-008）
-- **REQ-BASE-008.4** 旧域迁移 #import=<base64url> 一次性合并（stars/inv 取大、seen/daily 并集）（追溯：REQ-BASE-008）
+- **REQ-BASE-008.4** 存档读写与键族维护（persist 读写、主键 + 附属键族；旧域迁移合并语义归 073.1，不重复维护）（追溯：REQ-BASE-008）
 - **REQ-BASE-008.5** 变体契约：键族整体可配置隔离（GTA-5 实测 21 处替换）（追溯：REQ-BASE-008）
-- **REQ-BASE-073.1** #import=<base64url> 一次性合并（stars/inv 取大、seen/daily 并集、lang/music/pid 补缺）（追溯：REQ-BASE-073）
+- **REQ-BASE-073.1** 旧域迁移与合并语义主责：#import=<base64url> 一次性合并（stars/inv 取大、seen/daily 并集、lang/music/pid 补缺）；MOD-010 仅保留 #import 入口职责（H8 裁决）（追溯：REQ-BASE-073）
 

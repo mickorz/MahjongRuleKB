@@ -1,6 +1,6 @@
-# MOD-010 外联与平台（统计 / 广告 / 微信 / 迁移）
+# MOD-010 外联与平台（统计 / 广告 / 微信 / 迁移入口）
 
-> 状态：Base（**变体默认全部隔离/删除**——域名门禁 + 构建器删除 + CSS 隐藏三层已实测）· 来源：REQ-BASE-070/071/072/073 · 源码：LEVEL FLOW 10388-10430、CONTROLS 13648-13824、WECHAT 13581-13645
+> 状态：Base（**变体默认全部隔离/删除**——域名门禁 + 构建器删除 + CSS 隐藏三层已实测）· 来源：REQ-BASE-070、REQ-BASE-071、REQ-BASE-072 · 依赖：REQ-BASE-073（主责 MOD-007 073.1，本模块仅保留 #import 迁移入口职责）· 源码：LEVEL FLOW 10990-11075、CONTROLS 13648-13824、WECHAT 13581-13645（WX_NAME 定义点 13587）
 
 ## 1. 统计（可选层）
 
@@ -20,9 +20,10 @@
 - JS 动态插入 wxside/wx-chip/wxnudge 三组件（brand.insertAdjacentHTML）+ WX_NAME/WX_IMG 常量。
 - 变体处理：CSS `.wxside,.wx-chip,.wxnudge{display:none!important}`（GTA-5 验证视觉隐藏）。
 
-## 4. 迁移（一次性）
+## 4. 迁移入口（一次性）
 
-- `#import=<base64url>`：旧域存档合并（stars/inv 取大、seen/daily 并集、lang/music/pid 补缺），cc-imported 标记防重入。
+- `#import=<base64url>`：入口解析与触发（importMoved 10356），cc-imported 标记防重入。
+- **迁移与合并语义主责 MOD-007 的 073.1**（stars/inv 取大、seen/daily 并集、lang/music/pid 补缺，见 02-modules/MOD-007-settlement-save/MODULE_SPEC.md §2 + §4A）；本节仅保留 #import 入口职责，不在此重复维护合并规则（H8 裁决）。
 
 ## 5. 变体契约
 

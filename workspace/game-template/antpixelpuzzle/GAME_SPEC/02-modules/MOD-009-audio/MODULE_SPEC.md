@@ -1,6 +1,6 @@
 # MOD-009 音频系统
 
-> 状态：Base（基座全量继承，参数可配置）· 来源：REQ-BASE-036 · 源码：SOUND 10393-10722（BGM BEGIN 注释：audio/bgm.js 由 tools/bgm-inline.mjs 内联）
+> 状态：Base（基座全量继承，参数可配置）· 来源：REQ-BASE-036 · 源码：Music 10402-10641、Sound 10647-10722（BGM BEGIN 注释：audio/bgm.js 由 tools/bgm-inline.mjs 内联）
 
 ## 1. 背景音乐（Music 模块）
 

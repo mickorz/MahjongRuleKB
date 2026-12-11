@@ -1,6 +1,6 @@
 # MOD-004 游戏棋盘与渲染
 
-> 状态：Base（基座全量继承）· 来源：REQ-BASE-034 · 源码：layout 10475、buildGround 10521 附近、buildPic 10521、drawCell 10529、render 12500、renderParade 12927
+> 状态：Base（基座全量继承）· 来源：REQ-BASE-034 · 源码：layout 11077、buildGround 11102 附近、buildPic 11123、drawCell 10529、render 12500、renderParade 12927
 
 ## 1. 功能目标与职责
 
@@ -31,7 +31,7 @@
 
 ## 6. 源码证据
 
-layout 10475-10489、buildGround 10521 段、buildPic 10521、drawCell 10529、render 12500-12603、renderParade 12927。
+layout 11077-11089、buildGround 11102 段、buildPic 11123、drawCell 10529、render 13102-13195、renderParade 12927。
 
 
 ---

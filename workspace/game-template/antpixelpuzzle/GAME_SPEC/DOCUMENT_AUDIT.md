@@ -1,5 +1,7 @@
 # DOCUMENT_AUDIT — 基座策划案文档审计（初稿：生成方自评，待独立复核）
 
+> **口径已过时警示（2026-12-11）**：本文件统计口径（85 条/49 条等）为历史版本，已不反映现状。正式口径见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md（母需求 45 / 原子 117，H10 裁决后待整体重写）。本文档不参与 game-spec-fingerprint-v1 计算。
+
 > 审计对象：本 GAME_SPEC（57 文档 / 12 目录 / MOD-001~010）· 审计依据：GAME_SPEC_STANDARD v1.0 八指标
 > **审计独立性声明**：本文档由文档重组流程生成（自评初稿）。按 TRACEABILITY_STANDARD 第 3 节，
 > 最终验收需独立 Agent 按相同清单复核。

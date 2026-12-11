@@ -23,9 +23,9 @@
 ## B 级（源码直读，关键摘录位置）
 
 见 GAME_SPEC 各文档内「源码证据」节与 00/01/02/06 分析文档。核心：
-- boot 13871 / frame 13261 / openLevel 12919 / loadLevel 10435 / takeBox 11291
-- tryBuild 10106 / levelPrint 10031 / fastSim 9767 / playOutG 12307
-- DAILY 10281 / STATE 10348 / SOUND 10393 / CONTROLS 13648
+- boot 13871 / frame 13261 / openLevel 13521 / loadLevel 11029 / takeBox 11291
+- tryBuild 10106 / levelPrint 10031 / fastSim 9767 / playOutG 12909
+- DAILY 调度段 10883-10989 / STATE 10348 / SOUND 10393 / CONTROLS 13648
 
 ## C 级（推断，未确认）
 

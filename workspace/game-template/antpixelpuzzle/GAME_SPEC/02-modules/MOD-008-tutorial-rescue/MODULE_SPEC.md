@@ -1,6 +1,6 @@
 # MOD-008 教学引导与救援
 
-> 状态：Base（基座全量继承）· 来源：REQ-BASE-009、REQ-BASE-011、REQ-BASE-081 · 源码：maybeIntro 13116、coachStart/coachBlocks 10212-10244、RESCUE 12233-12496
+> 状态：Base（基座全量继承）· 来源：REQ-BASE-009、REQ-BASE-011 · 依赖：REQ-BASE-081（主责 MOD-005，RESCUE 为依赖消费方）· 源码：maybeIntro 13718、coachStart/coachBlocks 10212-10244、RESCUE 12835-13098（后端）+ 13357-13452（屏上）
 
 ## 1. 教学卡系统（#introBox）
 
@@ -37,7 +37,7 @@
 
 ## 7. 源码证据
 
-maybeIntro 13116、introOk 绑定 13211、coachStart 10212、coachBlocks 10244、rewindG 12359、playOutG 12307。
+maybeIntro 13718、introOk 绑定 13211、coachStart 10814、coachBlocks 10846、rewindG 12957-13019、playOutG 12909。
 
 
 ---

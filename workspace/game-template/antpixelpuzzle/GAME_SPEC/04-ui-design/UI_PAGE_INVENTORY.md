@@ -4,6 +4,8 @@
 
 ## 1. 页面清单
 
+> **REQ-BASE-060（双屏 SPA 与浮层体系，060.1-060.2）定义处**：060.1 #menu/#game 双屏切换（boot 默认菜单屏，openLevel/openDaily 切游戏屏，openMenu 返回）；060.2 浮层体系（#introBox/#winBox/#loseBox/#dailyBox/#adBox/#coach，层序见 §3/§5）。
+
 | 屏 | DOM 根 | 进入条件 |
 |----|--------|---------|
 | 菜单 | #menu | boot 默认 / openMenu |
@@ -23,6 +25,7 @@
 
 - HUD：返回钮、关卡名（第 N 关 + tier 色）、剩余格数、提示钮（角标剩余）、加槽（+1）、随手拿、机枪、飞碟、音效/音乐钮、速度钮（1×/2×/3×/RUSH）。
 - 画布：#board（主）、#arcCv（难度曲线 HUD，hidden 默认）。
+- **REQ-BASE-087.2 定义处（H2 裁决）**：#arcCv 曲线绘制、进度指示、显示与隐藏契约——drawArcCurve 按 LV.tier.arc 键绘 60 段曲线（难度系数 >1 段红色高亮）+ prog 进度点，drawArcHud 仅在 LV.tier.arc 存在时绘制（源码 drawArcCurve/drawArcHud 11052-11060）；hidden 默认，显示与更新由 HUD 刷新驱动（初始化/更新时点主责：MOD-001 006.5、MOD-007 007.1）；曲线模型本体（087.1）主责 MOD-006，MOD-004 不担 087 主责。
 - 托盘：4 列 .tcol，前排 .box.front 可点（后排 handMode 点亮 .pickable）。
 - 浮层顺序：教学卡 > 广告确认 > 结算。
 

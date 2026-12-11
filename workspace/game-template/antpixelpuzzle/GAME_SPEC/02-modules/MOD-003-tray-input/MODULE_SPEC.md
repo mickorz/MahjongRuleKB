@@ -1,6 +1,6 @@
 # MOD-003 托盘与取盒输入
 
-> 状态：Base（基座全量继承）· 来源：REQ-BASE-020、REQ-BASE-035 · 源码：takeBox 11291、tapBox/tap 12254、renderTray 10580、CONTROLS 13648
+> 状态：Base（基座全量继承）· 来源：REQ-BASE-020、REQ-BASE-035 · 源码：takeBox 11291、tapBox/tap 12254、renderTray 11182、CONTROLS 13648
 
 ## 1. 功能目标与职责
 
@@ -41,7 +41,7 @@
 
 ## 7. 源码证据
 
-takeBox 11291-11360、renderTray 10580-10688（前排可点绑定）、ticket 系 10720-10724。
+takeBox 11291-11334、renderTray 11182-10688（前排可点绑定）、ticket 系 10720-10724。
 
 
 ---
