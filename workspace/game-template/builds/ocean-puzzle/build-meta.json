@@ -1,0 +1,216 @@
+{
+ "variant": "ocean-puzzle",
+ "baseDir": "workspace\\game-clone\\standalone\\antpixelpuzzle",
+ "baseSha256": "b3a0a6e10c8a18bfcbe1cd14bdc18cd6565d1f0074d22c15763e3f8e98dc26f7",
+ "levels": 60,
+ "solutionKeys": 60,
+ "solveStats": null,
+ "levelFingerprints": {
+  "1": "1yu817o",
+  "2": "1ga2cox",
+  "3": "jic50k",
+  "4": "ruosh6",
+  "5": "1uf1mnn",
+  "6": "196jnk2",
+  "7": "1hyp7aa",
+  "8": "oxgnw7",
+  "9": "163zuf6",
+  "10": "4r4be2",
+  "11": "1ctf05i",
+  "12": "3q5npq",
+  "13": "11ux4mo",
+  "14": "1ksk4zw",
+  "15": "1ouoe2i",
+  "16": "9xpun3",
+  "17": "1fsck9q",
+  "18": "1b85yc8",
+  "19": "dlbiy4",
+  "20": "1y3acvm",
+  "21": "pc26g0",
+  "22": "1qkvjlt",
+  "23": "1kve1f1",
+  "24": "n7smfo",
+  "25": "1hvar80",
+  "26": "118hsi7",
+  "27": "9d5a6j",
+  "28": "110wzam",
+  "29": "1lj6e4h",
+  "30": "163qtxu",
+  "31": "2hu1ue",
+  "32": "8f1oof",
+  "33": "14aaboa",
+  "34": "gxg282",
+  "35": "qk1hj8",
+  "36": "1gy9etm",
+  "37": "clzxjf",
+  "38": "rbd2gy",
+  "39": "10vjxsg",
+  "40": "1wlekgh",
+  "41": "57kv7t",
+  "42": "1ojqbys",
+  "43": "1c8b3za",
+  "44": "f0hn4h",
+  "45": "1kejgmb",
+  "46": "1goc6t6",
+  "47": "1jb7vr",
+  "48": "hyhyeu",
+  "49": "1d466qq",
+  "50": "cqj0zn",
+  "51": "18n1m7d",
+  "52": "152no9h",
+  "53": "1n58zh4",
+  "54": "10li2nx",
+  "55": "1sarinz",
+  "56": "eo1tsq",
+  "57": "27fco3",
+  "58": "ak31tf",
+  "59": "1j1f0a9",
+  "60": "j3xgj9"
+ },
+ "compose": {
+  "foodsReplaced": {
+   "from": 1256411,
+   "to": 39840,
+   "switches": []
+  },
+  "chaptersReplaced": {
+   "count": 3
+  },
+  "solvedLen": 1464,
+  "pool_DAILY_EASY": 40,
+  "pool_DAILY_HARD": 20,
+  "keys": {
+   "crumb-colony-v2": {
+    "to": "oceanpuzzle-v2",
+    "count": 5
+   },
+   "cc-imported": {
+    "to": "oceanpuzzle-imported",
+    "count": 2
+   },
+   "cc-att": {
+    "to": "oceanpuzzle-att",
+    "count": 5
+   },
+   "cc-pid": {
+    "to": "oceanpuzzle-pid",
+    "count": 3
+   },
+   "cc-music": {
+    "to": "oceanpuzzle-music",
+    "count": 3
+   },
+   "crumb-colony-lang": {
+    "to": "oceanpuzzle-lang",
+    "count": 3
+   }
+  },
+  "theme": 9,
+  "i18n": {
+   "蚂蚁搬画": {
+    "to": "海洋拼画",
+    "count": 21
+   },
+   "ANT PIXEL PUZZLE": {
+    "to": "OCEAN PUZZLE",
+    "count": 1
+   },
+   "蚁穴": {
+    "to": "珊瑚巢",
+    "count": 8
+   },
+   "吃光了": {
+    "to": "游回了深海",
+    "count": 1
+   },
+   "同色蚁群": {
+    "to": "同色鱼群",
+    "count": 4
+   },
+   "把画啃光": {
+    "to": "把画游光",
+    "count": 3
+   },
+   "蚁群": {
+    "to": "鱼群",
+    "count": 3
+   },
+   "蚂蚁": {
+    "to": "小鱼",
+    "count": 66
+   },
+   "Ate Clean": {
+    "to": "All Gone",
+    "count": 0
+   },
+   "小吃街": {
+    "to": "浅滩码头",
+    "count": 6
+   },
+   "花鸟市场": {
+    "to": "深海集市",
+    "count": 10
+   }
+  },
+  "ground": {
+   "#8a6440": {
+    "to": "#2a4a6e",
+    "count": 3
+   },
+   "#946c46": {
+    "to": "#315678",
+    "count": 2
+   },
+   "#84603c": {
+    "to": "#29507a",
+    "count": 1
+   },
+   "#a57c52": {
+    "to": "#3a6288",
+    "count": 1
+   },
+   "#6d4d30": {
+    "to": "#254a6e",
+    "count": 1
+   },
+   "#b8966a": {
+    "to": "#3e6a90",
+    "count": 1
+   },
+   "#e8d1a3": {
+    "to": "#d8e8f4",
+    "count": 14
+   },
+   "#b88b52": {
+    "to": "#8ab4d8",
+    "count": 2
+   },
+   "#6b4a2e": {
+    "to": "#16405e",
+    "count": 1
+   },
+   "#3a2414": {
+    "to": "#0e2c46",
+    "count": 1
+   },
+   "#160c06": {
+    "to": "#081a2e",
+    "count": 1
+   },
+   "#a98158": {
+    "to": "#12304a",
+    "count": 2
+   }
+  },
+  "injectCss": 77,
+  "isolationRemovedBytes": 3133,
+  "resourcesClosed": {
+   "fonts": 197,
+   "cssRefs": 197
+  },
+  "thumbs": 3
+ },
+ "outputSha256": "6020cd30ce019a3ac778799552cf4300aea258119eed5c667c8aed27d394c944",
+ "levelsFingerprintSource": "levels.variant.mjs@6c6c6d586974",
+ "variantJsonSource": "86d9327dab56"
+}
