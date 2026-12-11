@@ -1,0 +1,340 @@
+{
+  "algorithm": "game-spec-fingerprint-v1",
+  "status": "provisional",
+  "generatedAt": "2026-12-11T08:57:08.562Z",
+  "fingerprint": "8f0ae5e4e94c53f429c6661a31cd53a0a65a5c05deb75030fae04e15e20cb0f4",
+  "includedCount": 58,
+  "included": [
+    {
+      "path": "00-overview/GAME_OVERVIEW.md",
+      "sha256": "45a5ec3bd97a9affdee84d0c0f81df4b9d9b69e698402f7e73d165b8b0615f60",
+      "bytes": 2605
+    },
+    {
+      "path": "00-overview/SPEC_INDEX.md",
+      "sha256": "4a43480be3e72a076afefeb89e865b21ae4b850189ceaaf95f9042a5f6daa6f6",
+      "bytes": 1081
+    },
+    {
+      "path": "01-core-flows/GAME_CORE_FLOW.md",
+      "sha256": "7a219706c443d19cc42c89f4f70fcbcc6def474aa6c04c2dcf9f3fb2dfcec36d",
+      "bytes": 3753
+    },
+    {
+      "path": "01-core-flows/GAME_EXCEPTION_FLOW.md",
+      "sha256": "140e1ec6fead1d1e5489414d197e122f44bea9d8e91378a320ad588677b27733",
+      "bytes": 645
+    },
+    {
+      "path": "01-core-flows/GAME_STATE_FLOW.md",
+      "sha256": "9c00bf2bec5579b26278673214d0263f9ddcf9537f22b534bc43cf6b8f6a65d8",
+      "bytes": 609
+    },
+    {
+      "path": "02-modules/MOD-001-start-menu/ACCEPTANCE.md",
+      "sha256": "33121d5c45ca8a33799d13243d09a03b36ecb9d4b3257b7669b1ec4c6f033370",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-001-start-menu/MODULE_SPEC.md",
+      "sha256": "3c34eb677b805d7bcafdbb19e09aa0193f5cae278bac8f90c1b11cccdbc2f516",
+      "bytes": 4078
+    },
+    {
+      "path": "02-modules/MOD-001-start-menu/SDD.md",
+      "sha256": "504a799669f1493929aed149f05f27d72a29a2cf750fb403efa1f44dea35b803",
+      "bytes": 323
+    },
+    {
+      "path": "02-modules/MOD-002-daily-level/ACCEPTANCE.md",
+      "sha256": "b71d4752f6842a09a7eb9083e60fcf9556890357a216a94b634a341ec2ebb3fd",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-002-daily-level/MODULE_SPEC.md",
+      "sha256": "7ef98c4e4b8cb065a7c853d2066df47757d34763ba14e62edd40ffa96dd2581b",
+      "bytes": 3284
+    },
+    {
+      "path": "02-modules/MOD-002-daily-level/SDD.md",
+      "sha256": "98b856c2f05ee99e94eac4e2ad6f37d14f0d0ce8b53f722ea78d5bd2350e7786",
+      "bytes": 321
+    },
+    {
+      "path": "02-modules/MOD-003-tray-input/ACCEPTANCE.md",
+      "sha256": "a1b1acc3ade41886fe7a12f05cd8ef5c0651325ca32f5bacb33fec82a707af2b",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-003-tray-input/MODULE_SPEC.md",
+      "sha256": "3fcc42d96e6d0d8977c5c90c686b20e6e2b933a165abcbc924909a0bef700406",
+      "bytes": 4217
+    },
+    {
+      "path": "02-modules/MOD-003-tray-input/SDD.md",
+      "sha256": "a493f34bfe3c986430831ce28d04ebcfefa069d26a1b89574ee999c1daf72d4a",
+      "bytes": 343
+    },
+    {
+      "path": "02-modules/MOD-004-board-render/ACCEPTANCE.md",
+      "sha256": "75956130a55f428f05e25a09cbe8fbd9856304b4dabcbdf2728aea0914b0e79a",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-004-board-render/MODULE_SPEC.md",
+      "sha256": "75a98c6f9b686a6d7bc921244fb51fd2aa4ed2e1ab1bd1339d34c97155dcdadd",
+      "bytes": 3467
+    },
+    {
+      "path": "02-modules/MOD-004-board-render/SDD.md",
+      "sha256": "97f0ed610413460f4217cb3139e1b17a453f1c2ea0c5c674832e1cf357e14981",
+      "bytes": 336
+    },
+    {
+      "path": "02-modules/MOD-004-board-render/UI_DESIGN.md",
+      "sha256": "83b6408b283100c0745e40340403ef8a4d924bbbecb7eaf8606cf56a3abafc95",
+      "bytes": 389
+    },
+    {
+      "path": "02-modules/MOD-005-core-loop/ACCEPTANCE.md",
+      "sha256": "fd12163020b997e6fecd08e26ef35860c51d1aaacce500d387641c6a39941652",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-005-core-loop/MODULE_SPEC.md",
+      "sha256": "bfa4cf727c7573d1c59a7db3029c634af2c40aa5812f8d0881d8dcc2b74fafff",
+      "bytes": 4597
+    },
+    {
+      "path": "02-modules/MOD-005-core-loop/SDD.md",
+      "sha256": "bf35d55e3d029a163cd648520f00a92875f43f7e52d7dbb2f85923f575d3164c",
+      "bytes": 334
+    },
+    {
+      "path": "02-modules/MOD-006-level-system/ACCEPTANCE.md",
+      "sha256": "7bc857c5af773c28e0b5f01b7aa3150cde5b95f7b2725c6c1a98416774b372a6",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-006-level-system/MODULE_SPEC.md",
+      "sha256": "6c91ed321b9ba4ae016df944fa7cb4f3b15b1725c35f57d833f481186df44161",
+      "bytes": 5404
+    },
+    {
+      "path": "02-modules/MOD-006-level-system/SDD.md",
+      "sha256": "0ca4e7de6e21c1f41d60cf186a0f95f7ca3c00c549b8a4ab5f432bda59395631",
+      "bytes": 338
+    },
+    {
+      "path": "02-modules/MOD-007-settlement-save/ACCEPTANCE.md",
+      "sha256": "2c40315a6801cb4e1bf24bb88dc22a1098ffd3fe476aafebcc0be138f10ba725",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-007-settlement-save/MODULE_SPEC.md",
+      "sha256": "98d570e107c0d7ee95958cc8f426e3964c3be0fe1bdb2f135cba20f9a650f655",
+      "bytes": 3765
+    },
+    {
+      "path": "02-modules/MOD-007-settlement-save/SDD.md",
+      "sha256": "a1771a5e373de75aa0517234f1e8c3c459f28713a41a42f40b7308402e1eb250",
+      "bytes": 324
+    },
+    {
+      "path": "02-modules/MOD-008-tutorial-rescue/ACCEPTANCE.md",
+      "sha256": "6ff9296a4ad4f2ac0f9a29d201745e71ca903fc95a622f958556ecb2a235319e",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-008-tutorial-rescue/MODULE_SPEC.md",
+      "sha256": "07dd7245f6e535bb256dda1a4577287821d4c2fbdbf9467edf85aff58b6696dd",
+      "bytes": 3785
+    },
+    {
+      "path": "02-modules/MOD-008-tutorial-rescue/SDD.md",
+      "sha256": "5699d0d8f5f6a235309da7a3e9e8bed77d5e41b85c981d45cb17e9f9f4933d26",
+      "bytes": 324
+    },
+    {
+      "path": "02-modules/MOD-009-audio/ACCEPTANCE.md",
+      "sha256": "feb5b320950a1fcd876a5d905ef006d702dcabb0399bcdc9cde160cfec0bcdf3",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-009-audio/MODULE_SPEC.md",
+      "sha256": "362105de0dfcd2f3a50e8cdb99279128704015063e0e530097489f30f9ab0c03",
+      "bytes": 2770
+    },
+    {
+      "path": "02-modules/MOD-009-audio/SDD.md",
+      "sha256": "720e946dfb6a2be223cfea0f88d08c98077b86b9c073e9c4fda4fdbc5b91d759",
+      "bytes": 324
+    },
+    {
+      "path": "02-modules/MOD-010-external/ACCEPTANCE.md",
+      "sha256": "25279ea2ecea33d08d9dd092a3ce0555f0ce6170203a3abaf264a08fad88b889",
+      "bytes": 223
+    },
+    {
+      "path": "02-modules/MOD-010-external/MODULE_SPEC.md",
+      "sha256": "451d3fc9c8424e477c60c77876ba6a37720f448106e64eb1497efe86eb471e16",
+      "bytes": 3378
+    },
+    {
+      "path": "02-modules/MOD-010-external/SDD.md",
+      "sha256": "2621f766bd7566cd3ed3a9d003328404192ccbd779309c6bd6c5ad40f689fd79",
+      "bytes": 343
+    },
+    {
+      "path": "03-system-design/SDD_ARCHITECTURE.md",
+      "sha256": "b6fb7384ae3b9f23b8798fb9950aca9f2d1c1e5e94c461a2040d92fa0028ac33",
+      "bytes": 233
+    },
+    {
+      "path": "03-system-design/SDD_DATA_MODEL.md",
+      "sha256": "5a2d0d345d9949f50a77835409c32bb6e44383122077c8e824e52264f54d3143",
+      "bytes": 176
+    },
+    {
+      "path": "03-system-design/SDD_EXTERNAL_INTERFACES.md",
+      "sha256": "09cf00e74592c8bd68857cd7e4b57ef269591712f174ddec80be866f7b32054e",
+      "bytes": 120
+    },
+    {
+      "path": "03-system-design/SDD_OVERVIEW.md",
+      "sha256": "7787e76c1ebce0bdce39eb83ef2e8633388b5136ada4fe5c8d7d88a36580aa78",
+      "bytes": 3005
+    },
+    {
+      "path": "04-ui-design/UI_GLOBAL_STANDARDS.md",
+      "sha256": "19766faa6fad7db2d5b51f4c93219f5db3896bac0b590656aba7326f471ea81b",
+      "bytes": 502
+    },
+    {
+      "path": "04-ui-design/UI_NAVIGATION_FLOW.md",
+      "sha256": "696546ec532d7e4fb7a3e0a3b4f5a06e0143f4f1be3fa6a29706ba4d9777cc75",
+      "bytes": 406
+    },
+    {
+      "path": "04-ui-design/UI_PAGE_INVENTORY.md",
+      "sha256": "0c920a42dba07ba7179a5669940b19fe6a3ce7586c753a7f5922631c5b4d6e74",
+      "bytes": 2295
+    },
+    {
+      "path": "05-game-rules/GAME_RULES.md",
+      "sha256": "a0aea96eec819a5f997379723b43e3ce3903c14a6d4bc3dacca7d27b95061156",
+      "bytes": 3776
+    },
+    {
+      "path": "06-level-design/LEVEL_CONFIGURATION.md",
+      "sha256": "f8f8437a3737e84b3c085e3791b749b192aba1992812119230040147115a1ddb",
+      "bytes": 569
+    },
+    {
+      "path": "06-level-design/LEVEL_SPEC.md",
+      "sha256": "4b1ec4f228f6dee6645300fb29a1e8c5464e3f89ede75ab541c3f94c4b0d4e95",
+      "bytes": 2445
+    },
+    {
+      "path": "07-art-assets/ART_STYLE_GUIDE.md",
+      "sha256": "ac906424fc150f9200f9dfd65f746c15d8f6f97f52f87eb4c3b3254d265f9093",
+      "bytes": 269
+    },
+    {
+      "path": "07-art-assets/ASSET_INVENTORY.md",
+      "sha256": "073b28b5b692bbfaaef72fb511bbb3207976112b249dc13e7dc2fd1328550b70",
+      "bytes": 347
+    },
+    {
+      "path": "07-art-assets/ASSET_SPEC.md",
+      "sha256": "86b718e6aea4be72234a83515b1dac1407c134ed10615ebdd725dfff69044eaa",
+      "bytes": 247
+    },
+    {
+      "path": "08-audio-animation/ANIMATION_SPEC.md",
+      "sha256": "d256507c25b7fea3bf1ddfd819e962e912788661665dfc2a5501b970d06b5978",
+      "bytes": 429
+    },
+    {
+      "path": "08-audio-animation/AUDIO_SPEC.md",
+      "sha256": "d822c907004266324f4dfcb969dd3658e4983f21d0308cf5d9c97d29f3d2c0bf",
+      "bytes": 258
+    },
+    {
+      "path": "09-acceptance/ACCEPTANCE_TEST_PLAN.md",
+      "sha256": "a5eef7071358fe5b343cf329f30c60681eef1a26b8b86ece8e4299980796e0c9",
+      "bytes": 2199
+    },
+    {
+      "path": "09-acceptance/REGRESSION_MATRIX.md",
+      "sha256": "ca7536a0cd5d2bc6fbe7952dfc31e3717d99a91d01723c7882e41db8c3da1f39",
+      "bytes": 526
+    },
+    {
+      "path": "10-traceability/REQUIREMENT_TRACEABILITY.md",
+      "sha256": "d0bff17e8567c9cfee4bf404c95f9c8dbd5d0b20a583d81fc10f6c697e12319a",
+      "bytes": 11550
+    },
+    {
+      "path": "10-traceability/SOURCE_EVIDENCE.md",
+      "sha256": "68d4a7af70c3dca316a5c683c1794ab537075670d72143ae88a7925129875833",
+      "bytes": 1604
+    },
+    {
+      "path": "10-traceability/UNRESOLVED_ISSUES.md",
+      "sha256": "073a03037f162b2ee3884ca4254f6525a0497472dddb123970b41d8f708aa925",
+      "bytes": 2120
+    },
+    {
+      "path": "11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md",
+      "sha256": "8d2b4f7c8932b25bcf0c412ac55f40b089d2841d8bc28e512c0eefce2ff42df2",
+      "bytes": 22792
+    },
+    {
+      "path": "README.md",
+      "sha256": "6c5b5b51c687897452e448ae9314667a9ee37d21ae8f447ac90e6b3b8f1095f1",
+      "bytes": 2766
+    }
+  ],
+  "excludedRules": [
+    {
+      "reason": "过程审计/评审证据（REQUIREMENT_AUDIT_*、复核报告、指纹清单自身），不属于需求事实源"
+    },
+    {
+      "reason": "生成方自评报告；统计口径待裁决（H10），不影响需求指纹"
+    },
+    {
+      "reason": "临时/系统文件"
+    }
+  ],
+  "excludedCount": 4,
+  "excluded": [
+    {
+      "path": "DOCUMENT_AUDIT.md",
+      "reason": "生成方自评报告；统计口径待裁决（H10），不影响需求指纹"
+    },
+    {
+      "path": "_audit/ACCEPTANCE-4-derivation-sample.md",
+      "reason": "过程审计/评审证据（REQUIREMENT_AUDIT_*、复核报告、指纹清单自身），不属于需求事实源"
+    },
+    {
+      "path": "_audit/REQUIREMENT_AUDIT_REPORT.md",
+      "reason": "过程审计/评审证据（REQUIREMENT_AUDIT_*、复核报告、指纹清单自身），不属于需求事实源"
+    },
+    {
+      "path": "_audit/REQUIREMENT_AUDIT_REVIEW.md",
+      "reason": "过程审计/评审证据（REQUIREMENT_AUDIT_*、复核报告、指纹清单自身），不属于需求事实源"
+    }
+  ],
+  "source": {
+    "path": "E:\\WorkProjects\\MahjongRuleKB\\workspace\\game-template\\antpixelpuzzle\\source",
+    "fingerprint": "559a94ca6ea59ff4a156b2796e0a7e003bb8aa9e013f10fc71d6ab971ffa48d0",
+    "files": 246,
+    "bytes": 10327823
+  },
+  "notes": [
+    "fingerprint 覆盖 GAME_SPEC 正式需求文档；_audit/** 与 DOCUMENT_AUDIT.md 不参与（长期版本管理规范）。",
+    "provisional 原因：H1~H9、H12（REQ-BASE 编号收缩/归属/存根扩写/行号重测）尚未裁决，裁决后重算并升 frozen。",
+    "本清单自身位于 _audit/ 下，不参与 fingerprint 计算（避免循环依赖）。"
+  ]
+}

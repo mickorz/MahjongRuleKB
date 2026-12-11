@@ -4,6 +4,8 @@
 > 依据：《2026-12-11-opengame模板管理分析与game-template管理借鉴评审意见》（已实测核实全部事实引用）
 > 前置调研：`dev-docs/research/2026-12-11-opengame模板管理分析与game-template管理借鉴.md`（第 2 版，已按评审修订）
 > **修订记录（v1.1，2026-12-11）**：按《2026-12-11-P0-1执行结果评审意见》：P0-1 主体通过（commit dfa85f3）；两个修正项（双目录语义查找兼容、MOD-* 通配路径）已完成；新增 **P0-1.5 GAME_SPEC 基座完整性审计**阶段（在 P0-1 与 P0-2 之间），理由：P0-2 要冻结 GAME_SPEC fingerprint，先稳定内容质量再登记正式版本，避免版本指纹反复变更。
+>
+> **修订记录（v1.2，2026-12-11）**：按 Owner P0-2 批准与裁决：① **fingerprint 排除规则固化为长期规范**——排除 `_audit/**` 与 `DOCUMENT_AUDIT.md`（生成方自评），其余全部纳入（含 REQUIREMENT_ATOMICITY_AUDIT.md，名含 Audit 但属正式需求编号资产）；修改审计报告不改变基座版本。② 算法定义 **game-spec-fingerprint-v1**（实现 `.pi/game-spec/.../scripts/spec-fingerprint.mjs`），三项测试全部通过，含 `--verify` 校验模式。③ **源码物理迁入提前落地**（Owner 裁决「源码可以复制过来」）：webbuild-kb standalone/antpixelpuzzle → 本仓库 `antpixelpuzzle/source/`（246 文件逐件 SHA256 一致）。④ 状态区分：P0-2 已执行，指纹标 **provisional**（H1~H9、H12 未裁决）；H10 后续修订不影响指纹；H11 纳入 Batch 3 留待办。
 
 ## 一、定位：这不是模板管理平台
 
@@ -128,6 +130,22 @@ workspace/game-template/
 - `source` 用 ref + path + revision + sha256 表达「逻辑自包含」：源码可以在任何位置（webbuild-kb / 独立仓库 / 本地目录），ref 命名保证 Agent 可找到，sha256 保证可复现；
 - `engineProfile` 对齐 `.pi/game-spec/game-template-analysis/references/engines/canvas-inline.md`，决定分析与修改策略；
 - 展示性字段（description/genre/cover 等）P3 接入 catalog.json 时再补，template.json v1 只保留 Agent 工作必需字段。
+
+效果：任何 Agent 修改 GAME_SPEC，正式需求内容变则指纹变；只增审计报告或改审计结论，指纹不变。
+
+#### Fingerprint 规范（game-spec-fingerprint-v1，长期版本管理规则）
+
+| 规则 | 内容 |
+|---|---|
+| 纳入 | GAME_SPEC 下全部正式文档（MODULE_SPEC / GAME_RULES / SDD_* / 四个追踪文件 / README / SPEC_INDEX / 00~09 全部） |
+| 排除 | `_audit/**`（过程审计与评审证据）、`DOCUMENT_AUDIT.md`（生成方自评，口径待裁决 H10）、临时文件 |
+| 算法 | 相对路径（POSIX /）→ 字典序 → 单文件 SHA256 → 清单行（`sha256␣␣path\n`）→ 总 SHA256 |
+| 清单 | `GAME_SPEC/_audit/fingerprint-manifest.json`（算法版本/纳入清单/排除规则与原因/fingerprint/source 哈希）；清单自身不参与计算 |
+| 状态机 | `provisional`（H1~H9、H12 未裁决）→ `frozen`（裁决完成且重算验证后由 Owner 宣布） |
+| 实现 | `.pi/game-spec/game-template-analysis/scripts/spec-fingerprint.mjs`（`--spec` / `--source` / `--out` / `--verify`） |
+| 测试 | ① 改 `_audit` 指纹不变 ② 改 MODULE_SPEC 指纹变 ③ 连算两次幂等 —— 三项已全部通过（2026-12-11） |
+
+> 区分：`REQUIREMENT_ATOMICITY_AUDIT.md` 名含 Audit 但属正式需求编号与原子性定义，**纳入指纹**；`_audit/` 下的过程审计报告才是排除对象。
 
 ### 4.2 变体版本关联（variant.json 扩展）
 
@@ -265,6 +283,14 @@ P0 完成标志：Agent 从 `catalog`（暂为 template.json + variant.json 两�
 > - A-5 已落实：FM-001~010 → MOD-001~010（FM-004 拆分：061 归 04-ui-design 全局、062 归全局+MOD-004）；FM-011 专项：REQ-BASE-003 归全局 00-overview 不归 MOD-010（定义处唯一在 GAME_OVERVIEW，MOD-010 头部仅声明 070-073）
 > - **待 Owner 裁决（H1~H12，见审计报告第七节）**，关键五项：①086 撤销并入 011.1；②087 归属主责三选一+补定义；③033.4 并入 011.3；④SDD_DATA_MODEL 等 13 存根文件扩写（040-042 死锚根治）；⑤FOODS 行号三源不一致需源码权威重测
 > - P0-2 前置条件已满足：TRACEABILITY 内容稳定后即可冻结 GAME_SPEC fingerprint（fingerprint 计算范围含 _audit 与否需 Owner 确认，建议排除 _audit 工作区）
+>
+> **P0-2 执行记录（2026-12-11，已按 Owner 裁决执行）**：
+> - Owner 裁决：fingerprint 排除 `_audit/`，并固化为长期规范；源码物理迁入提前落地
+> - 指纹算法 game-spec-fingerprint-v1 实现完成（spec-fingerprint.mjs），三项测试全过 + --verify 校验
+> - GAME_SPEC fingerprint = `8f0ae5e4…`（58 文件纳入 / 4 排除：_audit 3 个 + DOCUMENT_AUDIT.md）；manifest 写入 `_audit/fingerprint-manifest.json`，status=provisional
+> - 源码迁入：`antpixelpuzzle/source/`（246 文件 / 9.8MB，与 webbuild-kb 源逐件 SHA256 一致），source 哈希 `559a94ca…` 已登记
+> - `template.json` 已创建（provisional，requirements.version=0.5，provisionalReasons 列 H1~H9/H12 十项）；裁决完成后重算指纹并升 frozen
+> - 路径说明：template.json 建在当前真实路径 `antpixelpuzzle/template.json`，P0-5 目录平移时随目录整体迁移
 
 ### P1：打通源码访问（脚本参数化，源码不迁移）
 

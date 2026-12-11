@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "antpixelpuzzle",
+  "title": "蚂蚁搬画（Ant Pixel Puzzle）",
+  "version": "0.5.0",
+  "status": "provisional",
+  "engineProfile": "canvas-inline",
+  "source": {
+    "ref": "webbuild-kb:workspace/game-clone/standalone/antpixelpuzzle",
+    "path": "workspace/game-template/antpixelpuzzle/source",
+    "revision": "webbuild-kb@977e062（复制时点 HEAD；2026-12-11 物理迁入本仓库）",
+    "sha256": "559a94ca6ea59ff4a156b2796e0a7e003bb8aa9e013f10fc71d6ab971ffa48d0",
+    "files": 246,
+    "note": "迁入副本与 webbuild-kb 源逐文件 SHA256 一致（246/246）；后续以本仓库副本为实现载体，webbuild-kb 侧仅作出处记录"
+  },
+  "requirements": {
+    "path": "GAME_SPEC/",
+    "version": "0.5",
+    "algorithm": "game-spec-fingerprint-v1",
+    "fingerprint": "8f0ae5e4e94c53f429c6661a31cd53a0a65a5c05deb75030fae04e15e20cb0f4",
+    "manifest": "GAME_SPEC/_audit/fingerprint-manifest.json",
+    "provisionalReasons": [
+      "H1：REQ-BASE-086 撤销并入 011.1（编号收缩）待裁决",
+      "H2：REQ-BASE-087 难度弧 HUD 归属主责三选一待裁决",
+      "H3：REQ-BASE-033.4 并入 011.3 待裁决",
+      "H4：012/013 幽灵编号正式废弃登记（含 DOCUMENT_AUDIT 同步）",
+      "H5：SDD_DATA_MODEL 等 13 存根扩写（040-042 死锚根治）",
+      "H6：060/061/062 与 004 定义行回填",
+      "H7：081/082/083/085 独立定义行补齐",
+      "H8：073 与 MOD-010 标题虚位处置",
+      "H9：FOODS 行号三源不一致权威重测",
+      "H12：模块头部缩写来源行格式规范化"
+    ],
+    "frozenNote": "以上裁决完成并重算指纹一致后，status 升 frozen；指纹排除 _audit/** 与 DOCUMENT_AUDIT.md（game-spec-fingerprint-v1 长期规范）"
+  },
+  "variability": {
+    "model": "variation-model-v0.5",
+    "note": "可变边界五级分类结论见 GAME_SPEC 各 MODULE_SPEC 头部状态标记"
+  }
+}
