@@ -15,7 +15,9 @@
 
 移植说明（可直接用/待适配清单）见 `skills/GAME_SPEC_PORTING.md`。
 
-## 二、交付物清单（15 文件）
+**补充交付**：Game Template 产物目录 `workspace/game-template/`（271 文件 / ~9.5MB）——基座策划案文档包与 Ocean Puzzle 变体源/构建产物（详见 §二.2 与 §六）。
+
+## 二、交付物清单（Batch 1：15 文件 + 补充：产物目录 271 文件）
 
 ```
 skills/
@@ -40,6 +42,41 @@ skills/
 └── game-variant-requirements/
     └── SKILL.md                            # 八步推导工作流（映射/继承/替换/扩展/删除/冲突/完整性/验收）
 ```
+
+## 二.2 补充交付：Game Template 产物（workspace/game-template/，271 文件 / ~9.5MB）
+
+```
+workspace/game-template/
+├── .gitignore                              # 排除 builds 回归运行产物与比对记录
+├── antpixelpuzzle/
+│   └── GAME_SPEC/                          # 基座策划案文档包（57 文档，标准结构 v0.5）
+│       ├── README.md                       # 导航 + 阅读路径
+│       ├── 00-overview/                    # GAME_OVERVIEW + SPEC_INDEX
+│       ├── 01-core-flows/                  # 核心流程/状态机/异常流程
+│       ├── 02-modules/MOD-001~010/         # 每模块 MODULE_SPEC + SDD + ACCEPTANCE [+UI_DESIGN]
+│       ├── 03-system-design/               # SDD 四件
+│       ├── 04-ui-design/                   # 页面清单/跳转/全局规范
+│       ├── 05-game-rules/GAME_RULES.md
+│       ├── 06-level-design/                # LEVEL_SPEC/CONFIGURATION
+│       ├── 07-art-assets/                  # 风格/清单/规格
+│       ├── 08-audio-animation/             # 音频/动画规格
+│       ├── 09-acceptance/                  # 测试计划/回归矩阵
+│       ├── 10-traceability/                # 追踪矩阵/源码证据/未确认问题
+│       └── DOCUMENT_AUDIT.md               # 覆盖矩阵与审计（自评初稿）
+├── variants/ocean-puzzle/                  # Ocean Puzzle 变体源
+│   ├── variant.json                        # 变体配置（主题/存档键/每日池/i18n/ground）
+│   ├── levels.variant.mjs                  # 20 关定义（六要素+build）
+│   ├── solution.json                       # 解序列+逐关指纹+统计
+│   ├── variant-brief.md                    # 产品原始需求（输入侧样本）
+│   └── levels-40-append.txt                # 生成器追加段（历史产物）
+└── builds/ocean-puzzle/                    # 独立可部署产物（GTA-5 时点 20 关版）
+    ├── index.html + _local.html
+    ├── fonts.css + fonts/（193 woff2）+ img/
+    ├── resources-manifest.json             # 全文件 SHA256
+    └── build-meta.json                     # 构建元数据
+```
+
+> 注：builds 为 GTA-5 时点产物（20 关版）；60 关版产物在 webbuild-kb 侧未随本批迁移（validation 运行产物按 .gitignore 排除）。
 
 ## 三、能力说明
 
@@ -103,8 +140,10 @@ skills/
 | 移植说明 | ✅ GAME_SPEC_PORTING.md |
 | 脚本在 MahjongRuleKB 环境运行 | ⏳ 待适配（§5.1） |
 | 领域语义适配 | ⏳ 待启动（§5.2，建议首个样本：杭州→萧山） |
+| Game Template 产物迁移 | ✅ 271 文件（GAME_SPEC 57 文档 + 变体源 + 构建产物） |
 
 ## 七、参考
 
 - 方法论出处：webbuild-kb `dev-docs/progress-result/`（GTA-1~5 与 v0.4/v0.5 执行报告）
-- 外部参考样本：webbuild-kb `workspace/game-template/antpixelpuzzle/GAME_SPEC/`（基座策划案 57 文档）与 `dev-docs/research/game-template/ocean-puzzle/OCEAN_PUZZLE_REQUIREMENTS.md`（变体需求规格）
+- 基座策划案样本：本仓库 `workspace/game-template/antpixelpuzzle/GAME_SPEC/`（57 文档，迁移自 webbuild-kb）
+- 变体需求规格样本：webbuild-kb 与本仓库 `dev-docs/research/game-template/ocean-puzzle/OCEAN_PUZZLE_REQUIREMENTS.md`（两侧同文）
