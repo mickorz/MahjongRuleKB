@@ -180,18 +180,18 @@ dev-docs/research/game-template/<游戏slug>/
 [references/template-requirements-template.md](references/template-requirements-template.md)（v0.5 多文档生产规范）。
 
 要点：
-- **多文档结构（00-overview ~ 11-traceability + DOCUMENT_AUDIT）**：概述 / 核心流程 / 功能模块（MOD-xxx 一模块一目录）/
+- **多文档结构（00-overview ~ 10-traceability + DOCUMENT_AUDIT）**：概述 / 核心流程 / 功能模块（MOD-* 一模块一目录，目录名含编号与 slug）/
   系统设计 / UI / 规则 / 关卡 / 美术 / 音效动画 / 验收 / 追踪，各文档职责见模板规范；**不产出单文件需求基座**
 - **需求语言而非代码语言**：模块条目写功能/输入/输出/依赖/可变性/源码位置，不罗列函数名
 - **事实与推断分离**：REQ-BASE-* 编号 + 行号证据 + A/B/C 分级；推断项标「未确认问题」（10-traceability/UNRESOLVED_ISSUES.md）
 - **可变边界是核心资产**：各 MODULE_SPEC 头部状态标记（Base / 可变边界）供变体需求推导消费；
   五级分类标准见 variation-model.md
 - **REQ-BASE 全量映射**：10-traceability/REQUIREMENT_TRACEABILITY.md 维护「编号 → 归属文档 → 源码位置」；
-  原子性口径见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md
+  原子性口径见 REQUIREMENT_ATOMICITY_AUDIT.md（按文件名语义查找：新基座在 10-traceability/，历史样本蚂蚁搬画在 11-traceability/，不硬编码目录）
 - **脱离对话可用**：文档包被 `game-variant-requirements` skill 独立消费，不依赖本对话上下文
 - **不含变体信息**：只描述「这款游戏有什么能力、边界在哪」
 - **单文件 GAME_TEMPLATE_REQUIREMENTS.md 已废弃为手写产物**：历史单文件（v0.4）内容已分布至 GAME_SPEC 各文档；
   如仍有消费方需要单文件视图，必须由 GAME_SPEC 自动编译生成，禁止手写维护两套
 
 已验证样本（本仓库唯一事实源）：`workspace/game-template/antpixelpuzzle/GAME_SPEC/`（57 文档包，
-REQ-BASE 编号空间 001-087，显式编号与原子性口径见包内 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md）
+REQ-BASE 编号空间 001-087，显式编号与原子性口径见包内 REQUIREMENT_ATOMICITY_AUDIT.md——本样本位于 11-traceability/，属历史沿革）

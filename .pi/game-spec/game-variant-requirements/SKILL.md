@@ -42,9 +42,9 @@ Game Template Factory 阶段二：**基座需求 + 产品原始需求 → 完整
 | 语义（旧 12 章口径） | GAME_SPEC 位置 |
 |---|---|
 | 游戏概述（定位/玩法/环境/引擎） | `00-overview/GAME_OVERVIEW.md` |
-| 游戏功能清单（遍历防遗漏的主清单） | `01-core-flows/`（全流程）+ `02-modules/MOD-001~010/MODULE_SPEC.md` |
+| 游戏功能清单（遍历防遗漏的主清单） | `01-core-flows/`（全流程）+ `02-modules/MOD-*/MODULE_SPEC.md`（从目录名提取 MOD 编号与 slug） |
 | 核心玩法（规则/操作/胜负） | `05-game-rules/GAME_RULES.md` |
-| 模块结构（功能/输入输出/依赖/可变性） | `02-modules/MOD-xxx/MODULE_SPEC.md`（实现细节见同目录 `SDD.md`） |
+| 模块结构（功能/输入输出/依赖/可变性） | `02-modules/MOD-*/MODULE_SPEC.md`（实现细节见同目录 `SDD.md`） |
 | 模块依赖（调用关系/数据流） | `03-system-design/SDD_ARCHITECTURE.md` |
 | 数据结构（关卡/配置） | `03-system-design/SDD_DATA_MODEL.md` + `06-level-design/` |
 | 美术/音频资源规范 | `07-art-assets/` + `08-audio-animation/` |
@@ -53,7 +53,7 @@ Game Template Factory 阶段二：**基座需求 + 产品原始需求 → 完整
 | 可变边界（哪里能变） | 各 `MODULE_SPEC.md` 头部状态标记（Base/可变边界）；分级标准见 game-template-analysis 的 `variation-model.md` |
 | **不可变约束**（不能动的机制） | 各 `MODULE_SPEC.md` 头部状态行的「不可变约束」标记 + 文内「不可变约束」节（按 REQ-BASE ID 定位，如 REQ-BASE-080 确定性保证） |
 | 源码映射（证据位置） | `10-traceability/SOURCE_EVIDENCE.md` |
-| **REQ-BASE 全量映射** | `10-traceability/REQUIREMENT_TRACEABILITY.md`（编号 → 归属文档 → 源码位置）；原子性口径见 `11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md` |
+| **REQ-BASE 全量映射** | `10-traceability/REQUIREMENT_TRACEABILITY.md`（编号 → 归属文档 → 源码位置）；原子性口径见 REQUIREMENT_ATOMICITY_AUDIT.md（按文件名语义查找，新基座在 10-traceability/，历史样本可能在 11-traceability/） |
 
 ## 输出
 
@@ -78,7 +78,7 @@ Game Template Factory 阶段二：**基座需求 + 产品原始需求 → 完整
 | 步骤 | 回答的问题 | 基座信息来源（语义索引） |
 |------|-----------|------------------------|
 | 需求映射 | 每条原始需求对应基座哪个模块（REQ-BASE-*）？ | `REQUIREMENT_TRACEABILITY.md` 全量映射 |
-| 继承分析 | 哪些基座功能**直接保留**（含隐性继承：玩家默认预期的功能）？ | `MODULE_SPEC.md`（MOD-001~010 逐个）+ `01-core-flows/` |
+| 继承分析 | 哪些基座功能**直接保留**（含隐性继承：玩家默认预期的功能）？ | `MODULE_SPEC.md`（02-modules/MOD-* 逐个遍历）+ `01-core-flows/` |
 | 替换分析 | 哪些模块需要替换内容/数据？ | `MODULE_SPEC.md` 头部可变边界 + `07-art-assets/` + `08-audio-animation/` |
 | 扩展分析 | 是否需要基座没有的新能力？ | `GAME_OVERVIEW.md`（内容范围）+ 全模块清单反向核对 |
 | 删除分析 | 哪些原有功能要移除？删除后的影响（空引用/死代码/布局空洞）？ | `MODULE_SPEC.md` + `SDD_ARCHITECTURE.md`（依赖面） |
@@ -91,7 +91,7 @@ Game Template Factory 阶段二：**基座需求 + 产品原始需求 → 完整
 1. **完整规格原则**：变体需求必须覆盖基座功能清单的**每一项**（继承也要显式列出），实现 Agent 不应自行猜测继承范围。
    遍历基准：`10-traceability/REQUIREMENT_TRACEABILITY.md` 的 REQ-BASE 全量映射为索引，与 `02-modules/` 各
    MODULE_SPEC 头部实际标注的 REQ-BASE 编号**双向核对**（两边都要遍历到，编号对不上记入「待确认问题」，不得跳过）。
-   不预设基座需求条数——以包内实际编号为准，条数口径见 `11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md`。
+   不预设基座需求条数——以包内实际编号为准，条数口径见 REQUIREMENT_ATOMICITY_AUDIT.md（按文件名语义查找）。
 2. **隐性需求挖掘**：原始 brief 的每条需求都可能牵连基座中未提及的模块（例：换主题牵连 canvas 硬编码色、SEO meta、分享文案）——
    用语义索引中的资源规范（`07-art-assets/` + `08-audio-animation/`）与外联清单（`SDD_EXTERNAL_INTERFACES.md` +
    `MOD-010-external/`）逐项核对。

@@ -40,15 +40,15 @@ GAME_SPEC/
 │   ├── REQUIREMENT_TRACEABILITY.md  # REQ-BASE 全量映射（编号 → 归属文档 → 源码位置）
 │   ├── SOURCE_EVIDENCE.md           # 源码证据索引
 │   └── UNRESOLVED_ISSUES.md         # 未确认问题（推断项，不得与事实混排）
-└── 11-traceability/             # 原子性审计（独立目录，历史沿革勿合并）
-    └── REQUIREMENT_ATOMICITY_AUDIT.md  # REQ-BASE 原子性口径（显式编号/拆分/空号）
+    └── REQUIREMENT_ATOMICITY_AUDIT.md  # 原子性审计：新基座放本目录（与追踪文件同级）
 ```
 
-> 注意：`10-traceability` 与 `11-traceability` 并存是历史沿革（11 为 GTA-6 原子性审计批次产物），
-> 引用追踪文件时一律指向 `10-traceability/`，引用原子性口径指向 `11-traceability/`。新基座包
-> **不建议**再复制双目录结构，追踪文件统一放 `10-traceability/` 即可。
+> 目录约定（统一标准）：四个追踪文件（REQUIREMENT_TRACEABILITY / SOURCE_EVIDENCE / UNRESOLVED_ISSUES /
+> REQUIREMENT_ATOMICITY_AUDIT）**新基座一律放 `10-traceability/`**，不创建 11-traceability 目录。
+> 历史样本蚂蚁搬画存在 `11-traceability/`（GTA-6 批次产物），**保留不迁移**；消费方按**文件名语义查找**，
+> 先查 `10-traceability/` 再兼容 `11-traceability/`，禁止硬编码目录号。
 
-## 模块条目规范（02-modules/MOD-xxx/MODULE_SPEC.md）
+## 模块条目规范（02-modules/MOD-*/MODULE_SPEC.md）
 
 模块文档头部必须是**状态引用行**（供变体 skill 做可变边界与不可变约束判断）：
 
@@ -86,7 +86,7 @@ GAME_SPEC/
 - 推断项必须标注「未确认问题」并登记到 `10-traceability/UNRESOLVED_ISSUES.md`，不得与事实混排
 - 事实来源优先级：运行时验证 > 源码直读 > 页面元数据（页面文案常过期）
 - REQ-BASE 全量映射集中在 `10-traceability/REQUIREMENT_TRACEABILITY.md`；编号空间允许空号（保留段），
-  显式编号总量与原子性口径以 `11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md` 为准（禁止在其它文档写死条数）
+  显式编号总量与原子性口径以 REQUIREMENT_ATOMICITY_AUDIT.md 为准（按文件名语义查找；禁止在其它文档写死条数）
 
 ## 可变边界分级（沿用 variation-model 五级）
 
@@ -112,9 +112,9 @@ GAME_SPEC/
 | v0.4 单文件章节 | v0.5 GAME_SPEC 位置 |
 |---|---|
 | 1 游戏概述 | 00-overview/GAME_OVERVIEW.md |
-| 2 游戏功能 | 01-core-flows/ + 02-modules/MOD-xxx/MODULE_SPEC.md |
+| 2 游戏功能 | 01-core-flows/ + 02-modules/MOD-*/MODULE_SPEC.md |
 | 3 核心玩法 | 05-game-rules/GAME_RULES.md |
-| 4 模块结构 | 02-modules/MOD-xxx/MODULE_SPEC.md（+ SDD.md） |
+| 4 模块结构 | 02-modules/MOD-*/MODULE_SPEC.md（+ SDD.md） |
 | 5 模块依赖 | 03-system-design/SDD_ARCHITECTURE.md |
 | 6 数据结构 | 03-system-design/SDD_DATA_MODEL.md + 06-level-design/ |
 | 7 美术资源 | 07-art-assets/ + 08-audio-animation/ |
