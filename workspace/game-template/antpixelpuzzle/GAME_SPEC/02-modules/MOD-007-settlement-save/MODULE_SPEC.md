@@ -55,7 +55,7 @@ STATE 10348-10390（KEY/importMoved/persist）、showWin 12733-12746、showLose 
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-007.1** HUD 实时更新（剩余格数/关名 tier 色/难度弧/道具计数/速度显示）（追溯：REQ-BASE-007）
 - **REQ-BASE-007.2** 胜利结算（星数=3-usedBoost clamp 1-3、方块数、用时、完美标记）（追溯：REQ-BASE-007）

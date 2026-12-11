@@ -15,4 +15,4 @@
 
 ## 变体生产输入（六要素）
 
-见 03-functional-modules/MOD-006（六要素即全部，layout 缺省自动 deal+自验）。
+见 02-modules/MOD-006（六要素即全部，layout 缺省自动 deal+自验）。

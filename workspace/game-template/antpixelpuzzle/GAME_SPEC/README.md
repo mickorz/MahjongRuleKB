@@ -2,7 +2,7 @@
 
 > Game Template Factory · 基座策划案文档包（v0.5 文档体系驱动）
 > 源游戏：https://antpixelpuzzle.com/ · 原生 Canvas 单文件（index.html，主脚本 604-13887 行）
-> 事实来源：GTA-1~5 逆向分析与运行时验证（A/B/C 分级制，见 11-traceability/SOURCE_EVIDENCE.md）
+> 事实来源：GTA-1~5 逆向分析与运行时验证（A/B/C 分级制，见 10-traceability/SOURCE_EVIDENCE.md）
 
 ## 目录导航
 
@@ -19,6 +19,7 @@
 | 08-audio-animation | 音效与动画 | BGM 合成/音效触发/动画状态 |
 | 09-acceptance | 验收与测试 | 功能/流程/规则/边界/兼容性验收 |
 | 10-traceability | 追踪 | REQ-BASE 分布矩阵 / 源码证据索引 / 未确认问题 |
+| 11-traceability | 原子性审计 | REQ-BASE 原子性口径（显式编号/拆分/空号，GTA-6 批次产物；历史沿革独立目录，引用追踪文件仍指向 10-traceability） |
 
 ## 阅读路径
 
@@ -28,11 +29,11 @@
 
 ## 文档间关系
 
-- **03-functional-modules**（游戏应该有什么功能）与 **04-sdd**（源码如何组织实现）**互相引用不可替代**。
-- REQ-BASE-* 原子需求分布在各 FM 文档与全局文档中；11-traceability/REQUIREMENT_TRACEABILITY.md 维护「REQ-BASE 编号 → 归属文档 → 源码位置」全量映射。
-- 变体文档包（如 ocean-puzzle/GAME_SPEC/）与本包**同构**，每个文档头部标注「Base 继承 / MODIFY / 替换」处置标记与 REQ-V 追踪。
+- **02-modules**（游戏应该有什么功能）与 **03-system-design**（源码如何组织实现）**互相引用不可替代**。
+- REQ-BASE-* 原子需求分布在 02-modules 各模块文档与全局文档中；10-traceability/REQUIREMENT_TRACEABILITY.md 维护「REQ-BASE 编号 → 归属文档 → 源码位置」全量映射；原子性口径（显式编号/拆分/空号）见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+- 变体侧文档包与本包**同构**，每个文档头部标注「Base 继承 / MODIFY / 替换」处置标记与 REQ-V 追踪。
 
 ## 与历史产物（v0.4 前）的关系
 
 - `GAME_TEMPLATE_REQUIREMENTS.md`（85 条 REQ-BASE 单文件）→ 重定位为**本包的总索引与概述来源**（内容已分布至各文档）。
-- GTA-1~5 分析文档（00-06 系列）→ 本包的事实来源（证据索引见 11-traceability/SOURCE_EVIDENCE.md）。
+- GTA-1~5 分析文档（00-06 系列）→ 本包的事实来源（证据索引见 10-traceability/SOURCE_EVIDENCE.md）。

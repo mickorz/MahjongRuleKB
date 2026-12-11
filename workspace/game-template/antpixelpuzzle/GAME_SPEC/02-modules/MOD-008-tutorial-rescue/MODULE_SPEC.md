@@ -58,7 +58,7 @@ maybeIntro 13116、introOk 绑定 13211、coachStart 10212、coachBlocks 10244�
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-009.1** 新机制教学卡（introNext：每日首个未见/普通关 F.intro；paused 冻结）（追溯：REQ-BASE-009）
 - **REQ-BASE-009.2** 道具卡（NEW BOOSTER，同一 introBox，introOk 走 coachRun）（追溯：REQ-BASE-009）

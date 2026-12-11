@@ -228,6 +228,15 @@ workspace/game-template/
 
 P0 完成标志：Agent 从 `catalog`（暂为 template.json + variant.json 两个文件）出发，能回答「基座源码在哪、哪版、需求基座在哪、哪版、变体继承谁」五个问题。
 
+> **P0-1 执行记录（2026-12-11，待评审）**：按评审拆为四个子任务完成。
+> - P0-1a：game-template-analysis/SKILL.md —— 产物改为 GAME_SPEC 多文档包（frontmatter/输出约定/阶段一工作流 v0.5），单文件定位为「可编译视图，禁止手写维护」
+> - P0-1b：game-variant-requirements/SKILL.md —— 重写为 0.5.0：输入 = GAME_SPEC 包 + variant-brief；新增「基座语义索引」（旧 12 章 → 多文档映射表）；八步推导逐条标注信息来源；遍历基准改为 TRACEABILITY 全量映射与 MODULE_SPEC 头部编号双向核对，对不上记待确认问题不跳过
+> - P0-1c：template-requirements-template.md —— 重写为多文档生产规范（目录骨架/MODULE_SPEC 状态标记与章节约定/双 traceability 目录引用规则），文末保留 12 章历史对照
+> - P0-1d：README/SPEC_INDEX/模块文档错引修正 —— README 三处 11-/10- 错引与旧命名（functional-modules/FM 文档）、SPEC_INDEX 补 11-traceability 行、10 个 MODULE_SPEC 的 ATOMICITY_AUDIT 错引（10→11）、TRACEABILITY 标题残留编号、SDD/LEVEL_CONFIGURATION 两处旧目录名
+> - 路径策略：Skill 与修正均引用当前真实路径 `workspace/game-template/antpixelpuzzle/GAME_SPEC/`（P0-5 迁移时统一更新）
+> - 四项验收：1/2/4 通过；3 的遍历机制已定义并实测——实测发现 GAME_SPEC 自身缺口：REQUIREMENT_TRACEABILITY 的 050~053 与 080~085 段只有标题无表行、040-043 为一行汇总、归属列仍用 FM-0xx 旧编号，属基座文档内容问题（本轮边界内不补），变体推导首轮会将其暴露为待确认问题；另实测显式 REQ-BASE 编号 45 个（ATOMICITY_AUDIT 自称 46，差 1，待独立复核）
+> - 遗留项：TRACEABILITY 归属列与模块内关联的 FM-0xx → MOD-0xx 语义映射（需逐条核对，建议随 P0-2 或独立小任务处理）；ATOMICITY_AUDIT 条数口径差 1
+
 ### P1：打通源码访问（脚本参数化，源码不迁移）
 
 | # | 任务 | 产出 | 验收 |

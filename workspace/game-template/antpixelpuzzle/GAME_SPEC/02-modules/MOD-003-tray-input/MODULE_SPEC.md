@@ -62,7 +62,7 @@ takeBox 11291-11360、renderTray 10580-10688（前排可点绑定）、ticket �
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-020.1** 仅前排可点（k=0；handMode 除外）（追溯：REQ-BASE-020）
 - **REQ-BASE-020.2** 锁定盒拒绝（toast+音效+日志 .L）（追溯：REQ-BASE-020）

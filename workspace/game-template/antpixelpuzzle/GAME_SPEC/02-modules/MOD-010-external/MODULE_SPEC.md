@@ -48,7 +48,7 @@
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-070.1** STAT 域名门禁（非原作域全静默）（追溯：REQ-BASE-070）
 - **REQ-BASE-070.2** sendBeacon /api/ev 事件上报（追溯：REQ-BASE-070）

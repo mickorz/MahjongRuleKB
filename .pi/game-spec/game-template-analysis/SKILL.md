@@ -8,12 +8,14 @@ description: >
   source (never trust page metadata), map its architecture, gameplay mechanics
   and modules, identify variation points (theme / art / levels / numbers /
   rules), and produce a template-extraction plan. Read-only by design: it
-  never modifies the original game source. First-round output is a set of
-  structured knowledge documents under dev-docs/research/game-template/<game>/.
+  never modifies the original game source. Final requirement-base output is a
+  multi-document GAME_SPEC package (single source of truth); intermediate
+  analysis notes go under dev-docs/research/game-template/<game>/.
 description_zh: >-
   对已离线的 H5 游戏做源码逆向分析：读懂真实源码（不信任页面元数据），梳理架构、玩法机制与模块，
   识别可变模块（主题 / 美术 / 关卡 / 数值 / 规则五条变化轴），产出模板提取方案。设计上只读：
-  绝不修改原始游戏源码。第一轮产出是 dev-docs/research/game-template/<游戏>/ 下的一组结构化知识文档。
+  绝不修改原始游戏源码。最终需求基座产物是 GAME_SPEC 多文档包（唯一事实源）；
+  逆向分析过程文档放 dev-docs/research/game-template/<游戏>/ 下作为中间产物。
 description_en: >-
   Read an offline H5 game's real source, map architecture, mechanics, modules
   and variation points (theme / art / levels / numbers / rules), and output a
@@ -141,6 +143,9 @@ dev-docs/research/game-template/<游戏slug>/
 
 中间产物（提取的 JS、索引、probe 副本）放 `dev-examples/game-template-analysis/<游戏slug>/out/`（运行产物，gitignore，不入库）。
 
+上述 00~05 为逆向分析事实文档（GTA 系列，中间产物）。**最终需求基座产物是 GAME_SPEC 多文档包**
+（见下方「阶段一工作流」），分析文档只作为 GAME_SPEC 的事实来源与证据索引。
+
 ## 安全边界（第一轮红线）
 
 - 禁止修改原始游戏目录的任何文件（含 `index.html`）
@@ -167,17 +172,26 @@ dev-docs/research/game-template/<游戏slug>/
 - [ ] 原始游戏目录文件清单前后一致（`git status` 干净）
 
 
-## 阶段一工作流：需求基座文档（v0.4）
+## 阶段一工作流：需求基座文档（v0.5，GAME_SPEC 多文档包）
 
-在完成源码逆向分析（00-06 文档）后，将分析成果**转化为需求语言**，产出
-`GAME_TEMPLATE_REQUIREMENTS.md`（12 章固定结构，模板见
-[references/template-requirements-template.md](references/template-requirements-template.md)）。
+在完成源码逆向分析（00~06 文档）后，将分析成果**转化为需求语言**，产出
+**GAME_SPEC 多文档包**——这是需求基座的**唯一事实源**与最终交付物。
+目录骨架、各文档职责与模块条目规范见
+[references/template-requirements-template.md](references/template-requirements-template.md)（v0.5 多文档生产规范）。
 
 要点：
+- **多文档结构（00-overview ~ 11-traceability + DOCUMENT_AUDIT）**：概述 / 核心流程 / 功能模块（MOD-xxx 一模块一目录）/
+  系统设计 / UI / 规则 / 关卡 / 美术 / 音效动画 / 验收 / 追踪，各文档职责见模板规范；**不产出单文件需求基座**
 - **需求语言而非代码语言**：模块条目写功能/输入/输出/依赖/可变性/源码位置，不罗列函数名
-- **事实与推断分离**：REQ-BASE-* 编号 + 行号证据 + A/B/C 分级；推断项标「未确认问题」
-- **可变边界是核心资产**：第 10 章矩阵（保留/配置化/替换/扩展/重构）供变体需求推导消费
-- **脱离对话可用**：文档被 `game-variant-requirements` skill 独立消费，不依赖本对话上下文
+- **事实与推断分离**：REQ-BASE-* 编号 + 行号证据 + A/B/C 分级；推断项标「未确认问题」（10-traceability/UNRESOLVED_ISSUES.md）
+- **可变边界是核心资产**：各 MODULE_SPEC 头部状态标记（Base / 可变边界）供变体需求推导消费；
+  五级分类标准见 variation-model.md
+- **REQ-BASE 全量映射**：10-traceability/REQUIREMENT_TRACEABILITY.md 维护「编号 → 归属文档 → 源码位置」；
+  原子性口径见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md
+- **脱离对话可用**：文档包被 `game-variant-requirements` skill 独立消费，不依赖本对话上下文
 - **不含变体信息**：只描述「这款游戏有什么能力、边界在哪」
+- **单文件 GAME_TEMPLATE_REQUIREMENTS.md 已废弃为手写产物**：历史单文件（v0.4）内容已分布至 GAME_SPEC 各文档；
+  如仍有消费方需要单文件视图，必须由 GAME_SPEC 自动编译生成，禁止手写维护两套
 
-已验证样本：`dev-docs/research/game-template/antpixelpuzzle/GAME_TEMPLATE_REQUIREMENTS.md`（85 条 REQ-BASE）
+已验证样本（本仓库唯一事实源）：`workspace/game-template/antpixelpuzzle/GAME_SPEC/`（57 文档包，
+REQ-BASE 编号空间 001-087，显式编号与原子性口径见包内 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md）

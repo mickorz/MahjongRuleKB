@@ -55,7 +55,7 @@ DAILY_EPOCH/FROM/GAP/HARD_DAYS 10284、池表 10290-10291、dailyLevel 10294-103
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-010.1** 纯函数确定性抽取（dailyLevel(day)：池+60 天 GAP+日期哈希）（追溯：REQ-BASE-010）
 - **REQ-BASE-010.2** 双池（DAILY_EASY/DAILY_HARD，周三/周日困难池 DAILY_HARD_DAYS=[3,0]）（追溯：REQ-BASE-010）

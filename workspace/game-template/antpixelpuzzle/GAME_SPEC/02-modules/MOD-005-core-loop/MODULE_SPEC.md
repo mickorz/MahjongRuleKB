@@ -57,7 +57,7 @@ advance 10920、step 10925-11080、bite 11081-11129、findTarget 10876-10919、P
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-021.1** 固定步长推进（TICK=1/120，RUSH=8 只改节奏）（追溯：REQ-BASE-021）
 - **REQ-BASE-021.2** 出蚁节奏（exitGap=1.35 体长/ANT_SPEED）（追溯：REQ-BASE-021）

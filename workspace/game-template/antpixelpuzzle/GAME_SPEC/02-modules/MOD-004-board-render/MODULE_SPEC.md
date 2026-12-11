@@ -52,7 +52,7 @@ layout 10475-10489、buildGround 10521 段、buildPic 10521、drawCell 10529、r
 
 ## §4A 原子需求清单（GTA-6 Batch 2 原子性审计产出）
 
-> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 10-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
+> 来源：REQ-BASE 母需求拆分；每条 = 一个可独立验收的行为。完整审计见 11-traceability/REQUIREMENT_ATOMICITY_AUDIT.md。
 
 - **REQ-BASE-034.1** groundCache 静态底图（layout 触发重建）（追溯：REQ-BASE-034）
 - **REQ-BASE-034.2** picCache 画作离屏（bite 逐格增量重绘）（追溯：REQ-BASE-034）
